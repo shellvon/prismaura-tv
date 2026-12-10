@@ -148,6 +148,12 @@ class SourceRecoveryUnitTest {
         assertEquals(listOf("low", "standard"), qualityAttempts(options, "low"))
         // Recovery appends remaining tiers after the downward ladder without duplicates.
         assertEquals(listOf("high", "standard", "low", "super"), recoveryQualities(options, "high"))
+
+        // Multi-bitrate ladders (e.g. Qishui 128k/192k/320k/flac): standard picks highest standard tier (192k)
+        // first, and recoveryQualities continues upward if preferred/lower tiers fail.
+        val bitrateOptions = listOf("128k", "192k", "320k", "flac")
+        assertEquals(listOf("192k", "128k"), qualityAttempts(bitrateOptions, "standard"))
+        assertEquals(listOf("192k", "128k", "320k", "flac"), recoveryQualities(bitrateOptions, "standard"))
     }
 
     @Test

@@ -12,15 +12,21 @@ import java.util.UUID
 private val hexKey = Regex("[a-fA-F0-9]{32}")
 private val encodedKey = Regex("[a-zA-Z0-9_+/\\-]{22}(==)?")
 
-internal fun clearKeyValue(input: String): String {
+internal fun clearKeyBytes(input: String): ByteArray {
     val value = input.trim()
     val bytes = when {
         hexKey.matches(value) -> value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         encodedKey.matches(value) -> Base64.decode(value.replace('-', '+').replace('_', '/'), Base64.DEFAULT)
         else -> throw UnsupportedAudioEncryptionException("CENC 密钥需要 16 字节的十六进制或 Base64 编码")
     }
-    return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    if (bytes.size != 16) throw UnsupportedAudioEncryptionException("CENC 密钥长度必须为 16 字节")
+    return bytes
 }
+
+internal fun clearKeyValue(input: String): String =
+    Base64.encodeToString(clearKeyBytes(input), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+
+internal fun clearKeyBytesFromEncoded(encoded: String): ByteArray = clearKeyBytes(encoded)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun clearKeySessionManager(key: String) = DefaultDrmSessionManager.Builder()

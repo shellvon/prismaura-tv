@@ -47,6 +47,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -469,10 +470,18 @@ private class PrismMediaSourceFactory(private val context: Context) : MediaSourc
         val http = SafeRedirectHttpDataSource.Factory(httpClient, config?.headers.orEmpty())
         val upstream = DefaultDataSource.Factory(context, http)
         val cipher = config?.cipher
-        val dataSources = if (cipher == null) upstream else DataSource.Factory { QmcDataSource(upstream.createDataSource(), cipher) }
+        val clearKey = config?.clearKey
+        val dataSources = when {
+            cipher != null -> DataSource.Factory { QmcDataSource(upstream.createDataSource(), cipher) }
+            clearKey != null -> {
+                val keyBytes = clearKeyBytesFromEncoded(clearKey)
+                val planRef = AtomicReference<CencMp4Plan?>(null)
+                DataSource.Factory { CencMp4DataSource(upstream.createDataSource(), keyBytes, planRef) }
+            }
+            else -> upstream
+        }
         val extractors = androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         val factory = DefaultMediaSourceFactory(dataSources, extractors)
-        val clearKey = config?.clearKey
         if (clearKey == null) drm?.let(factory::setDrmSessionManagerProvider)
         else factory.setDrmSessionManagerProvider { clearKeyManager(clearKey) }
         errors?.let(factory::setLoadErrorHandlingPolicy)

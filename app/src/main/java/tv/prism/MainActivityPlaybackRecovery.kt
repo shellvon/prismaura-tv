@@ -39,6 +39,7 @@ import tv.prism.playback.likelyPreviewClip
 import tv.prism.playback.qualityAttempts
 import tv.prism.playback.qualityOptions
 import tv.prism.playback.recoveryDurationAccepted
+import tv.prism.playback.recoveryQualities
 import tv.prism.playback.sameRecording
 import tv.prism.sources.CLOCK_SKEW_SSL_MESSAGE
 import tv.prism.sources.CallPriority
@@ -137,7 +138,9 @@ internal fun MainActivity.maybePreloadNext(player: Player) {
     preloadAttemptedKey = attemptKey
     preloadJob = lifecycleScope.launch {
         try {
-            val attempts = qualityAttempts(qualityOptions(plugin, streamSong), tierFor(streamSong))
+            val blockedTiers = unsupportedTiers[streamSong.key].orEmpty()
+            val allAttempts = recoveryQualities(qualityOptions(plugin, streamSong), tierFor(streamSong))
+            val attempts = allAttempts.filterNot { it in blockedTiers }.ifEmpty { allAttempts }
             var resolved: JSONObject? = null
             var resolvedTier = ""
             for (tier in attempts) {

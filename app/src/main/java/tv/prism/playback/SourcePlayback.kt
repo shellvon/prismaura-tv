@@ -168,20 +168,12 @@ internal const val QMC_EKEY_EXTRA = "prism.qmc2.ekey"
 
 internal const val CENC_KEY_EXTRA = "prism.cenc.key"
 
-private val clearKeyAvailable by lazy {
-    // FrameworkMediaDrm uses the common PSSH UUID for ClearKey before API 27.
-    val uuid = if (android.os.Build.VERSION.SDK_INT < 27) androidx.media3.common.C.COMMON_PSSH_UUID
-        else androidx.media3.common.C.CLEARKEY_UUID
-    runCatching { android.media.MediaDrm.isCryptoSchemeSupported(uuid) }.getOrDefault(false)
-}
-
 internal fun requireSupportedAudioEncryption(source: JSONObject) {
     val cek = source.opt("cek") as? String
     val key = source.opt("ekey") as? String
     if (!cek.isNullOrBlank()) {
         if (!key.isNullOrBlank()) throw UnsupportedAudioEncryptionException("音源同时返回了两种加密密钥")
         clearKeyValue(cek)
-        if (!clearKeyAvailable) throw UnsupportedAudioEncryptionException("此设备不支持 ClearKey，请尝试其他音质或音源")
     }
     if (key.isNullOrBlank()) return
     try { Qmc2Cipher.fromEkey(key) }
@@ -589,7 +581,7 @@ fun qualityAttempts(options: List<String>, preferred: String): List<String> {
     val index = options.indexOf(wanted).takeIf { it >= 0 } ?: if (standardIndex >= 0) {
         when (wanted) {
             "low" -> 0
-            "standard" -> options.indexOfFirst { (audioBitrateKbps(it) ?: -1) in 128..192 }
+            "standard" -> options.indexOfLast { (audioBitrateKbps(it) ?: -1) in 128..192 }
                 .takeIf { it >= 0 }
                 ?: options.indexOfFirst { (audioBitrateKbps(it) ?: Int.MAX_VALUE) <= 320 }.coerceAtLeast(0)
             "high" -> options.indexOfLast { (audioBitrateKbps(it) ?: Int.MAX_VALUE) <= 320 }
