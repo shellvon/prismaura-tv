@@ -303,18 +303,37 @@ internal object Discovery {
         pinnedCount: Int = 0,
     ): List<Pair<String, JSONObject>> {
         val clampedPinned = pinnedCount.coerceIn(0, tags.size)
-        val pinned = tags.subList(0, clampedPinned).map { it.optString("title") to it }
-        val unpinned = tags.subList(clampedPinned, tags.size)
+        val seenIds = HashSet<String>()
+        val seenLabels = HashSet<String>()
+        fun validTitle(tag: JSONObject): String? =
+            tag.optString("title").trim().takeIf { it.isNotEmpty() && it != "推荐" }
+        val pinned = tags.subList(0, clampedPinned).mapNotNull { tag ->
+            val title = validTitle(tag) ?: return@mapNotNull null
+            val id = tag.optString("id")
+            if (!seenIds.add(id) || !seenLabels.add(title)) return@mapNotNull null
+            title to tag
+        }
+        val unpinned = tags.subList(clampedPinned, tags.size).filter { tag ->
+            validTitle(tag) != null && tag.optString("id") !in seenIds
+        }
         val sceneSlots = (QUICK_CATEGORY_SLOTS - pinned.size).coerceAtLeast(0)
-        val pinnedLabels = pinned.mapTo(HashSet()) { it.first }
         val fillerScenes = if (sceneSlots > 0) {
-            scenes(unpinned).filterNot { it.first in pinnedLabels }.take(sceneSlots)
+            scenes(unpinned).filter { (label, tag) ->
+                label !in seenLabels && tag.optString("id") !in seenIds
+            }.take(sceneSlots).onEach { (label, tag) ->
+                seenLabels.add(label)
+                seenIds.add(tag.optString("id"))
+            }
         } else {
             emptyList()
         }
-        val sceneIds = fillerScenes.mapTo(HashSet()) { it.second.optString("id") }
-        return pinned + fillerScenes +
-            unpinned.filterNot { it.optString("id") in sceneIds }.map { it.optString("title") to it }
+        val remaining = unpinned.mapNotNull { tag ->
+            val title = validTitle(tag) ?: return@mapNotNull null
+            val id = tag.optString("id")
+            if (!seenIds.add(id) || !seenLabels.add(title)) return@mapNotNull null
+            title to tag
+        }
+        return pinned + fillerScenes + remaining
     }
 }
 

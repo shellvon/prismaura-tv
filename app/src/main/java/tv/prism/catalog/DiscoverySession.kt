@@ -189,24 +189,31 @@ internal class DiscoverySession(
                 if (array == null) return
                 for (i in 0 until minOf(array.length(), 100)) {
                     val tag = array.optJSONObject(i) ?: continue
-                    if (tag.optString("id").isNotBlank() && tag.optString("title").isNotBlank()) {
+                    val title = tag.optString("title").trim()
+                    if (tag.optString("id").isNotBlank() && title.isNotBlank() && title != "推荐") {
                         dest.add(tag)
                     }
                 }
             }
             val rawPinned = mutableListOf<JSONObject>()
             collectValid(result.optJSONArray("pinned"), rawPinned)
-            val validPinned = rawPinned.distinctBy { it.optString("id") }.take(100)
-            val pinnedIds = validPinned.mapTo(HashSet()) { it.optString("id") }
+            val seenIds = HashSet<String>()
+            val seenTitles = HashSet<String>()
+            val validPinned = rawPinned.filter { tag ->
+                val id = tag.optString("id")
+                val title = tag.optString("title").trim()
+                seenIds.add(id) && seenTitles.add(title)
+            }.take(100)
             val rawData = mutableListOf<JSONObject>()
             val groups = result.optJSONArray("data") ?: JSONArray()
             for (i in 0 until minOf(groups.length(), 30)) {
                 collectValid(groups.optJSONObject(i)?.optJSONArray("data"), rawData)
             }
-            val validData = rawData
-                .filterNot { it.optString("id") in pinnedIds }
-                .distinctBy { it.optString("id") }
-                .take(100 - validPinned.size)
+            val validData = rawData.filter { tag ->
+                val id = tag.optString("id")
+                val title = tag.optString("title").trim()
+                seenIds.add(id) && seenTitles.add(title)
+            }.take(100 - validPinned.size)
             if (recommendationTagsOwner != plugin.requestRevision()) return
             tagsLoadedAt = android.os.SystemClock.elapsedRealtime()
             recommendationPinnedCount = validPinned.size

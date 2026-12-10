@@ -219,7 +219,11 @@ internal fun DeveloperDiagnosticsSettings(
     // Group 3: Plugin Runtime Health
     val pluginHealthItems = remember(plugins, healthMap) {
         plugins.map { plugin ->
-            val health = healthMap[plugin.id] ?: RuntimeDiagnostics.healthOf(plugin.id)
+            val health = if (plugin.enabled) {
+                healthMap[plugin.id] ?: RuntimeDiagnostics.healthOf(plugin.id)
+            } else {
+                tv.prism.diagnostics.PluginHealthSnapshot(plugin.id)
+            }
             plugin to health
         }
     }
@@ -227,11 +231,13 @@ internal fun DeveloperDiagnosticsSettings(
     val disabledCount = plugins.size - enabledCount
     val healthyCount = pluginHealthItems.count { it.first.enabled && it.second.status == PluginHealthStatus.HEALTHY }
     val abnormalItems = remember(pluginHealthItems) {
-        pluginHealthItems.filter { (_, health) ->
-            health.status == PluginHealthStatus.FAILING ||
-                health.status == PluginHealthStatus.SLOW ||
-                health.lastErrorCode.isNotBlank() ||
-                health.lastLoadFailure.isNotBlank()
+        pluginHealthItems.filter { (plugin, health) ->
+            plugin.enabled && (
+                health.status == PluginHealthStatus.FAILING ||
+                    health.status == PluginHealthStatus.SLOW ||
+                    health.lastErrorCode.isNotBlank() ||
+                    health.lastLoadFailure.isNotBlank()
+                )
         }
     }
     val idleCount = (enabledCount - healthyCount - abnormalItems.count { it.first.enabled }).coerceAtLeast(0)
@@ -589,11 +595,18 @@ private fun PluginHealthInspectorDialog(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (health.status != PluginHealthStatus.IDLE) {
+                        if (!plugin.enabled) {
+                            Text(
+                                "已停用",
+                                color = c.muted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        } else if (health.status != PluginHealthStatus.IDLE) {
                             PluginHealthPill(health)
                         } else {
                             Text(
-                                if (plugin.enabled) "未使用" else "已停用",
+                                "未使用",
                                 color = c.muted,
                                 fontSize = 12.sp,
                                 maxLines = 1,

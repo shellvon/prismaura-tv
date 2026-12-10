@@ -286,6 +286,7 @@ class DiagnosticsTracker(
 ) {
     private val lock = Any()
     private val pluginNames = HashMap<String, String>()
+    private val disabledPluginIds = HashSet<String>()
     private val healthById = LinkedHashMap<String, PluginHealthSnapshot>()
     private val eventBuffer = ArrayDeque<DiagnosticEvent>(MAX_DIAGNOSTIC_EVENTS + 1)
     private val consoleBuffer = ArrayDeque<ConsoleErrorEntry>(MAX_LOCAL_CONSOLE_ENTRIES + 1)
@@ -324,9 +325,13 @@ class DiagnosticsTracker(
     fun updatePluginNames(plugins: List<Plugin>) {
         synchronized(lock) {
             pluginNames.clear()
-            plugins.forEach { pluginNames[it.id] = it.displayName }
-            val activeIds = plugins.mapTo(HashSet()) { it.id }
-            val removed = healthById.keys.retainAll(activeIds)
+            disabledPluginIds.clear()
+            plugins.forEach {
+                pluginNames[it.id] = it.displayName
+                if (!it.enabled) disabledPluginIds.add(it.id)
+            }
+            val enabledIds = plugins.filter { it.enabled }.mapTo(HashSet()) { it.id }
+            val removed = healthById.keys.retainAll(enabledIds)
             if (removed) _pluginHealth.value = LinkedHashMap(healthById)
         }
     }
@@ -337,7 +342,7 @@ class DiagnosticsTracker(
         synchronized(lock) {
             var changed = false
             latencies.forEach { (pluginId, rawMs) ->
-                if (pluginId.isBlank() || rawMs <= 0L) return@forEach
+                if (pluginId.isBlank() || rawMs <= 0L || pluginId in disabledPluginIds) return@forEach
                 val existing = healthById[pluginId]
                 if (existing == null || (existing.status == PluginHealthStatus.IDLE && existing.recentLatencyMs == null)) {
                     val status = classifyPluginHealth(rawMs, consecutiveFailures = 0)
@@ -369,7 +374,7 @@ class DiagnosticsTracker(
         val category = if (method == "describe") DiagnosticEventCategory.PLUGIN_LOAD else DiagnosticEventCategory.PLUGIN_CALL
         synchronized(lock) {
             val resolvedName = resolvePluginNameLocked(pluginId, pluginNameOverride)
-            if (pluginId.isNotBlank() && method != "clearCookies") {
+            if (pluginId.isNotBlank() && method != "clearCookies" && pluginId !in disabledPluginIds) {
                 val previous = healthById[pluginId]
                 val smoothed = previous?.recentLatencyMs?.let { (it * 2L + safeDuration) / 3L } ?: safeDuration
                 val nextStatus = classifyPluginHealth(smoothed, consecutiveFailures = 0, lastLoadFailure = "")
@@ -422,7 +427,7 @@ class DiagnosticsTracker(
         }
         synchronized(lock) {
             val resolvedName = resolvePluginNameLocked(pluginId, pluginNameOverride)
-            if (pluginId.isNotBlank() && method != "clearCookies") {
+            if (pluginId.isNotBlank() && method != "clearCookies" && pluginId !in disabledPluginIds) {
                 val previous = healthById[pluginId]
                 val nextFailures = (previous?.consecutiveFailures ?: 0) + 1
                 val keptLoadFailure = loadSummary.ifBlank { previous?.lastLoadFailure.orEmpty() }
@@ -661,7 +666,7 @@ object DiagnosticsCollector {
                 .let { if (it == "-") "未知" else it },
             enabled = plugin.enabled,
             capabilityKeys = extractAllowlistedCapabilities(plugin.metadata),
-            health = tracker.healthOf(plugin.id),
+            health = if (plugin.enabled) tracker.healthOf(plugin.id) else PluginHealthSnapshot(plugin.id),
         )
     }
 
@@ -715,7 +720,7 @@ object DiagnosticReportBuilder {
                 plugins.forEach { plugin ->
                     val enabledText = if (plugin.enabled) "已启用" else "已停用"
                     val capsText = plugin.capabilityKeys.ifEmpty { listOf("无声明") }.joinToString(", ")
-                    val healthText = plugin.health.diagnosticsLabel()
+                    val healthText = if (plugin.enabled) plugin.health.diagnosticsLabel() else "已停用"
                     val errorDetail = buildList {
                         if (plugin.health.lastErrorCategory.isNotBlank() || plugin.health.lastErrorCode.isNotBlank()) {
                             val code = listOf(plugin.health.lastErrorCategory, plugin.health.lastErrorCode)

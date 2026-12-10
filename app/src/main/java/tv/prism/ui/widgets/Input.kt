@@ -2,9 +2,13 @@ package tv.prism.ui.widgets
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.InputDevice
 import android.view.inputmethod.InputMethodManager
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -55,18 +59,50 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tv.prism.ui.LocalDeviceProfile
 
-private fun hasConnectedHardwareKeyboard(context: Context): Boolean {
-    val config = context.resources.configuration
-    return config.keyboard != Configuration.KEYBOARD_NOKEYS &&
-        config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+internal fun shouldReportHardwareKeyboardSuppression(
+    isTv: Boolean,
+    keyboard: Int,
+    hardKeyboardHidden: Int,
+    hasPhysicalAlphabeticKeyboard: Boolean,
+    showImeWithHardKeyboard: Boolean,
+): Boolean {
+    // On Android TV, IR/Bluetooth/2.4G remotes frequently expose KEYBOARD_12KEY or HID
+    // KEYBOARD_QWERTY while show_ime_with_hard_keyboard defaults to 0 and built-in TV IMEs
+    // (e.g. Sogou TV) still open as floating/overlay keyboards without IME insets.
+    if (isTv) return false
+    if (keyboard != Configuration.KEYBOARD_QWERTY ||
+        hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO
+    ) return false
+    if (!hasPhysicalAlphabeticKeyboard) return false
+    return !showImeWithHardKeyboard
 }
 
-private fun hardwareKeyboardSuppressesIme(context: Context): Boolean {
-    if (!hasConnectedHardwareKeyboard(context)) return false
+private fun hasPhysicalAlphabeticKeyboard(): Boolean {
+    val ids = runCatching { InputDevice.getDeviceIds() }.getOrNull() ?: return true
+    if (ids.isEmpty()) return false
+    return ids.any { id ->
+        val device = runCatching { InputDevice.getDevice(id) }.getOrNull() ?: return@any false
+        !device.isVirtual &&
+            device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
+            (device.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+    }
+}
+
+private fun hardwareKeyboardSuppressesIme(context: Context, isTv: Boolean): Boolean {
+    val config = context.resources.configuration
+    val hasQwerty = config.keyboard == Configuration.KEYBOARD_QWERTY &&
+        config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    if (isTv || !hasQwerty) return false
     val allowed = runCatching {
         Settings.Secure.getInt(context.contentResolver, "show_ime_with_hard_keyboard", 0) == 1
     }.getOrDefault(false)
-    return !allowed
+    return shouldReportHardwareKeyboardSuppression(
+        isTv = false,
+        keyboard = config.keyboard,
+        hardKeyboardHidden = config.hardKeyboardHidden,
+        hasPhysicalAlphabeticKeyboard = hasPhysicalAlphabeticKeyboard(),
+        showImeWithHardKeyboard = allowed,
+    )
 }
 
 @Composable internal fun Input(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, secret: Boolean = false, keyboardType: KeyboardType = KeyboardType.Text, manualKeyboard: Boolean = false, onSubmit: (() -> Unit)? = null, downTarget: FocusAnchor? = null, onEditingChange: (Boolean) -> Unit = {}) {
@@ -94,17 +130,21 @@ private fun hardwareKeyboardSuppressesIme(context: Context): Boolean {
     val view = LocalView.current
     val imm = remember(context) { context.getSystemService(InputMethodManager::class.java) }
     val config = LocalConfiguration.current
-    val hardKeyboardConnected = config.keyboard != Configuration.KEYBOARD_NOKEYS &&
+    val rawHardKeyboardConnected = config.keyboard != Configuration.KEYBOARD_NOKEYS &&
+        config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    val hardQwertyConnected = !deviceProfile.isTv &&
+        config.keyboard == Configuration.KEYBOARD_QWERTY &&
         config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
     var hwSuppressesIme by remember { mutableStateOf(false) }
-    LaunchedEffect(context, hardKeyboardConnected, focused, editing, imeRequestId) {
-        hwSuppressesIme = if (!hardKeyboardConnected) {
+    LaunchedEffect(context, deviceProfile.isTv, hardQwertyConnected, focused, editing, imeRequestId) {
+        hwSuppressesIme = if (!hardQwertyConnected) {
             false
         } else {
-            withContext(Dispatchers.IO) { hardwareKeyboardSuppressesIme(context) }
+            withContext(Dispatchers.IO) { hardwareKeyboardSuppressesIme(context, deviceProfile.isTv) }
         }
     }
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0 ||
+        ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
     val latestImeVisible by rememberUpdatedState(imeVisible)
     val latestFocused by rememberUpdatedState(focused)
     val latestEditing by rememberUpdatedState(editing)
@@ -184,13 +224,23 @@ private fun hardwareKeyboardSuppressesIme(context: Context): Boolean {
         if (!latestFocused || (latestUseManualKeyboard && !latestEditing)) return@LaunchedEffect
 
         keyboardController?.show()
+        @Suppress("DEPRECATION")
+        val showFlags = if (deviceProfile.isTv && rawHardKeyboardConnected &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+        ) {
+            // TV IR/BT remotes often report hardKeyboardHidden=NO with show_ime_with_hard_keyboard=0;
+            // SHOW_FORCED prevents AOSP InputMethodService from silently suppressing built-in TV IMEs.
+            InputMethodManager.SHOW_FORCED
+        } else {
+            0
+        }
         val posted = CompletableDeferred<Boolean>()
         view.post {
             if (latestFocused && (!latestUseManualKeyboard || latestEditing)) {
                 val ok = runCatching {
                     val target = view.findFocus() ?: view
                     if (!target.hasFocus()) target.requestFocus()
-                    imm?.showSoftInput(target, 0) == true
+                    imm?.showSoftInput(target, showFlags) == true
                 }.getOrDefault(false)
                 posted.complete(ok)
             } else {
@@ -199,18 +249,21 @@ private fun hardwareKeyboardSuppressesIme(context: Context): Boolean {
         }
         val showAccepted = withTimeoutOrNull(250L) { posted.await() } == true
 
+        fun isImeVisuallyOpen(): Boolean = latestImeVisible ||
+            ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
         var observeMs = 0
-        while (!latestImeVisible && latestTextChangeToken == requestTextToken && observeMs < 720) {
+        while (!isImeVisuallyOpen() && latestTextChangeToken == requestTextToken && observeMs < 720) {
             if (!latestFocused || (latestUseManualKeyboard && !latestEditing)) return@LaunchedEffect
             delay(60)
             observeMs += 60
         }
-        if (!latestImeVisible && latestTextChangeToken == requestTextToken &&
+        if (!isImeVisuallyOpen() && latestTextChangeToken == requestTextToken &&
             latestFocused && (!latestUseManualKeyboard || latestEditing)
         ) {
             val (enabledImes, suppressedByHw) = withContext(Dispatchers.IO) {
                 val list = runCatching { imm?.enabledInputMethodList.orEmpty() }.getOrDefault(emptyList())
-                val suppressed = hardwareKeyboardSuppressesIme(context)
+                val suppressed = hardwareKeyboardSuppressesIme(context, deviceProfile.isTv)
                 list to suppressed
             }
             hwSuppressesIme = suppressedByHw
