@@ -518,7 +518,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
                     shellFocus.recommendationRow.scrollToItem(index)
                 }
             }
-            if (page == "home" && returnKey == "home:hot-chart") {
+            if (page == "home" && (returnKey == "home:hot-chart" || returnKey == "home:hero")) {
                 runCatching { shellFocus.homeListState.scrollToItem(0) }
             }
             fun resolveChartRowIndex(): Int = if (returnKey.startsWith("chart:")) {
@@ -637,7 +637,15 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
                     runCatching { shellFocus.discoverListState.scrollToItem(refreshedChartRow) }
                 }
                 inputMode.requestKeyboardModeIfRemote(deviceProfile)
-                val requester = shellFocus.detailCardFocus[resolvedReturnKey]
+                val requester = if (page == "home" && resolvedReturnKey == "home:hero") {
+                    when {
+                        shellFocus.heroFocus.attached -> shellFocus.heroFocus.requester
+                        shellFocus.homePlayerFocus.attached -> shellFocus.homePlayerFocus.requester
+                        else -> null
+                    }
+                } else {
+                    shellFocus.detailCardFocus[resolvedReturnKey]
+                }
                 if (requester != null && runCatching { requester.requestFocus() }.getOrDefault(false)) {
                     if (browseItem != null) shellFocus.focusedBrowseGeneration = browseGeneration
                     return@LaunchedEffect

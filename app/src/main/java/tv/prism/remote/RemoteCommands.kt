@@ -886,6 +886,31 @@ internal class PhoneRemoteCommands(
                     .put("message", if (nextEnabled) "已启用 ${plugin.displayName}" else "已停用 ${plugin.displayName}")
                     .toString()
             }
+            "sourceBatch" -> {
+                val payload = JSONObject(value)
+                val action = payload.optString("action").trim()
+                val rawIds = payload.optJSONArray("ids") ?: JSONArray()
+                val requested = (0 until rawIds.length()).mapNotNull { rawIds.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
+                val existing = plugins.state.value.plugins.filter { it.id in requested }
+                require(existing.isNotEmpty()) { "请先选择音源" }
+                val targetIds = existing.map { it.id }
+                val message = when (action) {
+                    "enable" -> {
+                        plugins.setEnabled(targetIds, true)
+                        "已启用 ${targetIds.size} 个音源"
+                    }
+                    "disable" -> {
+                        plugins.setEnabled(targetIds, false)
+                        "已停用 ${targetIds.size} 个音源"
+                    }
+                    "remove" -> {
+                        val removedCount = plugins.remove(targetIds)
+                        "已移除 $removedCount 个音源"
+                    }
+                    else -> error("未知批量操作")
+                }
+                JSONObject().put("ok", true).put("message", message).toString()
+            }
             "sourcePinVersion" -> {
                 val plugin = plugins.state.value.plugins.firstOrNull { it.id == value } ?: error("音源不存在")
                 val nextPinned = !plugin.pinnedVersion

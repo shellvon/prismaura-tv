@@ -53,6 +53,13 @@ export function bindSourcesEvents() {
     ((sessionState.snapshot && sessionState.snapshot.sources) || []).forEach(function(entry){ if (entry.id === id) source = entry; });
     if (!source) return;
     var action = button.getAttribute("data-act");
+    if (action === "batch-toggle"){
+      if (sourcesState.batchSelected[id]) delete sourcesState.batchSelected[id];
+      else sourcesState.batchSelected[id] = true;
+      sourcesState.sourcesSignature = "";
+      if (sessionState.snapshot) renderSources(sessionState.snapshot.sources || []);
+      return;
+    }
     if (action === "toggle"){
       var prevEnabled = !!source.enabled;
       var nextEnabled = !prevEnabled;
@@ -94,6 +101,72 @@ export function bindSourcesEvents() {
 
   $("sources-subs-btn").addEventListener("click", showSubscriptionsSheet);
   $("sources-update").addEventListener("click", function(){ submitAction(this, "sourcesUpdate", "", $("sources-result")); });
+  function rerenderSources(){
+    sourcesState.sourcesSignature = "";
+    if (sessionState.snapshot) renderSources(sessionState.snapshot.sources || []);
+  }
+  function selectedBatchIds(){
+    var list = (sessionState.snapshot && sessionState.snapshot.sources) || [];
+    return list.filter(function(s){ return !!sourcesState.batchSelected[s.id]; }).map(function(s){ return s.id; });
+  }
+  function runBatchAction(btn: HTMLButtonElement, action: string, ids: string[]){
+    if (!ids.length) return;
+    submitAction(btn, "sourceBatch", JSON.stringify({action: action, ids: ids}), $("sources-result"), function(){
+      ids.forEach(function(id){ delete cloudState.cloudPlaylists[id]; });
+      cloudState.cloudSignature = "";
+      if (action === "remove") sourcesState.batchSelected = {};
+      rerenderSources();
+      if (sessionState.snapshot) renderFilters(sessionState.snapshot);
+    }).then(function(){ poll(); });
+  }
+  var batchBtn = $("sources-batch-btn");
+  if (batchBtn) batchBtn.addEventListener("click", function(){
+    sourcesState.batchMode = true;
+    sourcesState.batchSelected = {};
+    rerenderSources();
+  });
+  var batchDone = $("sources-batch-done");
+  if (batchDone) batchDone.addEventListener("click", function(){
+    sourcesState.batchMode = false;
+    sourcesState.batchSelected = {};
+    rerenderSources();
+  });
+  var batchAll = $("sources-batch-all");
+  if (batchAll) batchAll.addEventListener("click", function(){
+    var list = (sessionState.snapshot && sessionState.snapshot.sources) || [];
+    var selCount = selectedBatchIds().length;
+    sourcesState.batchSelected = {};
+    if (selCount < list.length){
+      list.forEach(function(s){ sourcesState.batchSelected[s.id] = true; });
+    }
+    rerenderSources();
+  });
+  var batchDisabled = $("sources-batch-disabled");
+  if (batchDisabled) batchDisabled.addEventListener("click", function(){
+    var list = (sessionState.snapshot && sessionState.snapshot.sources) || [];
+    sourcesState.batchSelected = {};
+    list.forEach(function(s){ if (!s.enabled) sourcesState.batchSelected[s.id] = true; });
+    rerenderSources();
+  });
+  var batchEnable = $("sources-batch-enable") as HTMLButtonElement;
+  if (batchEnable) batchEnable.addEventListener("click", function(){
+    var list = (sessionState.snapshot && sessionState.snapshot.sources) || [];
+    var ids = list.filter(function(s){ return !!sourcesState.batchSelected[s.id] && !s.enabled; }).map(function(s){ return s.id; });
+    runBatchAction(this, "enable", ids);
+  });
+  var batchDisable = $("sources-batch-disable") as HTMLButtonElement;
+  if (batchDisable) batchDisable.addEventListener("click", function(){
+    var list = (sessionState.snapshot && sessionState.snapshot.sources) || [];
+    var ids = list.filter(function(s){ return !!sourcesState.batchSelected[s.id] && !!s.enabled; }).map(function(s){ return s.id; });
+    runBatchAction(this, "disable", ids);
+  });
+  var batchRemove = $("sources-batch-remove") as HTMLButtonElement;
+  if (batchRemove) batchRemove.addEventListener("click", function(){
+    var ids = selectedBatchIds();
+    if (!ids.length) return;
+    if (!confirm("移除已选的 " + ids.length + " 个音源？歌单、收藏和播放记录不会受影响")) return;
+    runBatchAction(this, "remove", ids);
+  });
 
   (function initSourceDragReorder(){
     var container = $("sources");

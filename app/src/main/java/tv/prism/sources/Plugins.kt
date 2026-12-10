@@ -1368,14 +1368,26 @@ class Plugins(private val context: Context, val client: PluginClient) {
         withContext(Dispatchers.IO) { write(current.copy(plugins = reordered)) }
     }
 
-    suspend fun remove(id: String) = mutex.withLock {
+    suspend fun remove(id: String) {
+        remove(listOf(id))
+    }
+
+    suspend fun remove(ids: Collection<String>): Int = mutex.withLock {
+        val target = ids.filter { it.isNotBlank() }.toSet()
+        if (target.isEmpty()) return@withLock 0
         val state = mutable.value
-        val gone = state.plugins.firstOrNull { it.id == id }
+        val gone = state.plugins.filter { it.id in target }
+        if (gone.isEmpty()) return@withLock 0
         /* Keep the address → id mapping. The library entries stay, and importing the same
            address again gives the source its old id back. */
-        val removed = if (gone != null && gone.url.isNotBlank()) state.removed + (gone.url to gone.id) else state.removed
-        withContext(Dispatchers.IO) { write(state.copy(plugins = state.plugins.filterNot { it.id == id }, removed = removed)) }
-        cleanupRemovedPlugins(listOfNotNull(gone?.id ?: id.takeIf { it.isNotBlank() }))
+        val removed = state.removed + gone.filter { it.url.isNotBlank() }.associate { it.url to it.id }
+        val goneIds = gone.map { it.id }
+        val goneIdSet = goneIds.toSet()
+        withContext(Dispatchers.IO) {
+            write(state.copy(plugins = state.plugins.filterNot { it.id in goneIdSet }, removed = removed))
+        }
+        cleanupRemovedPlugins(goneIds)
+        gone.size
     }
     suspend fun removeSubscription(url: String, removeOwnedPlugins: Boolean = false) = updateMutex.withLock {
         mutex.withLock {

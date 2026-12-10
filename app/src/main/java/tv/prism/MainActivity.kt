@@ -173,6 +173,9 @@ class MainActivity : ComponentActivity() {
     /* A BACK swallowed by lost focus: the down event is forwarded to the dispatcher so the
        press still navigates, and its matching up event is absorbed. */
     private var swallowedBackDown = -1L
+    /* Tracks BACK ACTION_DOWN received by this window so an orphan ACTION_UP leaked after an IME
+       dismissed itself on ACTION_DOWN never triggers a spurious page navigation. */
+    private var observedBackDown = -1L
     internal val replayableKeys = setOf(
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
         KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
@@ -1083,20 +1086,28 @@ class MainActivity : ComponentActivity() {
             if (activeMv == null && queue.isNotEmpty()) queueOpen = true
             return true
         }
-        /* The TV IME can swallow the first BACK while a text field is its target, which would
-           strand the press before the app's BackHandler sees it. On TV, closing it here lets the
-           same press through so BACK navigates in one press; on touch/car devices, let the open
-           IME consume the first BACK to dismiss itself without leaving the current page. */
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN && activeDeviceProfile.isTv) {
-            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            if (imm?.isAcceptingText == true) imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+            observedBackDown = event.downTime
+            /* A read-only focused text field (not actively editing) on TV can still hold an IME
+               target that swallows the first BACK; clear only that idle connection so BACK leaves
+               the page in one press, while active editing lets Input's BackHandler dismiss the IME
+               first without leaving the current page. */
+            if (activeDeviceProfile.isTv && !tv.prism.ui.widgets.ActiveInputSession.isEditing) {
+                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                if (imm?.isAcceptingText == true) imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+            }
         }
         val dispatched = dispatchWithFocusRecovery(event)
         // Some TV keyboards leave BACK's release unhandled by the platform back bridge.
-        // Child players/dialogs keep their handled events; only an unhandled release falls back.
-        if (!dispatched && event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-            onBackPressedDispatcher.onBackPressed()
-            return true
+        // Child players/dialogs keep their handled events; only an unhandled release whose
+        // matching DOWN was seen by this window falls back.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            val matchedDown = observedBackDown == event.downTime
+            observedBackDown = -1L
+            if (!dispatched && matchedDown && !event.isCanceled) {
+                onBackPressedDispatcher.onBackPressed()
+                return true
+            }
         }
         return dispatched
     }

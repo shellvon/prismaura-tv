@@ -45,7 +45,9 @@ export var sourcesState = {
   sourceDragging: false,
   sourcesSignature: "",
   dismissedResults: {sources:0, importSheet:0},
-  sourcesOpen: true
+  sourcesOpen: true,
+  batchMode: false,
+  batchSelected: {} as Record<string, boolean>
 };
 
 export var cloudState = {

@@ -15,7 +15,10 @@ import tv.prism.diagnostics.EnvironmentDiagnosticsSnapshot
 import tv.prism.diagnostics.MemoryCacheSnapshot
 import tv.prism.diagnostics.PlaybackDiagnosticsSnapshot
 import tv.prism.diagnostics.PluginHealthStatus
+import tv.prism.playback.PlaybackStallWatchdog
+import tv.prism.playback.StallAction
 import tv.prism.sources.Plugin
+import tv.prism.ui.widgets.ActiveInputSession
 import tv.prism.ui.widgets.shouldReportHardwareKeyboardSuppression
 
 class TvFeedbackRegressionUnitTest {
@@ -79,6 +82,25 @@ class TvFeedbackRegressionUnitTest {
                 showImeWithHardKeyboard = true,
             ),
         )
+    }
+
+    @Test
+    fun activeInputSessionTracksEditingRefCountSafely() {
+        ActiveInputSession.resetForTest()
+        try {
+            assertFalse(ActiveInputSession.isEditing)
+            ActiveInputSession.acquire()
+            assertTrue(ActiveInputSession.isEditing)
+            ActiveInputSession.acquire()
+            ActiveInputSession.release()
+            assertTrue(ActiveInputSession.isEditing)
+            ActiveInputSession.release()
+            assertFalse(ActiveInputSession.isEditing)
+            ActiveInputSession.release()
+            assertFalse(ActiveInputSession.isEditing)
+        } finally {
+            ActiveInputSession.resetForTest()
+        }
     }
 
     @Test
@@ -169,5 +191,35 @@ class TvFeedbackRegressionUnitTest {
         assertTrue(report.contains("**DisabledSource** (v1.0.0) · 已停用 · 健康状态：已停用"))
         assertFalse(report.contains("2.6s"))
         assertFalse(report.contains("3.1s"))
+    }
+
+    @Test
+    fun stallWatchdogEscalatesWhenBufferingCreepsWithoutPlaybackProgress() {
+        val watchdog = PlaybackStallWatchdog(
+            bufferingStallMs = 15_000L,
+            maxContinuousBufferingMs = 25_000L,
+        )
+        // Simulate a stream whose bufferedPosition inches forward every 4s while playback position stays at 0.
+        var now = 1_000L
+        var buffered = 0L
+        assertEquals(
+            StallAction.None,
+            watchdog.observe("qishui:1", "m1", 0L, androidx.media3.common.Player.STATE_BUFFERING, true, false, now, buffered),
+        )
+        repeat(5) {
+            now += 4_000L
+            buffered += 500L
+            assertEquals(
+                StallAction.None,
+                watchdog.observe("qishui:1", "m1", 0L, androidx.media3.common.Player.STATE_BUFFERING, true, false, now, buffered),
+            )
+        }
+        // At +25s total continuous buffering with zero playback progress, watchdog must trigger Reconnect.
+        now += 5_000L
+        buffered += 500L
+        assertEquals(
+            StallAction.Reconnect(0L),
+            watchdog.observe("qishui:1", "m1", 0L, androidx.media3.common.Player.STATE_BUFFERING, true, false, now, buffered),
+        )
     }
 }

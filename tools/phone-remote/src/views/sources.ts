@@ -38,15 +38,67 @@ export function renderSources(list: RemoteSource[]){
     subsBtn.hidden = !subscriptions.length;
     subsBtn.textContent = "订阅管理（" + subscriptions.length + "）";
   }
+  var batchBtn = $("sources-batch-btn");
+  var batchBar = $("sources-batch-bar");
+  var idSet: Record<string, boolean> = {};
+  list.forEach(function(s){ idSet[s.id] = true; });
+  Object.keys(sourcesState.batchSelected).forEach(function(id){
+    if (!idSet[id]) delete sourcesState.batchSelected[id];
+  });
+  if (!list.length && sourcesState.batchMode){
+    sourcesState.batchMode = false;
+    sourcesState.batchSelected = {};
+  }
+  if (batchBtn){
+    batchBtn.hidden = !list.length || sourcesState.batchMode;
+  }
   var importFold = $("import-fold");
   if (!list.length){
+    if (batchBar) batchBar.hidden = true;
     if (importFold && !importFold.dataset.userToggled) importFold.open = true;
     if (sourcesState.sourcesSignature !== "empty"){ box.innerHTML = '<p class="empty">还没有音源，展开下方「导入插件或订阅」添加吧</p>'; sourcesState.sourcesSignature = "empty"; }
     return;
   }
+  if (batchBar){
+    batchBar.hidden = !sourcesState.batchMode;
+    if (sourcesState.batchMode){
+      var selectedList = list.filter(function(s){ return !!sourcesState.batchSelected[s.id]; });
+      var disabledCount = list.filter(function(s){ return !s.enabled; }).length;
+      var selCount = selectedList.length;
+      var allSelected = list.length > 0 && selCount >= list.length;
+      var countEl = $("sources-batch-count");
+      if (countEl) countEl.textContent = selCount ? ("已选 " + selCount + " / " + list.length + " 个音源") : "点击下方音源勾选";
+      var allBtn = $("sources-batch-all");
+      if (allBtn) allBtn.textContent = allSelected ? "取消全选" : "全选";
+      var disBtn = $("sources-batch-disabled");
+      if (disBtn){
+        disBtn.hidden = !disabledCount;
+        disBtn.textContent = "选已停用（" + disabledCount + "）";
+      }
+      var enBtn = $("sources-batch-enable") as HTMLButtonElement;
+      if (enBtn){
+        var canEnable = selectedList.some(function(s){ return !s.enabled; });
+        enBtn.hidden = !canEnable;
+        enBtn.disabled = !canEnable;
+      }
+      var offBtn = $("sources-batch-disable") as HTMLButtonElement;
+      if (offBtn){
+        var canDisable = selectedList.some(function(s){ return !!s.enabled; });
+        offBtn.hidden = !canDisable;
+        offBtn.disabled = !canDisable;
+      }
+      var rmBtn = $("sources-batch-remove") as HTMLButtonElement;
+      if (rmBtn){
+        rmBtn.hidden = !selCount;
+        rmBtn.disabled = !selCount;
+        rmBtn.textContent = selCount ? ("移除（" + selCount + "）") : "移除";
+      }
+    }
+  }
   /* Rebuilding the list while someone is typing in a config form or dragging would break interaction. */
   if (sourcesState.openConfig || sourcesState.sourceDragging) return;
-  var signature = JSON.stringify(list.map(function(s){
+  var batchKey = sourcesState.batchMode ? ("batch:" + list.map(function(s){ return sourcesState.batchSelected[s.id] ? s.id : ""; }).join(",")) : "normal";
+  var signature = batchKey + "|" + JSON.stringify(list.map(function(s){
     return [s.id, s.name, s.author, s.enabled, s.version, s.canUpdate, s.pinnedVersion, s.canPinVersion, s.canRemove, s.supportsSearch, s.supportsAccountInfo, s.supportsUserPlaylists, s.supportsDailyRecommend, s.supportsPersonalRadar, s.accountFeedReady, s.accountFeedNeedsLogin, s.accountInfo, s.capabilities, s.healthStatus, s.healthLabel, (s.fields || []).length];
   }));
   if (signature === sourcesState.sourcesSignature) return;
@@ -55,11 +107,11 @@ export function renderSources(list: RemoteSource[]){
   var focusedSource = focused && box.contains(focused) ? focused.closest(".src") : null;
   var focusedId = focusedSource && focusedSource.getAttribute("data-id");
   var focusedAction = focusedSource && focused.getAttribute("data-act");
-  var canReorder = list.length > 1;
+  var canReorder = !sourcesState.batchMode && list.length > 1;
   var main = document.querySelector(".main");
   var keepScroll = (navigationState.tab === "sources" && main) ? main.scrollTop : null;
   var hintHtml = canReorder ? '<p class="src-order-hint">拖动左侧手柄调整顺序，首页、云端、搜索及自动换源将同步生效</p>' : '';
-  box.innerHTML = hintHtml + '<div class="src-flat">' + list.map(function(s){ return sourceMarkup(s, canReorder); }).join("") + '</div>';
+  box.innerHTML = hintHtml + '<div class="src-flat">' + list.map(function(s){ return sourceMarkup(s, canReorder, sourcesState.batchMode, !!sourcesState.batchSelected[s.id]); }).join("") + '</div>';
   if (focusedId && focusedAction){
     var row = sourceNode(focusedId), target = row && row.querySelector<HTMLButtonElement>('[data-act="' + focusedAction + '"]');
     if (target && !target.disabled) target.focus({preventScroll:true});
@@ -93,7 +145,7 @@ function compactAccountBadge(info: RemoteAccountInfo){
       : (info.statusLabel || "登录已过期");
     return '<span class="src-badge" data-status="' + esc(info.status) + '">' + esc(label) + '</span>';
 }
-function sourceMarkup(s: RemoteSource, canReorder: boolean){
+function sourceMarkup(s: RemoteSource, canReorder: boolean, batchMode: boolean, batchChecked: boolean){
     var pinMark = s.pinnedVersion
       ? '<span class="src-pin-icon" title="已锁定当前版本" aria-label="已锁定当前版本"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>'
       : "";
@@ -102,6 +154,21 @@ function sourceMarkup(s: RemoteSource, canReorder: boolean){
       : "";
     var accBadge = s.enabled ? compactAccountBadge(s.accountInfo) : "";
     var metaLine = [s.version ? "v" + s.version : "", s.author].filter(Boolean).join(" · ") || "音源插件";
+    if (batchMode){
+      var checkMark = batchChecked
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>'
+        : "";
+      return '<div class="src' + (s.enabled ? "" : " off") + (batchChecked ? " batch-selected" : "") + '" data-id="' + esc(s.id) + '">'
+        + '<button type="button" class="src-batch-row" data-act="batch-toggle" aria-pressed="' + (batchChecked ? "true" : "false") + '">'
+        + '<span class="src-batch-check' + (batchChecked ? " on" : "") + '">' + checkMark + '</span>'
+        + '<span class="src-batch-copy">'
+        + '<span class="src-title-row"><b>' + esc(s.name) + '</b>' + pinMark + '</span>'
+        + '<small>' + esc(metaLine) + '</small>'
+        + '</span>'
+        + '<span class="src-batch-state' + (s.enabled ? " on" : "") + '">' + (s.enabled ? "已启用" : "已停用") + '</span>'
+        + '</button>'
+        + '</div>';
+    }
     var dragHandle = canReorder
       ? '<span class="src-drag" data-drag-handle="1" aria-label="拖动调整顺序"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></span>'
       : "";

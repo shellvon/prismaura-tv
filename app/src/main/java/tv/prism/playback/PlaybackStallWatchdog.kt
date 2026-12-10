@@ -18,6 +18,7 @@ internal sealed class StallAction {
 internal class PlaybackStallWatchdog(
     private val readyStallMs: Long = 10_000L,
     private val bufferingStallMs: Long = 15_000L,
+    private val maxContinuousBufferingMs: Long = 25_000L,
     private val idleStallMs: Long = 4_000L,
     private val stableProgressResetMs: Long = 15_000L,
     private val progressEpsilonMs: Long = 250L,
@@ -27,6 +28,7 @@ internal class PlaybackStallWatchdog(
     private var lastPositionMs = 0L
     private var lastBufferedPositionMs = 0L
     private var stalledSinceMs = 0L
+    private var bufferingSinceMs = 0L
     private var continuousProgressStartMs = 0L
     private var recoveryCount = 0
 
@@ -39,6 +41,7 @@ internal class PlaybackStallWatchdog(
         lastPositionMs = 0L
         lastBufferedPositionMs = 0L
         stalledSinceMs = 0L
+        bufferingSinceMs = 0L
         continuousProgressStartMs = 0L
     }
 
@@ -47,6 +50,7 @@ internal class PlaybackStallWatchdog(
         lastPositionMs = pos
         lastBufferedPositionMs = pos
         stalledSinceMs = nowMs
+        bufferingSinceMs = 0L
         continuousProgressStartMs = nowMs
     }
 
@@ -62,6 +66,7 @@ internal class PlaybackStallWatchdog(
     ): StallAction {
         if (songKey.isBlank() || mediaId.isNullOrBlank() || !playWhenReady || suppressed || playbackState == Player.STATE_ENDED) {
             stalledSinceMs = 0L
+            bufferingSinceMs = 0L
             continuousProgressStartMs = 0L
             return StallAction.None
         }
@@ -73,6 +78,7 @@ internal class PlaybackStallWatchdog(
             lastPositionMs = pos
             lastBufferedPositionMs = buf
             stalledSinceMs = nowMs
+            bufferingSinceMs = if (playbackState == Player.STATE_BUFFERING) nowMs else 0L
             continuousProgressStartMs = nowMs
             recoveryCount = 0
             return StallAction.None
@@ -82,6 +88,7 @@ internal class PlaybackStallWatchdog(
             lastPositionMs = pos
             lastBufferedPositionMs = buf
             stalledSinceMs = nowMs
+            bufferingSinceMs = if (playbackState == Player.STATE_BUFFERING) nowMs else 0L
             continuousProgressStartMs = nowMs
             return StallAction.None
         }
@@ -89,6 +96,7 @@ internal class PlaybackStallWatchdog(
             lastPositionMs = pos
             lastBufferedPositionMs = maxOf(lastBufferedPositionMs, buf)
             stalledSinceMs = nowMs
+            bufferingSinceMs = 0L
             if (continuousProgressStartMs == 0L) {
                 continuousProgressStartMs = nowMs
             } else if (recoveryCount > 0 && nowMs - continuousProgressStartMs >= stableProgressResetMs) {
@@ -96,10 +104,17 @@ internal class PlaybackStallWatchdog(
             }
             return StallAction.None
         }
-        if (playbackState == Player.STATE_BUFFERING && buf > lastBufferedPositionMs + progressEpsilonMs) {
-            lastBufferedPositionMs = buf
-            stalledSinceMs = nowMs
-            return StallAction.None
+        if (playbackState == Player.STATE_BUFFERING) {
+            if (bufferingSinceMs == 0L) bufferingSinceMs = nowMs
+            if (buf > lastBufferedPositionMs + progressEpsilonMs) {
+                lastBufferedPositionMs = buf
+                stalledSinceMs = nowMs
+                if (nowMs - bufferingSinceMs < maxContinuousBufferingMs) {
+                    return StallAction.None
+                }
+            }
+        } else {
+            bufferingSinceMs = 0L
         }
         // Only lower lastPositionMs on valid READY playback; an unexpected IDLE reset reports 0
         // and must preserve the last known playback breakpoint for resume.
@@ -116,9 +131,13 @@ internal class PlaybackStallWatchdog(
             Player.STATE_IDLE -> idleStallMs
             else -> return StallAction.None
         }
-        if (nowMs - stalledSinceMs < threshold) return StallAction.None
+        val exceededContinuousBuffering = playbackState == Player.STATE_BUFFERING &&
+            bufferingSinceMs > 0L &&
+            nowMs - bufferingSinceMs >= maxContinuousBufferingMs
+        if (nowMs - stalledSinceMs < threshold && !exceededContinuousBuffering) return StallAction.None
 
         stalledSinceMs = nowMs
+        bufferingSinceMs = if (playbackState == Player.STATE_BUFFERING) nowMs else 0L
         continuousProgressStartMs = 0L
         recoveryCount++
         val resumeAt = if (playbackState == Player.STATE_IDLE) lastPositionMs else maxOf(pos, lastPositionMs)

@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.BackHandler
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.background
@@ -58,6 +59,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tv.prism.ui.LocalDeviceProfile
+
+/** Tracks whether any Input is actively editing or displaying an IME so TV BACK closes IME first. */
+internal object ActiveInputSession {
+    private var activeCount = 0
+    val isEditing: Boolean get() = activeCount > 0
+
+    fun acquire() {
+        activeCount++
+    }
+
+    fun release() {
+        activeCount = (activeCount - 1).coerceAtLeast(0)
+    }
+
+    internal fun resetForTest() {
+        activeCount = 0
+    }
+}
 
 internal fun shouldReportHardwareKeyboardSuppression(
     isTv: Boolean,
@@ -146,6 +165,21 @@ private fun hardwareKeyboardSuppressesIme(context: Context, isTv: Boolean): Bool
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0 ||
         ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
     val latestImeVisible by rememberUpdatedState(imeVisible)
+    val backClosesInput = focused && (imeVisible || (useManualKeyboard && editing))
+    DisposableEffect(backClosesInput) {
+        if (backClosesInput) {
+            ActiveInputSession.acquire()
+            onDispose { ActiveInputSession.release() }
+        } else {
+            onDispose { }
+        }
+    }
+    BackHandler(enabled = backClosesInput) {
+        if (manualKeyboard) editing = false
+        imeUnavailableHint = null
+        keyboardController?.hide()
+        runCatching { imm?.hideSoftInputFromWindow(view.windowToken, 0) }
+    }
     val latestFocused by rememberUpdatedState(focused)
     val latestEditing by rememberUpdatedState(editing)
     val latestUseManualKeyboard by rememberUpdatedState(useManualKeyboard)

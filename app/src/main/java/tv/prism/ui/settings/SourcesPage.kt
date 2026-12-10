@@ -1,6 +1,7 @@
 package tv.prism.ui.settings
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -149,10 +150,26 @@ internal fun SourcesPage(
     val slotBounds = remember { mutableStateMapOf<Int, SourceSlotBounds>() }
     var addProgress by remember { mutableStateOf("") }
     var sourceNotice by remember { mutableStateOf("") }
+    var batchManaging by remember { mutableStateOf(false) }
+    var batchSelectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var batchConfirmRemove by remember { mutableStateOf(false) }
+    var batchWasOpen by remember { mutableStateOf(false) }
+    val batchToggleFocus = remember { FocusRequester() }
+    val batchSelectAllFocus = remember { FocusRequester() }
+    val batchDoneFocus = remember { FocusRequester() }
     val deviceProfile = LocalDeviceProfile.current
     val inputMode = LocalInputModeManager.current
     val touchFirst = deviceProfile.touchFirst
     LaunchedEffect(state.plugins) {
+        val activeIds = state.plugins.mapTo(HashSet()) { it.id }
+        if (batchSelectedIds.any { it !in activeIds }) {
+            batchSelectedIds = batchSelectedIds.intersect(activeIds)
+        }
+        if (batchManaging && state.plugins.isEmpty()) {
+            batchManaging = false
+            batchSelectedIds = emptySet()
+            batchConfirmRemove = false
+        }
         val activeId = reorderingId ?: touchDraggingId
         if (activeId != null && (state.plugins.none { it.id == activeId } || state.plugins.size <= 1)) {
             reorderingId = null
@@ -277,6 +294,28 @@ internal fun SourcesPage(
     val subscriptionsRowFocus = remember { FocusRequester() }
     RestoreFocusAfterDialog(ui.adding, sourceActionFocus.requester, sourceActionFocus.requester)
     RestoreFocusAfterDialog(subscriptionsOpen, subscriptionsRowFocus, sourceActionFocus.requester)
+    RestoreFocusAfterDialog(batchConfirmRemove, batchSelectAllFocus, sourceActionFocus.requester)
+    BackHandler(enabled = batchManaging && !batchConfirmRemove && !ui.adding && !subscriptionsOpen) {
+        batchManaging = false
+        batchSelectedIds = emptySet()
+    }
+    LaunchedEffect(batchManaging) {
+        if (batchManaging) {
+            batchWasOpen = true
+            if (!(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
+                withFrameNanos { }
+                runCatching { batchSelectAllFocus.requestFocus() }
+            }
+        } else if (batchWasOpen) {
+            batchWasOpen = false
+            if (!(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
+                withFrameNanos { }
+                if (!runCatching { batchToggleFocus.requestFocus() }.getOrDefault(false)) {
+                    sourceActionFocus.requestIfAttached()
+                }
+            }
+        }
+    }
     fun closeAddSource() {
         pluginViewModel.showAdd(false)
     }
@@ -832,18 +871,142 @@ internal fun SourcesPage(
             )
         }
 
-        if (displayPlugins.size > 1) {
-            Text(
-                when {
-                    touchFirst -> "拖动左侧手柄调整顺序，首页、云端、搜索及自动换源将同步生效"
-                    reorderingId != null -> "正在调整顺序：方向键上下移动 · 确定键保存 · 返回取消"
-                    else -> "长按音源可调整顺序，首页、云端、搜索及自动换源将同步生效"
-                },
-                color = if (!touchFirst && reorderingId != null) c.accent else c.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+        if (batchConfirmRemove) {
+            val targets = displayPlugins.filter { it.id in batchSelectedIds }.map { it.id }
+            if (targets.isEmpty()) {
+                batchConfirmRemove = false
+            } else {
+                SourcesBatchRemoveConfirmDialog(
+                    count = targets.size,
+                    busy = busy,
+                    onDismiss = { batchConfirmRemove = false },
+                    onConfirm = {
+                        operationScope.launch {
+                            busy = true
+                            try {
+                                val removedCount = plugins.remove(targets)
+                                batchSelectedIds = emptySet()
+                                batchConfirmRemove = false
+                                sourceNotice = "已移除 $removedCount 个音源"
+                                onStatus(sourceNotice)
+                                if (plugins.state.value.plugins.isEmpty()) {
+                                    batchManaging = false
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                sourceNotice = e.message ?: "批量移除失败"
+                                onStatus(sourceNotice)
+                                batchConfirmRemove = false
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+        if (displayPlugins.isNotEmpty()) {
+            if (batchManaging) {
+                val selectedPlugins = displayPlugins.filter { it.id in batchSelectedIds }
+                val disabledIds = displayPlugins.filterNot { it.enabled }.mapTo(LinkedHashSet()) { it.id }
+                SourcesBatchToolbar(
+                    totalCount = displayPlugins.size,
+                    selectedCount = selectedPlugins.size,
+                    disabledCount = disabledIds.size,
+                    canEnableSelected = selectedPlugins.any { !it.enabled },
+                    canDisableSelected = selectedPlugins.any { it.enabled },
+                    busy = busy,
+                    selectAllFocus = batchSelectAllFocus,
+                    doneFocus = batchDoneFocus,
+                    edgeToRail = edgeToRail,
+                    bodyFocusMemory = bodyFocusMemory,
+                    onToggleSelectAll = {
+                        val allIds = displayPlugins.mapTo(LinkedHashSet()) { it.id }
+                        batchSelectedIds = if (batchSelectedIds.size >= allIds.size) emptySet() else allIds
+                    },
+                    onSelectDisabled = { batchSelectedIds = disabledIds },
+                    onEnableSelected = {
+                        val ids = selectedPlugins.filter { !it.enabled }.map { it.id }
+                        if (ids.isNotEmpty()) {
+                            operationScope.launch {
+                                busy = true
+                                try {
+                                    plugins.setEnabled(ids, true)
+                                    sourceNotice = "已启用 ${ids.size} 个音源"
+                                    onStatus(sourceNotice)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    sourceNotice = e.message ?: "批量启用失败"
+                                    onStatus(sourceNotice)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    },
+                    onDisableSelected = {
+                        val ids = selectedPlugins.filter { it.enabled }.map { it.id }
+                        if (ids.isNotEmpty()) {
+                            operationScope.launch {
+                                busy = true
+                                try {
+                                    plugins.setEnabled(ids, false)
+                                    sourceNotice = "已停用 ${ids.size} 个音源"
+                                    onStatus(sourceNotice)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    sourceNotice = e.message ?: "批量停用失败"
+                                    onStatus(sourceNotice)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    },
+                    onRequestRemoveSelected = { batchConfirmRemove = true },
+                    onDone = {
+                        batchManaging = false
+                        batchSelectedIds = emptySet()
+                    },
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        when {
+                            displayPlugins.size <= 1 -> "按确定键或菜单键管理音源"
+                            touchFirst -> "拖动左侧手柄调整顺序，首页、云端、搜索及自动换源将同步生效"
+                            reorderingId != null -> "正在调整顺序：方向键上下移动 · 确定键保存 · 返回取消"
+                            else -> "长按确定键可调整顺序 · 菜单键打开音源操作"
+                        },
+                        color = if (!touchFirst && reorderingId != null) c.accent else c.muted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!activeReorder) {
+                        PrismAction(
+                            "批量管理",
+                            {
+                                cancelReorder()
+                                batchSelectedIds = emptySet()
+                                batchManaging = true
+                            },
+                            Modifier.focusRequester(batchToggleFocus)
+                                .then(edgeToRail)
+                                .rememberFocus(bodyFocusMemory),
+                            icon = "list",
+                        )
+                    }
+                }
+            }
             SettingsDivider()
         }
         SideEffect {
@@ -903,11 +1066,11 @@ internal fun SourcesPage(
                             .then(edgeToRail)
                             .rememberFocus(bodyFocusMemory),
                         SourceRowReorderState(
-                            canReorder = displayPlugins.size > 1,
-                            isReordering = isTvReorderingThis,
-                            isTouchDragging = isTouchDraggingThis,
-                            anyReordering = activeReorder,
-                            dragOffsetY = dragOffsetY,
+                            canReorder = !batchManaging && displayPlugins.size > 1,
+                            isReordering = !batchManaging && isTvReorderingThis,
+                            isTouchDragging = !batchManaging && isTouchDraggingThis,
+                            anyReordering = !batchManaging && activeReorder,
+                            dragOffsetY = if (batchManaging) 0f else dragOffsetY,
                             index = index,
                             total = displayPlugins.size,
                             onStart = { startReorder(plugin.id) },
@@ -917,6 +1080,14 @@ internal fun SourcesPage(
                             onTouchDragStart = { startRootY -> startTouchDrag(plugin.id, startRootY) },
                             onTouchDragMove = ::moveTouchDrag,
                             onTouchDragEnd = ::endTouchDrag,
+                            batchSelected = if (batchManaging) plugin.id in batchSelectedIds else null,
+                            onToggleBatch = {
+                                batchSelectedIds = if (plugin.id in batchSelectedIds) {
+                                    batchSelectedIds - plugin.id
+                                } else {
+                                    batchSelectedIds + plugin.id
+                                }
+                            },
                         ),
                     )
                 }

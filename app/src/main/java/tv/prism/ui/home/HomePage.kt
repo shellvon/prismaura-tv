@@ -112,7 +112,7 @@ internal data class HomePageActions(
     val openPlaylists: (HomePlaylistOrigin) -> Unit,
     val playShelf: (List<Song>) -> Unit,
     val playSong: (Song) -> Unit,
-    val openTrackMenu: (Song, String?, FocusRequester) -> Unit,
+    val openTrackMenu: (Song, String?, FocusRequester, String) -> Unit,
 )
 
 private data class HomeShelf(
@@ -440,6 +440,7 @@ internal fun HomePage(
                                                     current,
                                                     null,
                                                     heroAnchor.requester,
+                                                    "home:hero",
                                                 )
                                             }
                                         },
@@ -724,7 +725,7 @@ internal fun HomePage(
                                 PrismCoverCard(
                                     song, index, { actions.playSong(song) }, cardModifier,
                                     current = state.song?.key == song.key,
-                                    onLongPress = { actions.openTrackMenu(song, shelf.id, cardFocus) },
+                                    onLongPress = { actions.openTrackMenu(song, shelf.id, cardFocus, "home:hero") },
                                 )
                             }
                         }

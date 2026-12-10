@@ -888,4 +888,104 @@ class TvInteractionAuditTest {
             host.close()
         }
     }
+
+    @Test
+    fun sourcesBatchManageAndMenuKeyWorkOnTv() = runBlocking<Unit> {
+        val capture = InstrumentationRegistry.getArguments().getString("captureScreenshots") == "true"
+        val captureDir = targetContext.getExternalFilesDir("audit-shots")?.apply { mkdirs() }
+        fun snap(name: String) {
+            if (!capture || captureDir == null) return
+            val bmp = instrumentation.uiAutomation.takeScreenshot() ?: return
+            File(captureDir, name).outputStream().use { out ->
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            }
+            bmp.recycle()
+        }
+        val names = listOf(
+            "网易云音乐" to true,
+            "QQ音乐" to true,
+            "酷狗音乐" to true,
+            "旧版音源 A" to false,
+            "失效备用源 B" to false,
+            "测试音源 C" to false,
+        )
+        val host = launchIsolated { plugins, _, _ ->
+            names.forEachIndexed { idx, (name, enabled) ->
+                val src = "module.exports = { platform: '$name', version: '1.${idx}.0', author: 'PrismTest', search() { return { isEnd: true, data: [] }; } };"
+                val res = plugins.importSource(src, url = "https://example.test/batch-$idx.js", origin = "https://example.test/batch-$idx.js")
+                assertFalse(res.failed)
+                if (!enabled) {
+                    val id = plugins.state.value.plugins.last().id
+                    plugins.setEnabled(id, false)
+                }
+            }
+        }
+        try {
+            val act = host.activity
+            instrumentation.runOnMainSync {
+                act.settingsViewModel.open("音源")
+                act.page = "plugins"
+            }
+            delay(500)
+            label("批量管理")
+            // Scroll down slightly so the "已安装" card and sources list are clearly framed for screenshot.
+            focusLabel("网易云音乐")
+            delay(300)
+            snap("tv_sources_normal.png")
+
+            // 1. Pressing remote MENU key on a source row must open the action menu (NOT start reorder).
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU)
+            label("关闭菜单")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            delay(300)
+
+            // 2. Enter Batch Manage mode and select all disabled sources in one click.
+            focusLabel("批量管理")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("选已停用 (3)")
+            delay(250)
+            focusLabel("选已停用 (3)")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("已选 3 / 6")
+            label("移除 (3)")
+            // Navigate down with D-pad into the source rows so both the toolbar and checked checkboxes are visible.
+            repeat(4) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                delay(160)
+            }
+            label("旧版音源 A")
+            delay(250)
+            snap("tv_sources_batch_selected.png")
+            // Navigate back up to the toolbar to trigger removal confirmation.
+            repeat(4) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                delay(140)
+            }
+
+            // 3. Open batch removal confirmation dialog (focus defaults to 取消).
+            focusLabel("移除 (3)")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("移除已选的 3 个音源？")
+            label("取消", focused = true)
+            delay(250)
+            snap("tv_sources_batch_confirm.png")
+
+            // 4. Confirm removal -> 3 disabled plugins removed, 3 enabled remain, still in Sources.
+            focusLabel("确认移除")
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("3 disabled plugins removed") {
+                true.takeIf { host.plugins.state.value.plugins.size == 3 }
+            }
+            delay(300)
+            assertEquals("音源", act.settingsViewModel.state.value.section)
+            assertTrue(host.plugins.state.value.plugins.all { it.enabled })
+
+            // 5. Back exits batch manage mode cleanly and stays on Sources section.
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            label("批量管理")
+            assertEquals("音源", act.settingsViewModel.state.value.section)
+        } finally {
+            host.close()
+        }
+    }
 }

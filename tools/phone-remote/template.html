@@ -215,6 +215,21 @@
           <div class="src-manage-actions">
             <button class="src-update-all" id="sources-update" type="button">更新全部音源</button>
             <button class="src-subs-btn" id="sources-subs-btn" type="button" hidden>订阅管理</button>
+            <button class="src-subs-btn" id="sources-batch-btn" type="button" hidden>批量管理</button>
+          </div>
+        </div>
+        <div class="src-batch-bar" id="sources-batch-bar" hidden>
+          <div class="src-batch-head">
+            <span class="src-batch-count" id="sources-batch-count">已选 0 个音源</span>
+            <button type="button" class="src-subs-btn" id="sources-batch-done">完成</button>
+          </div>
+          <div class="src-batch-actions">
+            <button type="button" class="src-subs-btn" id="sources-batch-all">全选</button>
+            <button type="button" class="src-subs-btn" id="sources-batch-disabled" hidden>选已停用</button>
+            <span class="src-batch-spacer"></span>
+            <button type="button" class="src-subs-btn" id="sources-batch-enable" hidden>启用</button>
+            <button type="button" class="src-subs-btn" id="sources-batch-disable" hidden>停用</button>
+            <button type="button" class="src-subs-btn src-batch-danger" id="sources-batch-remove" hidden>移除</button>
           </div>
         </div>
         <div class="operation-result" id="sources-result" role="status" aria-live="polite" hidden></div>

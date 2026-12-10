@@ -89,6 +89,8 @@ internal data class SourceRowReorderState(
     val onTouchDragStart: (Float) -> Unit = {},
     val onTouchDragMove: (Float) -> Unit = {},
     val onTouchDragEnd: (Boolean) -> Unit = {},
+    val batchSelected: Boolean? = null,
+    val onToggleBatch: () -> Unit = {},
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -245,6 +247,8 @@ internal fun MainActivity.PluginSourceRow(
                     }
                 }
         } else Modifier
+        val inBatchMode = reorder.batchSelected != null
+        val isBatchChecked = reorder.batchSelected == true
         val rowShape = RoundedCornerShape(12.dp)
         Row(
             reorderFocusModifier
@@ -267,11 +271,15 @@ internal fun MainActivity.PluginSourceRow(
                     }
                 }
                 .then(
-                    if (isLifted) {
-                        Modifier.clip(rowShape)
+                    when {
+                        isLifted -> Modifier.clip(rowShape)
                             .background(c.accent.copy(alpha = .14f))
                             .border(1.5.dp, c.accent.copy(alpha = .85f), rowShape)
-                    } else Modifier,
+                        isBatchChecked -> Modifier.clip(rowShape)
+                            .background(c.accent.copy(alpha = .09f))
+                            .border(1.dp, c.accent.copy(alpha = .35f), rowShape)
+                        else -> Modifier
+                    },
                 )
                 .focusAnchor(configureFocus)
                 .then(reorderKeyModifier)
@@ -279,21 +287,34 @@ internal fun MainActivity.PluginSourceRow(
                 .rowFocus()
                 .tvClickable(
                     onClick = {
-                        if (reorder.isReordering) {
-                            reorder.onCommit()
-                        } else if (!reorder.anyReordering) {
-                            configuredNavigation = false; confirmRemoval = false; menuOpen = true
+                        when {
+                            inBatchMode -> latestReorder.onToggleBatch()
+                            reorder.isReordering -> reorder.onCommit()
+                            !reorder.anyReordering -> {
+                                configuredNavigation = false; confirmRemoval = false; menuOpen = true
+                            }
                         }
                     },
-                    onLongPress = if (!touchFirst && reorder.canReorder) {
+                    onLongPress = if (!inBatchMode && !touchFirst && reorder.canReorder) {
                         { if (!latestReorder.anyReordering) latestReorder.onStart() }
                     } else null,
+                    onMenu = if (inBatchMode) {
+                        { latestReorder.onToggleBatch() }
+                    } else {
+                        {
+                            if (!latestReorder.anyReordering) {
+                                configuredNavigation = false; confirmRemoval = false; menuOpen = true
+                            }
+                        }
+                    },
                 )
                 .padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (reorder.canReorder) {
+            if (inBatchMode) {
+                SourceBatchCheckbox(checked = isBatchChecked)
+            } else if (reorder.canReorder) {
                 if (touchFirst) {
                     Box(
                         Modifier.size(34.dp, 40.dp).then(dragHandleModifier),
@@ -371,10 +392,10 @@ internal fun MainActivity.PluginSourceRow(
                     color = if (updating || plugin.enabled) c.accent else c.muted,
                     fontSize = 12.sp,
                 )
-                Glyph("chevR", Modifier.size(16.dp), c.muted)
+                if (!inBatchMode) Glyph("chevR", Modifier.size(16.dp), c.muted)
             }
         }
-        if (menuOpen) {
+        if (menuOpen && !inBatchMode) {
             PrismActionMenu(plugin.displayName, listOfNotNull(
                     plugin.metadata.optString("version").takeIf { it.isNotBlank() }?.let { "v$it" },
                     plugin.metadata.optString("author").takeIf { it.isNotBlank() },

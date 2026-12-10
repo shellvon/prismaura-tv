@@ -131,9 +131,9 @@ internal fun MainActivity.HomeTabHost(
             },
             playShelf = { playCollection(it) },
             playSong = { playSingle(it) },
-            openTrackMenu = { song, list, requester ->
+            openTrackMenu = { song, list, requester, originFocus ->
                 overlays.menuReturnFocus = requester
-                overlays.trackMenu = TrackMenuTarget(song, list)
+                overlays.trackMenu = TrackMenuTarget(song, list, originFocus = originFocus)
             },
         )
     }

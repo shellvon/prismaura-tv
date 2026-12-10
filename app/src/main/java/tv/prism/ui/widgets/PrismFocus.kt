@@ -479,6 +479,7 @@ fun Modifier.tvClickable(
     onLongPress: (() -> Unit)? = null,
     role: Role? = null,
     focusOnClick: Boolean = true,
+    onMenu: (() -> Unit)? = onLongPress,
 ): Modifier {
     val click by rememberUpdatedState(onClick)
     var focused by remember { mutableStateOf(false) }
@@ -507,7 +508,7 @@ fun Modifier.tvClickable(
     } else {
         Modifier
     }
-    if (onLongPress == null) {
+    if (onLongPress == null && onMenu == null) {
         return pointerHoverIcon(PointerIcon.Hand)
             .then(pointerPressTracker)
             .focusRequester(selfFocus)
@@ -521,7 +522,8 @@ fun Modifier.tvClickable(
                 click()
             }
     }
-    val menu by rememberUpdatedState(onLongPress)
+    val longPressAction by rememberUpdatedState(onLongPress)
+    val menuAction by rememberUpdatedState(onMenu)
     val interactionSource = remember { MutableInteractionSource() }
     var activeKeyPress by remember { mutableStateOf<PressInteraction.Press?>(null) }
     var pressedAt by remember { mutableLongStateOf(0L) }
@@ -541,7 +543,9 @@ fun Modifier.tvClickable(
             }
         }
         .onPreviewKeyEvent { event ->
-            if (event.key !in PrismConfirmKeys && event.key != Key.Menu) return@onPreviewKeyEvent false
+            val isConfirm = event.key in PrismConfirmKeys
+            val isMenu = event.key == Key.Menu && menuAction != null
+            if (!isConfirm && !isMenu) return@onPreviewKeyEvent false
             val code = event.nativeKeyEvent.keyCode
             if (event.type == KeyEventType.KeyDown) {
                 if (event.nativeKeyEvent.repeatCount == 0) {
@@ -561,7 +565,11 @@ fun Modifier.tvClickable(
                 activeKeyPress = null
                 pressedAt = 0L; pressedKey = -1; nativeLong = false
                 if (held && !event.nativeKeyEvent.isCanceled) {
-                    if (event.key == Key.Menu || long) menu() else click()
+                    when {
+                        event.key == Key.Menu -> menuAction?.invoke()
+                        long && longPressAction != null -> longPressAction?.invoke()
+                        else -> click()
+                    }
                 }
             }
             true
@@ -578,13 +586,15 @@ fun Modifier.tvClickable(
                 }
                 click()
             },
-            onLongClick = {
-                val fromPointer = pointerPress.pressed
-                pointerPress.pressed = false
-                if (focusOnClick && fromPointer && !focused && inputMode.inputMode == InputMode.Keyboard) {
-                    runCatching { selfFocus.requestFocus() }
+            onLongClick = longPressAction?.let { action ->
+                {
+                    val fromPointer = pointerPress.pressed
+                    pointerPress.pressed = false
+                    if (focusOnClick && fromPointer && !focused && inputMode.inputMode == InputMode.Keyboard) {
+                        runCatching { selfFocus.requestFocus() }
+                    }
+                    action()
                 }
-                menu()
             },
         )
 }

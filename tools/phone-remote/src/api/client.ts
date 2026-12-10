@@ -208,6 +208,15 @@ export function send(type: string, value?: string | number, after?: (result?: Ac
     if (type === "homeShelf"){ var shelf = JSON.parse(String(value)); (sample.homeShelves || []).forEach(function(item){ if (item.id === shelf.id) item.visible = shelf.visible; }); receiveSnapshot(sample); }
     if (type === "sourceRemove") sample.sources = sample.sources.filter(function(source){ return source.id !== value; });
     if (type === "sourceToggle") sample.sources.forEach(function(source){ if (source.id === value) source.enabled = !source.enabled; });
+    if (type === "sourceBatch"){
+      var batch = JSON.parse(String(value));
+      var batchSet: Record<string, boolean> = {};
+      (batch.ids || []).forEach(function(id: string){ batchSet[id] = true; });
+      if (batch.action === "enable") sample.sources.forEach(function(source){ if (batchSet[source.id]) source.enabled = true; });
+      if (batch.action === "disable") sample.sources.forEach(function(source){ if (batchSet[source.id]) source.enabled = false; });
+      if (batch.action === "remove") sample.sources = sample.sources.filter(function(source){ return !batchSet[source.id]; });
+      receiveSnapshot(sample);
+    }
     if (type === "sourceReorder"){
       var orderIds = JSON.parse(String(value));
       var byId = {};
