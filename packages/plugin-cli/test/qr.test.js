@@ -60,6 +60,15 @@ test('generateQrMatrix builds valid ISO 18004 structure for short and long URLs'
   assertFinderPattern(mLong.modules, mLong.size - 7, 0);
   assert.equal(mLong.modules[4 * mLong.version + 9][8], true);
 
+  // V7+ middle alignment patterns on timing row/col (e.g. (6, 22) and (22, 6)) must not be skipped
+  const v7 = generateQrMatrix('https://a.co/' + 'x'.repeat(137));
+  assert.equal(v7.version, 7);
+  for (const [ar, ac] of [[6, 22], [22, 6], [22, 22], [22, 38], [38, 22], [38, 38]]) {
+    assert.equal(v7.modules[ar][ac], true, `alignment center (${ar},${ac}) must be dark`);
+    assert.equal(v7.modules[ar - 2][ac - 2], true, `alignment border (${ar - 2},${ac - 2}) must be dark`);
+    assert.equal(v7.modules[ar - 1][ac - 1], false, `alignment ring (${ar - 1},${ac - 1}) must be light`);
+  }
+
   assert.throws(() => generateQrMatrix(''), /不能为空/);
 });
 

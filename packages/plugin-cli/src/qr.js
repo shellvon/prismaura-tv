@@ -194,11 +194,16 @@ function createFunctionGrid(version) {
     if (!reserved[i][6]) setFn(i, 6, dark);
   }
 
-  // Alignment patterns
+  // Alignment patterns (skip only the 3 corners overlapping finder patterns; edge centers sit on timing lines)
   const coords = spec.align;
+  const lastCoord = coords.length > 0 ? coords[coords.length - 1] : -1;
   for (const ar of coords) {
     for (const ac of coords) {
-      if (reserved[ar][ac]) continue;
+      if ((ar === coords[0] && ac === coords[0]) ||
+          (ar === coords[0] && ac === lastCoord) ||
+          (ar === lastCoord && ac === coords[0])) {
+        continue;
+      }
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
           const dist = Math.max(Math.abs(dr), Math.abs(dc));
