@@ -112,7 +112,10 @@ data class AccountPlaylistItem(
 ) {
     val id: String = data.optCleanField("id")
     val title: String = data.optCleanField("title").ifBlank { data.optCleanField("name").ifBlank { "未命名歌单" } }
-    val artwork: String = data.optCleanField("artwork").ifBlank { data.optCleanField("coverImg") }
+    val artwork: String = data.optCleanField("artwork")
+        .ifBlank { data.optCleanField("coverImg") }
+        .ifBlank { data.optCleanField("coverImgUrl") }
+        .ifBlank { data.optCleanField("picUrl") }
     val description: String = data.optCleanField("description")
     val artist: String = data.optCleanField("artist")
     val worksNum: Int? = parseWorksNum(data)
