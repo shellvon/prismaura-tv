@@ -125,6 +125,29 @@ class TvFeedbackRegressionUnitTest {
     }
 
     @Test
+    fun duplicateTitleDoesNotPoisonSeenIdsForSubsequentTagWithSameId() {
+        fun tag(id: String, title: String) = JSONObject().put("id", id).put("title", title)
+
+        // (1, 流行) keeps id=1 & title=流行; (2, 流行) drops on duplicate title and must NOT poison id=2.
+        val pinnedTags = listOf(tag("1", "流行"), tag("2", "流行"), tag("2", "摇滚"))
+        assertEquals(
+            listOf("流行", "摇滚"),
+            Discovery.recommendationChoices(pinnedTags, pinnedCount = 3).map { it.first },
+        )
+        assertEquals(
+            listOf("流行", "摇滚"),
+            Discovery.recommendationChoices(pinnedTags, pinnedCount = 0).map { it.first },
+        )
+
+        val seenIds = HashSet<String>()
+        val seenTitles = HashSet<String>()
+        assertTrue(Discovery.acceptDistinctCategoryTag("1", "流行", seenIds, seenTitles))
+        assertFalse(Discovery.acceptDistinctCategoryTag("2", "流行", seenIds, seenTitles))
+        assertTrue("2" !in seenIds)
+        assertTrue(Discovery.acceptDistinctCategoryTag("2", "摇滚", seenIds, seenTitles))
+    }
+
+    @Test
     fun disabledPluginsDoNotShowSeededLatencyOrAbnormalHealthInDiagnostics() {
         val tracker = DiagnosticsTracker(clockMs = { 1_735_000_000_000L })
         val enabledPlugin = Plugin(

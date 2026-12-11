@@ -202,7 +202,7 @@ internal class DiscoverySession(
             val validPinned = rawPinned.filter { tag ->
                 val id = tag.optString("id")
                 val title = tag.optString("title").trim()
-                seenIds.add(id) && seenTitles.add(title)
+                Discovery.acceptDistinctCategoryTag(id, title, seenIds, seenTitles)
             }.take(100)
             val rawData = mutableListOf<JSONObject>()
             val groups = result.optJSONArray("data") ?: JSONArray()
@@ -212,7 +212,7 @@ internal class DiscoverySession(
             val validData = rawData.filter { tag ->
                 val id = tag.optString("id")
                 val title = tag.optString("title").trim()
-                seenIds.add(id) && seenTitles.add(title)
+                Discovery.acceptDistinctCategoryTag(id, title, seenIds, seenTitles)
             }.take(100 - validPinned.size)
             if (recommendationTagsOwner != plugin.requestRevision()) return
             tagsLoadedAt = android.os.SystemClock.elapsedRealtime()

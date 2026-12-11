@@ -68,6 +68,7 @@ internal object CencMp4Parser {
     private const val BOX_SCHI = 0x73636869
     private const val BOX_TENC = 0x74656E63
     private const val BOX_CENC = 0x63656E63
+    private const val MAX_SAMPLE_COUNT = 1_000_000
 
     internal fun isLikelyTopLevelMp4Box(type: Int): Boolean = when (type) {
         BOX_FTYP, BOX_STYP, BOX_MOOV, BOX_FREE, BOX_SKIP, BOX_WIDE, BOX_PDIN, 0x6D646174 /* mdat */ -> true
@@ -137,7 +138,7 @@ internal object CencMp4Parser {
         runs: RunCollector,
     ): Boolean {
         val stsd = findDirectChild(src, stblPayload, stblEnd, BOX_STSD) ?: return false
-        val encEntries = parseStsdEncryptedEntries(src, patched, stsd.payloadOff, stsd.end)
+        val encEntries = parseStsdEncryptedEntries(src, stsd.payloadOff, stsd.end)
         if (encEntries.isEmpty()) return false
 
         val stsz = findDirectChild(src, stblPayload, stblEnd, BOX_STSZ)
@@ -148,7 +149,10 @@ internal object CencMp4Parser {
             else -> return false
         } ?: return false
         val sampleCount = sampleSizes.size
-        if (sampleCount == 0) return true
+        if (sampleCount == 0) {
+            patchEncryptedEntries(patched, encEntries)
+            return true
+        }
 
         val stco = findDirectChild(src, stblPayload, stblEnd, BOX_STCO)
         val co64 = if (stco == null) findDirectChild(src, stblPayload, stblEnd, BOX_CO64) else null
@@ -180,12 +184,20 @@ internal object CencMp4Parser {
                 }
             }
         }
+        patchEncryptedEntries(patched, encEntries)
         return true
+    }
+
+    private fun patchEncryptedEntries(patched: ByteArray, entries: Map<Int, EncryptedEntry>) {
+        // Restore original codec atoms (e.g. 'mp4a' or 'fLaC') and neutralize 'sinf' only after table validation succeeds.
+        for (entry in entries.values) {
+            System.arraycopy(entry.frmaBytes, 0, patched, entry.entryBoxOff + 4, 4)
+            writeBe32(patched, entry.sinfBoxOff + 4, BOX_FREE)
+        }
     }
 
     private fun parseStsdEncryptedEntries(
         src: ByteArray,
-        patched: ByteArray,
         stsdPayload: Int,
         stsdEnd: Int,
     ): Map<Int, EncryptedEntry> {
@@ -207,14 +219,11 @@ internal object CencMp4Parser {
                 if (childStart <= entryEnd) {
                     val sinf = findDirectChild(src, childStart, entryEnd, BOX_SINF)
                     if (sinf != null) {
-                        val parsed = parseSinf(src, sinf.payloadOff, sinf.end)
+                        val parsed = parseSinf(src, sinf.payloadOff, sinf.end, cursor, sinf.boxOff)
                         if (parsed != null) {
                             if (parsed.schemeType != BOX_CENC || parsed.cryptByteBlock != 0 || parsed.skipByteBlock != 0) {
                                 throw UnsupportedAudioEncryptionException("暂不支持非 CTR 模式的 CENC 音频加密")
                             }
-                            // Restore the original codec atom (e.g. 'mp4a' or 'fLaC') and neutralize 'sinf' in-place.
-                            System.arraycopy(parsed.frmaBytes, 0, patched, cursor + 4, 4)
-                            writeBe32(patched, sinf.boxOff + 4, BOX_FREE)
                             entries[idx] = parsed
                         }
                     }
@@ -225,7 +234,13 @@ internal object CencMp4Parser {
         return entries
     }
 
-    private fun parseSinf(src: ByteArray, sinfPayload: Int, sinfEnd: Int): EncryptedEntry? {
+    private fun parseSinf(
+        src: ByteArray,
+        sinfPayload: Int,
+        sinfEnd: Int,
+        entryBoxOff: Int,
+        sinfBoxOff: Int,
+    ): EncryptedEntry? {
         val frma = findDirectChild(src, sinfPayload, sinfEnd, BOX_FRMA) ?: return null
         if (frma.payloadOff + 4 > frma.end) return null
         val frmaBytes = src.copyOfRange(frma.payloadOff, frma.payloadOff + 4)
@@ -255,6 +270,8 @@ internal object CencMp4Parser {
             }
         }
         return EncryptedEntry(
+            entryBoxOff = entryBoxOff,
+            sinfBoxOff = sinfBoxOff,
             frmaBytes = frmaBytes,
             schemeType = schemeType,
             cryptByteBlock = cryptByteBlock,
@@ -278,7 +295,7 @@ internal object CencMp4Parser {
         if (payloadOff + 8 > end) return
         val flags = u32(src, payloadOff).toInt() and 0x00FFFFFF
         val hasSubsamples = (flags and 0x02) != 0
-        val sencCount = u32(src, payloadOff + 4).toInt().coerceIn(0, sampleSizes.size)
+        val sencCount = minOf(u32(src, payloadOff + 4), sampleSizes.size.toLong()).toInt()
         var cursor = payloadOff + 8
         for (i in 0 until sencCount) {
             val entry = encEntries[sampleSdis[i]] ?: continue
@@ -318,60 +335,89 @@ internal object CencMp4Parser {
 
     private fun parseStsz(src: ByteArray, payloadOff: Int, end: Int): IntArray? {
         if (payloadOff + 12 > end) return null
-        val uniformSize = u32(src, payloadOff + 4).toInt()
-        val count = u32(src, payloadOff + 8).toInt()
-        if (count < 0) return null
-        if (uniformSize != 0) return IntArray(count) { uniformSize }
-        if (payloadOff + 12 + count.toLong() * 4L > end) return null
-        return IntArray(count) { i -> u32(src, payloadOff + 12 + i * 4).toInt() }
+        val uniformSize = u32(src, payloadOff + 4)
+        val count = u32(src, payloadOff + 8)
+        if (uniformSize > Int.MAX_VALUE || count > MAX_SAMPLE_COUNT.toLong()) return null
+        val sampleCount = count.toInt()
+        if (uniformSize != 0L) {
+            val fixed = uniformSize.toInt()
+            return IntArray(sampleCount) { fixed }
+        }
+        if (payloadOff + 12L + count * 4L > end.toLong()) return null
+        val out = IntArray(sampleCount)
+        for (i in 0 until sampleCount) {
+            val size = u32(src, payloadOff + 12 + i * 4)
+            if (size > Int.MAX_VALUE) return null
+            out[i] = size.toInt()
+        }
+        return out
     }
 
     private fun parseStz2(src: ByteArray, payloadOff: Int, end: Int): IntArray? {
         if (payloadOff + 12 > end) return null
         val fieldSize = u32(src, payloadOff + 4).toInt() and 0xFF
-        val count = u32(src, payloadOff + 8).toInt()
-        if (count < 0) return null
-        var off = payloadOff + 12
-        return IntArray(count) { i ->
-            when (fieldSize) {
+        val count = u32(src, payloadOff + 8)
+        if (count > MAX_SAMPLE_COUNT.toLong()) return null
+        val requiredBytes = when (fieldSize) {
+            4 -> (count + 1L) ushr 1
+            8 -> count
+            16 -> count * 2L
+            32 -> count * 4L
+            else -> return null
+        }
+        val off = payloadOff + 12
+        if (off.toLong() + requiredBytes > end.toLong()) return null
+        val sampleCount = count.toInt()
+        val out = IntArray(sampleCount)
+        for (i in 0 until sampleCount) {
+            out[i] = when (fieldSize) {
                 4 -> {
                     val b = src[off + (i ushr 1)].toInt() and 0xFF
                     if ((i and 1) == 0) (b ushr 4) else (b and 0x0F)
                 }
                 8 -> src[off + i].toInt() and 0xFF
                 16 -> u16(src, off + i * 2)
-                32 -> u32(src, off + i * 4).toInt()
-                else -> return null
+                else -> {
+                    val size = u32(src, off + i * 4)
+                    if (size > Int.MAX_VALUE) return null
+                    size.toInt()
+                }
             }
         }
+        return out
     }
 
     private fun parseStco(src: ByteArray, payloadOff: Int, end: Int): LongArray? {
         if (payloadOff + 8 > end) return null
-        val count = u32(src, payloadOff + 4).toInt()
-        if (count < 0 || payloadOff + 8 + count.toLong() * 4L > end) return null
-        return LongArray(count) { i -> u32(src, payloadOff + 8 + i * 4) }
+        val count = u32(src, payloadOff + 4)
+        if (count > MAX_SAMPLE_COUNT.toLong() || payloadOff + 8L + count * 4L > end.toLong()) return null
+        return LongArray(count.toInt()) { i -> u32(src, payloadOff + 8 + i * 4) }
     }
 
     private fun parseCo64(src: ByteArray, payloadOff: Int, end: Int): LongArray? {
         if (payloadOff + 8 > end) return null
-        val count = u32(src, payloadOff + 4).toInt()
-        if (count < 0 || payloadOff + 8 + count.toLong() * 8L > end) return null
-        return LongArray(count) { i -> i64(src, payloadOff + 8 + i * 8) }
+        val count = u32(src, payloadOff + 4)
+        if (count > MAX_SAMPLE_COUNT.toLong() || payloadOff + 8L + count * 8L > end.toLong()) return null
+        return LongArray(count.toInt()) { i -> i64(src, payloadOff + 8 + i * 8) }
     }
 
     private fun parseStsc(src: ByteArray, payloadOff: Int, end: Int): List<StscEntry>? {
         if (payloadOff + 8 > end) return null
-        val count = u32(src, payloadOff + 4).toInt()
-        if (count < 0 || payloadOff + 8 + count.toLong() * 12L > end) return null
-        return List(count) { i ->
+        val count = u32(src, payloadOff + 4)
+        if (count > MAX_SAMPLE_COUNT.toLong() || payloadOff + 8L + count * 12L > end.toLong()) return null
+        val entryCount = count.toInt()
+        val out = ArrayList<StscEntry>(entryCount)
+        for (i in 0 until entryCount) {
             val base = payloadOff + 8 + i * 12
-            StscEntry(
-                firstChunk = u32(src, base).toInt(),
-                samplesPerChunk = u32(src, base + 4).toInt(),
-                sdi = u32(src, base + 8).toInt(),
-            )
+            val firstChunk = u32(src, base)
+            val samplesPerChunk = u32(src, base + 4)
+            val sdi = u32(src, base + 8)
+            if (firstChunk == 0L || firstChunk > Int.MAX_VALUE || samplesPerChunk > Int.MAX_VALUE || sdi > Int.MAX_VALUE) {
+                return null
+            }
+            out.add(StscEntry(firstChunk.toInt(), samplesPerChunk.toInt(), sdi.toInt()))
         }
+        return out
     }
 
     private fun resolveSampleOffsets(
@@ -465,6 +511,8 @@ internal object CencMp4Parser {
     private data class BoxSlice(val boxOff: Int, val payloadOff: Int, val end: Int)
     private data class StscEntry(val firstChunk: Int, val samplesPerChunk: Int, val sdi: Int)
     private class EncryptedEntry(
+        val entryBoxOff: Int,
+        val sinfBoxOff: Int,
         val frmaBytes: ByteArray,
         val schemeType: Int,
         val cryptByteBlock: Int,

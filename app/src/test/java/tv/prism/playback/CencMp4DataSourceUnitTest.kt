@@ -232,4 +232,64 @@ class CencMp4DataSourceUnitTest {
         val fragMoov = box("moov", concat(box("trak", box("mdia", box("minf", box("stbl", stsd)))), box("mvex", ByteArray(8))))
         assertEquals(CencMp4Plan.Passthrough, CencMp4Parser.parseMoov(fragMoov, 0L))
     }
+
+    @Test
+    fun parseMoovRejectsOversizedUniformStszAndTruncatedOrOversizedStz2WithoutOomOrBoundsCrash() {
+        val stsd = fullBox("stsd", 0, 0, concat(byteArrayOf(0, 0, 0, 1), buildEncryptedAudioEntry("mp4a", ByteArray(0), ivSize = 8)))
+        val stco = fullBox("stco", 0, 0, ByteArray(8).apply { writeBe32(this, 0, 1); writeBe32(this, 4, 512) })
+        val stsc = fullBox("stsc", 0, 0, ByteArray(16).apply {
+            writeBe32(this, 0, 1); writeBe32(this, 4, 1); writeBe32(this, 8, 1); writeBe32(this, 12, 1)
+        })
+
+        // 1. Uniform stsz declaring 2B+ samples inside a tiny moov must fail safely to Passthrough without OOM.
+        val bombStsz = fullBox("stsz", 0, 0, ByteArray(8).apply {
+            writeBe32(this, 0, 1024)
+            writeBe32(this, 4, Int.MAX_VALUE)
+        })
+        val bombMoov = box("moov", box("trak", box("mdia", box("minf", box("stbl", concat(stsd, bombStsz, stsc, stco))))))
+        assertEquals(CencMp4Plan.Passthrough, CencMp4Parser.parseMoov(bombMoov, 0L))
+
+        // 2. Truncated stz2 tables across all supported widths (4, 8, 16, 32) and invalid widths must return Passthrough.
+        for ((fieldSize, count, bodyBytes) in listOf(
+            Triple(4, 5, 2),   // needs 3 bytes ((5+1)/2), given 2
+            Triple(8, 5, 4),   // needs 5 bytes, given 4
+            Triple(16, 3, 5),  // needs 6 bytes, given 5
+            Triple(32, 2, 7),  // needs 8 bytes, given 7
+            Triple(12, 5, 8),  // unsupported field size
+        )) {
+            val stz2Body = ByteArray(8 + bodyBytes).apply {
+                this[3] = fieldSize.toByte()
+                writeBe32(this, 4, count)
+            }
+            val badStz2 = fullBox("stz2", 0, 0, stz2Body)
+            val badMoov = box("moov", box("trak", box("mdia", box("minf", box("stbl", concat(stsd, badStz2, stsc, stco))))))
+            assertEquals("Expected Passthrough for truncated/invalid stz2 fieldSize=$fieldSize", CencMp4Plan.Passthrough, CencMp4Parser.parseMoov(badMoov, 0L))
+        }
+
+        // 3. Valid 4-bit stz2 with odd sample count (3 samples -> 2 packed bytes) still parses and decrypts cleanly.
+        val s0 = ByteArray(10) { (0x10 + it).toByte() }
+        val s1 = ByteArray(12) { (0x20 + it).toByte() }
+        val s2 = ByteArray(8) { (0x30 + it).toByte() }
+        val constIv = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        val constStsd = fullBox("stsd", 0, 0, concat(byteArrayOf(0, 0, 0, 1), buildEncryptedAudioEntry("mp4a", ByteArray(0), ivSize = 0, constIv = constIv)))
+        val validStz2 = fullBox("stz2", 0, 0, ByteArray(10).apply {
+            this[3] = 4
+            writeBe32(this, 4, 3)
+            this[8] = ((10 shl 4) or 12).toByte()
+            this[9] = (8 shl 4).toByte()
+        })
+        val validStsc = fullBox("stsc", 0, 0, ByteArray(16).apply {
+            writeBe32(this, 0, 1); writeBe32(this, 4, 1); writeBe32(this, 8, 3); writeBe32(this, 12, 1)
+        })
+        fun buildStz2Moov(offset: Int): ByteArray {
+            val co = fullBox("stco", 0, 0, ByteArray(8).apply { writeBe32(this, 0, 1); writeBe32(this, 4, offset) })
+            return box("moov", box("trak", box("mdia", box("minf", box("stbl", concat(constStsd, validStz2, validStsc, co))))))
+        }
+        val probe = buildStz2Moov(0)
+        val moov = buildStz2Moov(probe.size + 8)
+        val encryptedSamples = concat(aesCtr(key, constIv, s0), aesCtr(key, constIv, s1), aesCtr(key, constIv, s2))
+        val file = concat(moov, box("mdat", encryptedSamples))
+        val plan = CencMp4Parser.parseMoov(moov, 0L) as CencMp4Plan.Decrypted
+        assertArrayEquals(concat(s0, s1, s2), decryptSampleSpan(plan, file, moov.size + 8, encryptedSamples.size))
+    }
 }

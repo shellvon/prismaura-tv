@@ -298,6 +298,18 @@ internal object Discovery {
      *    (`放松 / 专注 / 夜晚`) fill the remaining quick slots from unpinned tags.
      * 3) Remaining unpinned `data` tags follow in plugin order.
      */
+    internal fun acceptDistinctCategoryTag(
+        id: String,
+        title: String,
+        seenIds: MutableSet<String>,
+        seenTitles: MutableSet<String>,
+    ): Boolean {
+        if (id in seenIds || title in seenTitles) return false
+        seenIds.add(id)
+        seenTitles.add(title)
+        return true
+    }
+
     fun recommendationChoices(
         tags: List<JSONObject>,
         pinnedCount: Int = 0,
@@ -310,11 +322,12 @@ internal object Discovery {
         val pinned = tags.subList(0, clampedPinned).mapNotNull { tag ->
             val title = validTitle(tag) ?: return@mapNotNull null
             val id = tag.optString("id")
-            if (!seenIds.add(id) || !seenLabels.add(title)) return@mapNotNull null
+            if (!acceptDistinctCategoryTag(id, title, seenIds, seenLabels)) return@mapNotNull null
             title to tag
         }
         val unpinned = tags.subList(clampedPinned, tags.size).filter { tag ->
-            validTitle(tag) != null && tag.optString("id") !in seenIds
+            val title = validTitle(tag) ?: return@filter false
+            tag.optString("id") !in seenIds && title !in seenLabels
         }
         val sceneSlots = (QUICK_CATEGORY_SLOTS - pinned.size).coerceAtLeast(0)
         val fillerScenes = if (sceneSlots > 0) {
@@ -330,7 +343,7 @@ internal object Discovery {
         val remaining = unpinned.mapNotNull { tag ->
             val title = validTitle(tag) ?: return@mapNotNull null
             val id = tag.optString("id")
-            if (!seenIds.add(id) || !seenLabels.add(title)) return@mapNotNull null
+            if (!acceptDistinctCategoryTag(id, title, seenIds, seenLabels)) return@mapNotNull null
             title to tag
         }
         return pinned + fillerScenes + remaining
