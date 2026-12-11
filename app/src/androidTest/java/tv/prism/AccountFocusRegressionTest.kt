@@ -584,19 +584,65 @@ class AccountFocusRegressionTest {
             label("返回音源")
             label("刷新账号状态", focused = true)
 
-            // 3) Reset plugin to NEEDS_LOGIN -> navigate to 我的 -> 歌单 -> click 登录同步云端 -> opens PluginConfig focused.
+            // 3) Reset plugin to NEEDS_LOGIN -> 云端 tab stays persistent while 歌单 toolbar stays decluttered
+            //    (no "登录同步云端" on 歌单, "查找歌单" hidden for <= 1 row and shown for > 1 row without clipping "管理"),
+            //    and switching to 云端 -> pressing Down -> clicking 登录同步云端 opens PluginConfig focused.
             val resetFailures = host.plugins.resetConfiguration(pluginId)
             assertTrue("resetConfiguration failed: $resetFailures", resetFailures.isEmpty())
             host.plugins.clearAccountInfo(pluginId, host.storage)
             host.plugins.awaitTierRefresh()
+            host.library.create("单张导入歌单")
 
             instrumentation.runOnMainSync {
                 host.activity.pluginViewModel.configure(null)
                 host.activity.libraryViewModel.open("playlists")
                 host.activity.page = "library"
             }
-            label("登录同步云端")
-            focusLabel("登录同步云端")
+            label("云端")
+            label("单张导入歌单")
+            val manageSingle = label("管理")
+            val manageSingleCapsule = generateSequence(manageSingle) { it.parent }.firstOrNull { it.isClickable } ?: manageSingle
+            val singleBounds = Rect().also { manageSingleCapsule.getBoundsInScreen(it) }
+            val rootWidth = host.activity.window.decorView.width
+            assertTrue(
+                "Expected 管理 capsule unclipped with 1 playlist, got bounds=$singleBounds rootWidth=$rootWidth",
+                singleBounds.width() > singleBounds.height() * 1.4f && singleBounds.right <= rootWidth,
+            )
+            assertTrue(
+                "Expected 登录同步云端 moved out of 歌单 toolbar",
+                findLabelNode("登录同步云端", focused = false) == null,
+            )
+            assertTrue(
+                "Expected 查找歌单 hidden when playlist count fits single row",
+                findLabelNode("查找歌单", focused = false) == null,
+            )
+
+            for (idx in 2..8) {
+                host.library.create("批量导入歌单$idx")
+            }
+            label("查找歌单")
+            val manageMany = label("管理")
+            val manageManyCapsule = generateSequence(manageMany) { it.parent }.firstOrNull { it.isClickable } ?: manageMany
+            val manyBounds = Rect().also { manageManyCapsule.getBoundsInScreen(it) }
+            assertTrue(
+                "Expected 管理 capsule unclipped with 8 playlists + 查找歌单, got bounds=$manyBounds rootWidth=$rootWidth",
+                manyBounds.width() > manyBounds.height() * 1.4f && manyBounds.right <= rootWidth,
+            )
+
+            focusLabel("歌单")
+            dpadUntilFocused(KeyEvent.KEYCODE_DPAD_RIGHT, "云端", maxSteps = 4)
+            label("登录同步云端曲库")
+            sendKey(KeyEvent.KEYCODE_DPAD_DOWN)
+            val loginBtnText = label("登录同步云端", focused = true)
+            val loginBtnCapsule = generateSequence(loginBtnText) { it.parent }.firstOrNull { it.isClickable } ?: loginBtnText
+            val loginTextBounds = Rect().also { loginBtnText.getBoundsInScreen(it) }
+            val loginCapsuleBounds = Rect().also { loginBtnCapsule.getBoundsInScreen(it) }
+            val minCapsuleHeightPx = (36f * targetContext.resources.displayMetrics.density).roundToInt()
+            val minTextHeightPx = (14f * targetContext.resources.displayMetrics.density).roundToInt()
+            assertTrue(
+                "Expected 登录同步云端 button and text unclipped vertically, got capsule=$loginCapsuleBounds text=$loginTextBounds",
+                loginCapsuleBounds.height() >= minCapsuleHeightPx && loginTextBounds.height() >= minTextHeightPx,
+            )
             sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
             label("返回音源")

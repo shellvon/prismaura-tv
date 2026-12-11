@@ -138,7 +138,7 @@ internal fun ColumnScope.LibraryCollections(
                 val subjectRowKeys = remember(subjectRows) { uniqueComposeKeys(subjectRows) { "subject-row:${it.first().key}" } }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(bottom = 10.dp),
+                    modifier = Modifier.fillMaxSize().padding(bottom = 10.dp).topScrollEdgeFade(listState, 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),
                 ) {
@@ -203,7 +203,7 @@ internal fun ColumnScope.LibraryCollections(
                 val savedSheetRows = remember(savedSheets, cols) { savedSheets.chunked(cols) }
                 val savedSheetRowKeys = remember(savedSheetRows) { uniqueComposeKeys(savedSheetRows) { "saved:${it.first().key}" } }
                 LazyColumn(
-                    Modifier.fillMaxSize().padding(bottom = 10.dp),
+                    Modifier.fillMaxSize().padding(bottom = 10.dp).topScrollEdgeFade(listState, 24.dp),
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),

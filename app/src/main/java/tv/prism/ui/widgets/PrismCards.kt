@@ -385,24 +385,6 @@ fun PrismEmptyState(hint: String, action: String? = null, onAction: (() -> Unit)
     }
 }
 
-/* Selected is a quiet fill, not gold: on this page gold means focus or the primary action. */
-@Composable
-fun PrismLibraryTab(label: String, count: Int, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
-                    onLongPress: (() -> Unit)? = null) {
-    val c = LocalPrismColors.current
-    val shape = RoundedCornerShape(50)
-    Row(modifier.height(42.dp).auraFocus(shape, 1f).clip(shape)
-        .background(if (selected) c.foreground.copy(alpha = .10f) else Color.Transparent)
-        .semantics { this.selected = selected }
-        .tvClickable(onClick, onLongPress)
-        .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = if (selected) c.foreground else c.muted, fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
-        if (count > 0) Text("$count", color = if (selected) c.accent else c.muted.copy(alpha = .7f), fontSize = 11.sp, maxLines = 1)
-    }
-}
-
 @Composable private fun AuraChip(text: String, modifier: Modifier = Modifier) {
     val c = LocalPrismColors.current
     Box(modifier.border(1.dp, c.line.copy(alpha = .8f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 4.dp)) {

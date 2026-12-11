@@ -41,6 +41,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
     pluginsState: PluginsState,
     activePlugins: List<Plugin>,
     readyCloudPlugins: List<Plugin>,
+    hasCloudTab: Boolean,
     recommendationSource: Plugin?,
     libraryState: LibraryState,
     selectedList: String,
@@ -242,7 +243,8 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
                         withFrameNanos { }
                         if (tryRequest(remembered)) return true
                     }
-                    return shellFocus.libraryContentFocus.requestIfAttached()
+                    return shellFocus.libraryContentFocus.requestIfAttached() ||
+                        shellFocus.libraryEmptyFocus.requestIfAttached()
                 }
                 return shellFocus.libraryContentFocus.requestIfAttached()
             }
@@ -445,7 +447,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
                 val targetList = entryLibraryList
                 val targetTabKey = when {
                     targetList.startsWith("playlist:") -> "playlists"
-                    targetList == "cloud" && readyCloudPlugins.isEmpty() -> "playlists"
+                    targetList == "cloud" && !hasCloudTab -> "playlists"
                     else -> targetList
                 }
                 val targetPlaylist = if (targetList.startsWith("playlist:")) {

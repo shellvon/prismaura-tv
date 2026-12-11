@@ -3,15 +3,16 @@ package tv.prism.ui.library
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
@@ -19,18 +20,9 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.key
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -47,18 +39,14 @@ import tv.prism.ui.widgets.requestIfAttached
 import tv.prism.ui.widgets.requestAfterScroll
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.LocalFocusRevealInScroll
-import tv.prism.ui.widgets.LocalPageBodyWidth
 import tv.prism.ui.widgets.LocalListScrolling
 import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.upTo
 import tv.prism.ui.widgets.PrismPageHead
 import tv.prism.ui.widgets.PrismAction
 import tv.prism.ui.widgets.focusAnchor
-import tv.prism.ui.widgets.PrismLibraryTab
-import tv.prism.ui.widgets.PlatformIcon
 import tv.prism.sources.AccountFeedType
 import tv.prism.sources.AccountPlaylistItem
-import tv.prism.sources.MusicPlatform
 import tv.prism.sources.Plugin
 import tv.prism.sources.PluginAccountInfo
 import tv.prism.sources.Plugins
@@ -67,9 +55,7 @@ import tv.prism.ui.widgets.PrismEmptyState
 import tv.prism.ui.widgets.PrismTrackRow
 import tv.prism.catalog.matchesSearchHistory
 import tv.prism.ui.widgets.Input
-import tv.prism.ui.widgets.MusicCollageArtwork
 import tv.prism.ui.widgets.PhoneFillButton
-import tv.prism.ui.widgets.resolveCollectionArtworks
 import tv.prism.ui.widgets.uniqueComposeKeys
 
 internal data class LibraryPageFocus(
@@ -142,11 +128,13 @@ internal fun LibraryPage(
     val selectedList = ui.list
     val libraryManage = ui.managing
     val librarySelected = ui.selected
-    val showCloudTab = readyCloudPlugins.isNotEmpty()
-    val showCloudLoginHint = readyCloudPlugins.isEmpty() && needsLoginCloudPlugins.isNotEmpty()
+    val hasReadyCloud = readyCloudPlugins.isNotEmpty()
+    val hasNeedsLoginCloud = needsLoginCloudPlugins.isNotEmpty()
+    val showCloudTab = hasReadyCloud || hasNeedsLoginCloud
+    val cloudNeedsLoginOnly = !hasReadyCloud && hasNeedsLoginCloud
     val showingCloud = selectedList == "cloud" && showCloudTab
     val selectedCloudPlugin =
-        if (showCloudTab)
+        if (hasReadyCloud)
             readyCloudPlugins.firstOrNull { it.id == ui.cloudSourceId } ?: readyCloudPlugins.first()
         else null
     val showingPlaylists = selectedList == "playlists"
@@ -340,9 +328,14 @@ internal fun LibraryPage(
                     showingPlaylists -> "我的歌单"
                     else -> "收藏的歌曲"
                 }
+            val gridFindThreshold = gridColumns.coerceAtLeast(1)
             val canFind = !libraryManage && !showingCloud && when {
-                showingSubjects -> visibleSubjects.isNotEmpty()
-                showingPlaylists -> libraryState.playlists.isNotEmpty() || savedSheets.isNotEmpty()
+                showingSubjects ->
+                    visibleSubjects.isNotEmpty() && (visibleSubjects.size > gridFindThreshold || findingSong)
+                showingPlaylists -> {
+                    val totalPlaylists = libraryState.playlists.size + savedSheets.size
+                    totalPlaylists > 0 && (totalPlaylists > gridFindThreshold || findingSong)
+                }
                 else -> songs.isNotEmpty()
             }
             val filterActive = findingSong && canFind
@@ -452,11 +445,11 @@ internal fun LibraryPage(
                 val canManage = !showingCloud && manageTargets.isNotEmpty()
                 val cloudRefreshFocus = remember { FocusAnchor() }
                 val cloudSettingsFocus = remember { FocusRequester() }
-                val cloudLoginFocus = remember { FocusAnchor() }
                 val selectAllFocus = remember { FocusAnchor() }
                 val firstAction =
                     when {
-                        showingCloud -> cloudRefreshFocus
+                        showingCloud && hasReadyCloud -> cloudRefreshFocus
+                        showingCloud -> null
                         libraryManage -> selectAllFocus
                         canPlayAll -> focus.playAll
                         canFind -> filterButton
@@ -565,7 +558,9 @@ internal fun LibraryPage(
                     if (libraryManage && selectedList != id) return
                     if (selectedList != id) libraryViewModel.open(id)
                     else if (id == "cloud") {
-                        if (shouldAutoFocus() && !focus.content.requestIfAttached()) firstAction.requestIfAttached()
+                        if (shouldAutoFocus() && !focus.content.requestIfAttached() && !firstAction.requestIfAttached()) {
+                            focus.empty.requestIfAttached()
+                        }
                     } else if (shouldAutoFocus() && !firstAction.requestIfAttached() && !focus.content.requestIfAttached()) {
                         focus.empty.requestIfAttached()
                     }
@@ -609,13 +604,15 @@ internal fun LibraryPage(
                             selectedList == cloudTab.first,
                             { onTabClick(cloudTab.first) },
                             modifier = tabModifier(cloudTab.first),
+                            showNoticeDot = cloudNeedsLoginOnly,
                             onLongPress = tabLongPress(cloudTab.first),
                         )
                     }
                 }
-                val renderActions: @Composable (Boolean) -> Unit = { inlineGap ->
-                    if (showingCloud) {
-                        PrismAction(
+                @OptIn(ExperimentalLayoutApi::class)
+                val renderActions: @Composable FlowRowScope.() -> Unit = {
+                    if (showingCloud && hasReadyCloud) {
+                        LibraryToolbarAction(
                             "刷新",
                             { libraryViewModel.bumpCloudRefresh() },
                             Modifier.focusAnchor(cloudRefreshFocus)
@@ -626,19 +623,20 @@ internal fun LibraryPage(
                                 },
                             icon = "refresh",
                         )
-                        if (inlineGap) Spacer(Modifier.width(8.dp))
-                        PrismAction(
+                        LibraryToolbarAction(
                             "账号设置",
                             { selectedCloudPlugin?.let(actions.onOpenCloudSourceConfig) },
                             Modifier.focusRequester(cloudSettingsFocus)
                                 .then(headerEdges)
                                 .focusProperties {
                                     left = cloudRefreshFocus.requester
+                                    right = FocusRequester.Cancel
                                 },
+                            style = LibraryActionStyle.Quiet,
                             icon = "settings",
                         )
-                    } else if (libraryManage) {
-                        PrismAction(
+                    } else if (!showingCloud && libraryManage) {
+                        LibraryToolbarAction(
                             if (allChosen) "取消全选" else "全选",
                             {
                                 libraryViewModel.select(
@@ -651,28 +649,29 @@ internal fun LibraryPage(
                                     left = focus.tabs.getValue(libraryTabKey).requester
                                 },
                         )
-                        if (inlineGap) Spacer(Modifier.width(8.dp))
-                        PrismAction(
+                        LibraryToolbarAction(
                             if (librarySelected.isNotEmpty())
                                 "$batchVerb ${librarySelected.size} $batchUnit"
                             else batchVerb,
                             { actions.confirmSelection() },
                             modifier = Modifier.focusAnchor(focus.batchConfirm).then(headerEdges),
-                            primary = librarySelected.isNotEmpty(),
+                            style = if (librarySelected.isNotEmpty()) LibraryActionStyle.Primary else LibraryActionStyle.Standard,
                             enabled = librarySelected.isNotEmpty(),
                             destructive = true,
                         )
-                        if (inlineGap) Spacer(Modifier.width(8.dp))
-                        PrismAction(
+                        LibraryToolbarAction(
                             "退出管理",
                             { actions.exitManage() },
-                            Modifier.focusAnchor(focus.header).then(headerEdges),
+                            Modifier.focusAnchor(focus.header)
+                                .then(headerEdges)
+                                .focusProperties { right = FocusRequester.Cancel },
+                            style = LibraryActionStyle.Quiet,
                         )
-                    } else {
+                    } else if (!showingCloud) {
                         // Only the actions this category supports are shown;
                         // in empty lists they stay in place, disabled.
                         if (!showingSubjects && !showingPlaylists) {
-                            PrismAction(
+                            LibraryToolbarAction(
                                 "播放全部",
                                 { actions.playAll(songs) },
                                 headerEdges
@@ -684,14 +683,13 @@ internal fun LibraryPage(
                                             }
                                         else Modifier
                                     ),
-                                primary = canPlayAll,
+                                style = if (canPlayAll) LibraryActionStyle.Primary else LibraryActionStyle.Standard,
                                 enabled = canPlayAll,
                                 icon = "play",
                             )
-                            if (inlineGap) Spacer(Modifier.width(8.dp))
                         }
                         if (canFind) {
-                            PrismAction(
+                            LibraryToolbarAction(
                                 if (filterActive) "收起查找" else findLabel,
                                 { if (filterActive) closeFilter() else findingSong = true },
                                 Modifier.focusAnchor(filterButton)
@@ -700,12 +698,12 @@ internal fun LibraryPage(
                                         if (firstAction === filterButton) left = focus.tabs.getValue(libraryTabKey).requester
                                     }
                                     .then(headerEdges),
+                                active = filterActive,
                                 icon = if (filterActive) "close" else "search",
                             )
-                            if (inlineGap) Spacer(Modifier.width(8.dp))
                         }
                         if (showingPlaylists) {
-                            PrismAction(
+                            LibraryToolbarAction(
                                 "导入歌单",
                                 { actions.importPlaylist(focus.importPlaylist.requester) },
                                 headerEdges
@@ -713,94 +711,50 @@ internal fun LibraryPage(
                                     .focusProperties {
                                         if (firstAction === focus.importPlaylist) {
                                             left = focus.tabs.getValue(libraryTabKey).requester
+                                        } else if (canFind && filterButton.attached) {
+                                            left = filterButton.requester
                                         }
-                                        if (showCloudLoginHint && cloudLoginFocus.attached) {
-                                            right = cloudLoginFocus.requester
-                                        }
-                                    },
-                                enabled = canImport,
-                                icon = "import",
-                            )
-                            if (inlineGap) Spacer(Modifier.width(8.dp))
-                        }
-                        if (showingPlaylists && showCloudLoginHint) {
-                            PrismAction(
-                                "登录同步云端",
-                                actions.onOpenCloudLogin,
-                                headerEdges
-                                    .focusAnchor(cloudLoginFocus)
-                                    .focusProperties {
-                                        left = focus.importPlaylist.requester
                                         if (canManage && focus.header.attached) {
                                             right = focus.header.requester
                                         }
                                     },
-                                icon = "qr",
+                                style = LibraryActionStyle.AccentSoft,
+                                enabled = canImport,
+                                icon = "import",
                             )
-                            if (inlineGap) Spacer(Modifier.width(8.dp))
                         }
-                        PrismAction(
+                        LibraryToolbarAction(
                             "管理",
                             { actions.enterManage() },
                             Modifier.focusAnchor(focus.header)
                                 .then(headerEdges)
-                                .then(
+                                .focusProperties {
+                                    right = FocusRequester.Cancel
                                     when {
-                                        showingPlaylists && showCloudLoginHint && cloudLoginFocus.attached ->
-                                            Modifier.focusProperties { left = cloudLoginFocus.requester }
+                                        showingPlaylists && focus.importPlaylist.attached ->
+                                            left = focus.importPlaylist.requester
+                                        canFind && filterButton.attached ->
+                                            left = filterButton.requester
                                         firstAction === focus.header ->
-                                            Modifier.focusProperties {
-                                                left = focus.tabs.getValue(libraryTabKey).requester
-                                            }
-                                        else -> Modifier
+                                            left = focus.tabs.getValue(libraryTabKey).requester
                                     }
-                                ),
+                                },
+                            style = LibraryActionStyle.Quiet,
                             enabled = canManage,
                             icon = "checklist",
                         )
                     }
                 }
                 @OptIn(ExperimentalLayoutApi::class)
-                run {
-                    val maxWidth = LocalPageBodyWidth.current
-                    if (maxWidth >= 820.dp) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                Modifier.onFocusChanged { if (!it.hasFocus) pendingKeyTabId = null },
-                                verticalAlignment = Alignment.CenterVertically,
-                                content = renderTabs,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            renderActions(true)
-                        }
-                    } else {
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .onFocusChanged { if (!it.hasFocus) pendingKeyTabId = null }
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                content = renderTabs,
-                            )
-                            FlowRow(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                renderActions(false)
-                            }
-                        }
-                    }
-                }
+                AdaptiveLibraryToolbar(
+                    tabs = renderTabs,
+                    actions = renderActions,
+                    onTabsFocusCleared = { pendingKeyTabId = null },
+                )
                 Text(
                     when {
                         libraryManage -> "确定键选择条目 · 返回键退出管理"
+                        showingCloud && cloudNeedsLoginOnly -> "左右切换分类 · 确定键或下键前往登录同步云端"
                         showingCloud -> "左右切换分类 · 确定键进入推荐或打开歌单 · 长按收藏歌单"
                         else -> "左右切换分类 · 确定键进入右侧操作 · 长按打开菜单"
                     },
@@ -814,140 +768,38 @@ internal fun LibraryPage(
             /* 歌单详情没有 tab 行，列表名和条目数留在这条标题里；
             tab 页的列表名与条数已经写在 tab 上，这里不再重复。 */
             if (selectedPlaylist != null) {
-                val playlistArtworks = remember(selectedPlaylist.songs) {
-                    resolveCollectionArtworks("", selectedPlaylist.songs)
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (playlistArtworks.isNotEmpty()) {
-                        MusicCollageArtwork(
-                            title = selectedPlaylist.name,
-                            artworkUrls = playlistArtworks,
-                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
-                            sampleSize = 128,
-                            tileSampleSize = 96,
+                LibraryPlaylistDetailHeader(
+                    selectedPlaylist = selectedPlaylist,
+                    listName = listName,
+                    songsCount = songs.size,
+                    libraryManage = libraryManage,
+                    librarySelectedCount = librarySelected.size,
+                    manageTargetsCount = manageTargets.size,
+                    batchVerb = batchVerb,
+                    batchUnit = batchUnit,
+                    allChosen = allChosen,
+                    canFind = canFind,
+                    filterActive = filterActive,
+                    findLabel = findLabel,
+                    isTv = deviceProfile.isTv,
+                    headerEdges = headerEdges,
+                    backFocus = focus.back,
+                    headerFocus = focus.header,
+                    batchConfirmFocus = focus.batchConfirm,
+                    filterButtonFocus = filterButton,
+                    filterInputFocus = filterInput,
+                    onToggleSelectAll = {
+                        libraryViewModel.select(
+                            if (allChosen) emptySet() else manageTargets.toSet()
                         )
-                        Spacer(Modifier.width(10.dp))
-                    } else {
-                        PlatformIcon(MusicPlatform.identify(selectedPlaylist.platform), Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    if (libraryManage) {
-                        Text(
-                            "管理",
-                            color = c.accent,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (librarySelected.isEmpty()) "选中条目后再处理"
-                            else "已选 ${librarySelected.size} / ${manageTargets.size} $batchUnit",
-                            color = c.muted,
-                            fontSize = 11.sp,
-                        )
-                    } else {
-                        Text(
-                            listName,
-                            color = c.foreground,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 320.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            when {
-                                showingSubjects -> "${visibleSubjects.size} 个"
-                                showingPlaylists ->
-                                    "${libraryState.playlists.size + savedSheets.size} 个"
-                                else -> "${songs.size} 首"
-                            },
-                            color = c.muted,
-                            fontSize = 11.sp,
-                        )
-                        /* Every row and card on this page answers a long hold (or the
-                        MENU key) with its own menu; the hint earns its place only
-                        when there is something to point at. */
-                        if (manageTargets.isNotEmpty()) {
-                            Spacer(Modifier.width(14.dp))
-                            Text("长按确定键打开菜单", color = c.muted, fontSize = 11.sp)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (libraryManage) {
-                        PrismAction(
-                            if (allChosen) "取消全选" else "全选",
-                            {
-                                libraryViewModel.select(
-                                    if (allChosen) emptySet() else manageTargets.toSet()
-                                )
-                            },
-                            headerEdges,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        PrismAction(
-                            if (librarySelected.isNotEmpty())
-                                "$batchVerb ${librarySelected.size} $batchUnit"
-                            else batchVerb,
-                            { actions.confirmSelection() },
-                            modifier = Modifier.focusAnchor(focus.batchConfirm).then(headerEdges),
-                            primary = librarySelected.isNotEmpty(),
-                            enabled = librarySelected.isNotEmpty(),
-                            destructive = true,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        PrismAction(
-                            "退出管理",
-                            { actions.exitManage() },
-                            Modifier.focusAnchor(focus.header).then(headerEdges),
-                        )
-                    } else {
-                        val detailCanAct = manageTargets.isNotEmpty()
-                        PrismAction(
-                            "播放全部",
-                            { actions.playAll(songs) },
-                            headerEdges.then(
-                                if (detailCanAct)
-                                    Modifier.focusAnchor(focus.header).focusProperties {
-                                        left = if (!deviceProfile.isTv && focus.back.attached) focus.back.requester else FocusRequester.Cancel
-                                    }
-                                else Modifier
-                            ),
-                            primary = true,
-                            enabled = detailCanAct,
-                            icon = "play",
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        if (canFind) {
-                            PrismAction(
-                                if (filterActive) "收起查找" else findLabel,
-                                { if (filterActive) closeFilter() else findingSong = true },
-                                Modifier.focusAnchor(filterButton)
-                                    .focusProperties { if (filterInput.attached) down = filterInput.requester }
-                                    .then(headerEdges),
-                                icon = if (filterActive) "close" else "search",
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        PrismAction(
-                            "管理",
-                            { actions.enterManage() },
-                            headerEdges,
-                            enabled = detailCanAct,
-                            icon = "checklist",
-                        )
-                        if (!detailCanAct) {
-                            Spacer(Modifier.width(8.dp))
-                            PrismAction(
-                                "返回歌单",
-                                { actions.closePlaylist() },
-                                Modifier.focusAnchor(focus.header).then(headerEdges),
-                            )
-                        }
-                    }
-                }
+                    },
+                    onConfirmSelection = actions.confirmSelection,
+                    onExitManage = actions.exitManage,
+                    onPlayAll = { actions.playAll(songs) },
+                    onToggleFind = { if (filterActive) closeFilter() else findingSong = true },
+                    onEnterManage = actions.enterManage,
+                    onClosePlaylist = actions.closePlaylist,
+                )
             }
             if (filterActive) {
                 val field = when {
@@ -983,6 +835,14 @@ internal fun LibraryPage(
                     canAutoFocus = focus.canAutoFocus,
                     playerOpen = focus.playerOpen,
                     gridColumns = cloudColumns,
+                )
+            } else if (showingCloud) {
+                LibraryCloudLoginPrompt(
+                    needsLoginPlugins = needsLoginCloudPlugins,
+                    actionModifier = emptyActionEdges,
+                    onFocused = focus.onFocused,
+                    emptyRequester = focus.empty.requester,
+                    onOpenLogin = actions.onOpenCloudLogin,
                 )
             } else if (showingSubjects || showingPlaylists) {
                 LibraryCollections(
@@ -1140,7 +1000,7 @@ internal fun ColumnScope.LibraryTrackList(
             LocalFocusRevealInScroll provides true,
         ) {
             LazyColumn(
-                Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp),
+                Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).topScrollEdgeFade(listState, 22.dp),
                 state = listState,
                 contentPadding = PaddingValues(vertical = 6.dp),
             ) {

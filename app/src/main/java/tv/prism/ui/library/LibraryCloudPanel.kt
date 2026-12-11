@@ -554,7 +554,7 @@ internal fun ColumnScope.LibraryCloudPanel(
                     }
                     .horizontalStripWheelScroll(sourceScrollState, scope)
                     .horizontalScroll(sourceScrollState)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -611,38 +611,41 @@ internal fun ColumnScope.LibraryCloudPanel(
                 }
             }
         }
-    } else {
-        val badge = accountBadgeText(accountInfos[selectedPlugin.id])
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PlatformIcon(selectedPlugin.platform, Modifier.size(16.dp))
-            Text(
-                selectedPlugin.displayName,
-                color = c.foreground.copy(alpha = .9f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (badge.isNotBlank()) {
+    }
+    val singleSourceStatusRow: (@Composable () -> Unit)? = if (!multiSource) {
+        {
+            val badge = accountBadgeText(accountInfos[selectedPlugin.id])
+            Row(
+                Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PlatformIcon(selectedPlugin.platform, Modifier.size(16.dp))
                 Text(
-                    badge,
-                    color = c.accent,
-                    fontSize = 11.sp,
+                    selectedPlugin.displayName,
+                    color = c.foreground.copy(alpha = .9f),
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(c.accent.copy(alpha = .12f))
-                        .border(1.dp, c.accent.copy(alpha = .28f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (badge.isNotBlank()) {
+                    Text(
+                        badge,
+                        color = c.accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(c.accent.copy(alpha = .12f))
+                            .border(1.dp, c.accent.copy(alpha = .28f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                Text("· 云端同步（仅浏览）", color = c.muted, fontSize = 12.sp, maxLines = 1)
             }
-            Text("· 云端同步（仅浏览）", color = c.muted, fontSize = 12.sp, maxLines = 1)
         }
-    }
+    } else null
 
     val playlistRows = remember(playlists, cols) { playlists.chunked(cols) }
     val playlistRowKeys = remember(playlistRows) {
@@ -653,27 +656,29 @@ internal fun ColumnScope.LibraryCloudPanel(
         LocalFocusRevealInScroll provides true,
     ) {
         LazyColumn(
-            Modifier.weight(1f).padding(bottom = 10.dp),
+            Modifier.weight(1f).padding(bottom = 10.dp).topScrollEdgeFade(listState, 28.dp),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 24.dp),
         ) {
             // Section 1: 个性化推荐 (collapses completely when plugin supports neither dailyRecommend nor personalRadar)
             if (hasRecCards) {
                 item(key = "cloud-rec-cards") {
-                    val dailyKey = libraryCloudCardFocusKey(selectedPlugin.id, AccountFeedType.DAILY_RECOMMEND)
-                    val radarKey = libraryCloudCardFocusKey(selectedPlugin.id, AccountFeedType.PERSONAL_RADAR)
-                    val dailyFocus = detailFocus(dailyKey)
-                    val radarFocus = detailFocus(radarKey)
-                    val (dayNum, weekdayLabel) = remember { todayCalendarBadge() }
-                    val recUp = Modifier.focusProperties {
-                        if (multiSource && selectedSourceAnchor?.attached == true) up = selectedSourceAnchor.requester
-                        else upTo(tabFocus)
-                    }
-                    Row(
-                        rowLayout.fillMaxWidth().focusGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        singleSourceStatusRow?.invoke()
+                        val dailyKey = libraryCloudCardFocusKey(selectedPlugin.id, AccountFeedType.DAILY_RECOMMEND)
+                        val radarKey = libraryCloudCardFocusKey(selectedPlugin.id, AccountFeedType.PERSONAL_RADAR)
+                        val dailyFocus = detailFocus(dailyKey)
+                        val radarFocus = detailFocus(radarKey)
+                        val (dayNum, weekdayLabel) = remember { todayCalendarBadge() }
+                        val recUp = Modifier.focusProperties {
+                            if (multiSource && selectedSourceAnchor?.attached == true) up = selectedSourceAnchor.requester
+                            else upTo(tabFocus)
+                        }
+                        Row(
+                            rowLayout.fillMaxWidth().focusGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                         if (hasDaily) {
                             CloudRecommendationCard(
                                 title = "每日推荐",
@@ -740,24 +745,28 @@ internal fun ColumnScope.LibraryCloudPanel(
                                         else down = miniFocus
                                     }
                                     .onFocusChanged { state ->
-                                        if (state.isFocused) {
-                                            lastFocusedWasPlaylist = false
-                                            onFocused(radarFocus)
-                                            onFocusRow(radarFocus, 0)
-                                        }
-                                    },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Section 2: 账号歌单 (ONLY when plugin supports userPlaylists + sheetInfo)
-            if (hasUserPlaylists) {
-                item(key = "cloud-playlists-header") {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = if (hasRecCards) 6.dp else 2.dp),
+                                         if (state.isFocused) {
+                                             lastFocusedWasPlaylist = false
+                                             onFocused(radarFocus)
+                                             onFocusRow(radarFocus, 0)
+                                         }
+                                     },
+                             )
+                         }
+                     }
+                     }
+                 }
+             }
+ 
+             // Section 2: 账号歌单 (ONLY when plugin supports userPlaylists + sheetInfo)
+             if (hasUserPlaylists) {
+                 item(key = "cloud-playlists-header") {
+                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                         if (!hasRecCards) {
+                             singleSourceStatusRow?.invoke()
+                         }
+                         Row(
+                             Modifier.fillMaxWidth().padding(top = if (hasRecCards) 6.dp else 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("账号歌单", color = c.foreground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

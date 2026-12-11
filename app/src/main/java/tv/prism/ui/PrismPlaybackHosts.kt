@@ -350,6 +350,7 @@ internal fun MainActivity.PrismMiniPlayerHost(
                             val (requester, row) = memory
                             if (!requester.requestAfterScroll { shellFocus.libraryCloudListState.scrollToItem(row) }
                                 && !shellFocus.libraryContentFocus.requestIfAttached()
+                                && !shellFocus.libraryEmptyFocus.requestIfAttached()
                             ) {
                                 shellFocus.focusActiveTab(page)
                             }

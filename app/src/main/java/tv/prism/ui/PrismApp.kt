@@ -157,6 +157,7 @@ internal fun MainActivity.PrismApp() {
     val settingsSection = settingsUi.section
 
     val showingPlaylists = selectedList == "playlists"
+    val showCloudTab = readyCloudPlugins.isNotEmpty() || needsLoginCloudPlugins.isNotEmpty()
     val selectedPlaylist = if (selectedList.startsWith("playlist:")) {
         libraryState.playlists.firstOrNull { "playlist:${it.id}" == selectedList }
     } else {
@@ -164,7 +165,7 @@ internal fun MainActivity.PrismApp() {
     }
     val libraryTabKey = when {
         selectedList.startsWith("playlist:") -> "playlists"
-        selectedList == "cloud" && readyCloudPlugins.isEmpty() -> "playlists"
+        selectedList == "cloud" && !showCloudTab -> "playlists"
         else -> selectedList
     }
     val discoverChartsOffset = 1 + (if (artistSeeds.isNotEmpty()) 2 else 0) +
@@ -649,6 +650,7 @@ internal fun MainActivity.PrismApp() {
         pluginsState = state,
         activePlugins = activePlugins,
         readyCloudPlugins = readyCloudPlugins,
+        hasCloudTab = showCloudTab,
         recommendationSource = recommendationSource,
         libraryState = libraryState,
         selectedList = selectedList,
