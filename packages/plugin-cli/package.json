@@ -1,6 +1,6 @@
 {
   "name": "prismaura",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Standalone CLI for checking, diagnosing, and testing PrismAura TV music plugins locally with Chrome 66 and host-bridge parity.",
   "author": "shellvon <https://github.com/shellvon>",
   "private": false,
