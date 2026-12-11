@@ -533,7 +533,7 @@ class DiagnosticsTracker(
     private fun resolvePluginNameLocked(pluginId: String, overrideName: String?): String {
         val candidate = overrideName?.takeIf { it.isNotBlank() }
             ?: pluginNames[pluginId]?.takeIf { it.isNotBlank() }
-            ?: if (pluginId.isBlank()) "describe" else pluginId.take(12)
+            ?: if (pluginId.isBlank()) "未命名音源" else pluginId.take(12)
         return DiagnosticSanitizer.sanitizeSafeIdentifier(candidate, 40)
     }
 

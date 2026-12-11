@@ -517,34 +517,6 @@ fun PrismHero(
 }
 
 @Composable
-fun PrismChartCard(title: String, artwork: String, preview: List<Song>, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, onClick: () -> Unit) {
-    val c = LocalPrismColors.current
-    val tier = LocalAuraVisualTier.current
-    Row(modifier.height(132.dp).auraFocus(PrismCardShape)
-        .prismOpticalSurface(PrismCardShape, c, tier)
-        .tvClickable(onClick, onLongPress).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        MusicCollageArtwork(
-            title = title,
-            explicitArtwork = artwork,
-            songs = preview,
-            modifier = Modifier.size(76.dp).clip(RoundedCornerShape(10.dp)),
-            sampleSize = 192,
-            tileSampleSize = 128,
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("榜单", color = c.accent, fontSize = 10.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(title, color = c.foreground, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(5.dp))
-            preview.take(3).forEachIndexed { index, song ->
-                Text("${index + 1}  ${song.title} · ${song.artist}", color = c.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
 fun PrismQueueRow(song: Song, index: Int, current: Boolean, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, favorite: Boolean = false, showMv: Boolean = false, subtitle: String = song.artist, onClick: () -> Unit) {
     val c = LocalPrismColors.current
     val touchFirst = LocalDeviceProfile.current.touchFirst
@@ -1025,10 +997,17 @@ fun PrismSuggestionRow(term: String, badge: String, onClick: () -> Unit, modifie
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (artwork.isNotBlank()) Box(Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(c.panel)) {
-            Glyph("music", Modifier.align(Alignment.Center).size(17.dp), c.muted)
-            AsyncImage(coverRequest(artwork, sampleSize = 128), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else Glyph(if (badge == "历史") "history" else "search", Modifier.size(15.dp), if (focused) c.accent else c.muted)
+        if (isValidArtworkUrl(artwork)) {
+            MusicArtwork(
+                title = term,
+                artwork = artwork,
+                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)),
+                sampleSize = 128,
+                contentDescription = null,
+            )
+        } else {
+            Glyph(if (badge == "历史") "history" else "search", Modifier.size(15.dp), if (focused) c.accent else c.muted)
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(term, color = c.foreground, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1045,7 +1024,6 @@ internal fun PrismSearchSuggestionCard(item: SearchSuggestion, type: String, onC
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
     val imageShape = if (type == "artist") CircleShape else RoundedCornerShape(10.dp)
-    var loaded by remember(item.artwork) { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier
@@ -1059,26 +1037,16 @@ internal fun PrismSearchSuggestionCard(item: SearchSuggestion, type: String, onC
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            Modifier
+        MusicArtwork(
+            title = item.title,
+            artwork = item.artwork,
+            modifier = Modifier
                 .size(64.dp)
                 .clip(imageShape)
-                .background(c.accent.copy(alpha = .12f))
                 .border(0.5.dp, c.accent.copy(alpha = .18f), imageShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (!loaded) Text(item.title.take(1), color = c.accent, fontSize = 24.sp, fontWeight = FontWeight.Medium)
-            if (item.artwork.isNotBlank()) {
-                AsyncImage(
-                    model = coverRequest(item.artwork, sampleSize = 192, crossfadeMs = 140),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    onSuccess = { loaded = true },
-                    onError = { loaded = false },
-                )
-            }
-        }
+            sampleSize = 192,
+            contentDescription = null,
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 item.title,

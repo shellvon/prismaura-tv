@@ -329,8 +329,8 @@ class AccountFocusRegressionTest {
                 label(pluginName, focused = true)
             }
 
-            verifyOpenFromActionMenu("登录态音源", expectedFirstFocus = "刷新账号状态", expectedAfterDown = "扫码登录")
-            verifyOpenFromActionMenu("未登录音源", expectedFirstFocus = "刷新账号状态", expectedAfterDown = "扫码登录")
+            verifyOpenFromActionMenu("登录态音源", expectedFirstFocus = "扫码登录", expectedAfterDown = "手动填写")
+            verifyOpenFromActionMenu("未登录音源", expectedFirstFocus = "扫码登录", expectedAfterDown = "手动填写")
             verifyOpenFromActionMenu("无账号信息音源", expectedFirstFocus = "扫码登录", expectedAfterDown = "手动填写")
         } finally {
             host.close()
@@ -378,7 +378,7 @@ class AccountFocusRegressionTest {
                 host.activity.pluginViewModel.configure(pluginId)
                 host.activity.page = "plugins"
             }
-            label("刷新账号状态", focused = true)
+            label("扫码登录", focused = true)
             dpadUntilFocused(KeyEvent.KEYCODE_DPAD_DOWN, "每日推荐", maxSteps = 8)
             sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
@@ -440,7 +440,7 @@ class AccountFocusRegressionTest {
             sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
             label("返回音源")
-            label("刷新账号状态", focused = true)
+            label("音源信息", focused = true)
 
             sendKey(KeyEvent.KEYCODE_BACK)
             label("二号音源", focused = true)
@@ -478,8 +478,8 @@ class AccountFocusRegressionTest {
                 host.activity.pluginViewModel.configure(pluginId)
                 host.activity.page = "plugins"
             }
-            label("刷新账号状态", focused = true)
-            dpadUntilFocused(KeyEvent.KEYCODE_DPAD_UP, "设置", maxSteps = 4)
+            label("手动填写", focused = true)
+            dpadUntilFocused(KeyEvent.KEYCODE_DPAD_UP, "设置", maxSteps = 5)
 
             sendKey(KeyEvent.KEYCODE_DPAD_LEFT)
             label("发现", focused = true)
@@ -582,7 +582,7 @@ class AccountFocusRegressionTest {
             focusLabel("账号设置")
             sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
             label("返回音源")
-            label("刷新账号状态", focused = true)
+            label("手动填写", focused = true)
 
             // 3) Reset plugin to NEEDS_LOGIN -> 云端 tab stays persistent while 歌单 toolbar stays decluttered
             //    (no "登录同步云端" on 歌单, "查找歌单" hidden for <= 1 row and shown for > 1 row without clipping "管理"),
@@ -646,7 +646,7 @@ class AccountFocusRegressionTest {
             sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
             label("返回音源")
-            label("刷新账号状态", focused = true)
+            label("手动填写", focused = true)
         } finally {
             host.close()
         }

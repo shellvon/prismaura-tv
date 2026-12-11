@@ -56,6 +56,7 @@ import tv.prism.ui.widgets.focusAnchor
 import tv.prism.ui.widgets.keepFocusVisible
 import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.rememberFocus
+import tv.prism.ui.widgets.viewportScrollFade
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -142,7 +143,6 @@ internal fun PluginConfig(
     val lastFeedFocus = feedTypes.lastOrNull()?.let { feedFocuses.getValue(it) }
     val firstFocus =
         when {
-            canAccountInfo -> accountRefreshFocus
             canLoginQr -> loginFocus
             hasFields -> manualFocus
             firstFeedFocus != null -> firstFeedFocus
@@ -361,7 +361,7 @@ internal fun PluginConfig(
                 Modifier.focusRequester(backFocus)
                     .focusProperties {
                         if (navFocus != null) up = navFocus
-                        down = firstFocus
+                        down = if (canAccountInfo) accountRefreshFocus else firstFocus
                     }
                     .rememberFocus(memory),
             )
@@ -371,10 +371,12 @@ internal fun PluginConfig(
             LocalBringIntoViewSpec provides configRevealSpec,
             LocalFocusRevealInScroll provides true,
         ) {
+        val configScroll = rememberScrollState()
         Column(
             Modifier.weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .viewportScrollFade(configScroll)
+                .verticalScroll(configScroll)
                 .padding(horizontal = 6.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -389,7 +391,6 @@ internal fun PluginConfig(
                             { if (!accountLoading) refreshAccountInfo() },
                             Modifier.keepFocusVisible()
                                 .focusRequester(accountRefreshFocus)
-                                .focusAnchor(entry)
                                 .focusProperties {
                                     up = backFocus
                                     down = afterAccount
@@ -414,7 +415,7 @@ internal fun PluginConfig(
                         },
                         Modifier.fillMaxWidth()
                             .focusRequester(loginFocus)
-                            .then(if (!canAccountInfo) Modifier.focusAnchor(entry) else Modifier)
+                            .focusAnchor(entry)
                             .focusProperties {
                                 up = if (canAccountInfo) accountRefreshFocus else backFocus
                                 down = afterLogin
@@ -439,7 +440,7 @@ internal fun PluginConfig(
                             Modifier.fillMaxWidth()
                                 .focusRequester(manualFocus)
                                 .then(
-                                    if (!canAccountInfo && !canLoginQr)
+                                    if (!canLoginQr)
                                         Modifier.focusAnchor(entry)
                                     else Modifier
                                 )
@@ -494,7 +495,7 @@ internal fun PluginConfig(
                             Modifier.fillMaxWidth()
                                 .focusRequester(feedFocus)
                                 .then(
-                                    if (!canAccountInfo && !canLoginQr && !hasFields && index == 0)
+                                    if (!canLoginQr && !hasFields && index == 0)
                                         Modifier.focusAnchor(entry)
                                     else Modifier
                                 )
@@ -516,7 +517,7 @@ internal fun PluginConfig(
                     Modifier.keepFocusVisible()
                         .focusRequester(infoFocus)
                         .then(
-                            if (!canAccountInfo && firstFeedFocus == null && !canLoginQr && !hasFields)
+                            if (firstFeedFocus == null && !canLoginQr && !hasFields)
                                 Modifier.focusAnchor(entry)
                             else Modifier
                         )

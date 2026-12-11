@@ -1,5 +1,6 @@
 package tv.prism.catalog
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 import kotlin.random.Random
@@ -347,6 +348,61 @@ internal object Discovery {
             title to tag
         }
         return pinned + fillerScenes + remaining
+    }
+
+    internal data class FlattenedCharts(
+        val charts: List<JSONObject>,
+        val groupTitles: Map<String, String>,
+    )
+
+    internal fun chartIdentityKey(chart: JSONObject): String =
+        chart.optString("id").trim().ifEmpty { chart.optString("title").trim() }
+
+    /**
+     * Flattens MusicFree `getTopLists()` groups while preserving each chart's raw [JSONObject]
+     * untouched (for `getTopListDetail`) and recording its originating group title.
+     *
+     * Deduplicates repeated chart IDs across groups, repeated `(groupTitle, title)` pairs, and —
+     * for single-platform sources ([dedupeTitleAcrossGroups] = true) — duplicate chart titles
+     * repeated across "热门" / "全部" summary groups. Aggregate plugins keep cross-platform charts
+     * with distinct group titles (e.g. "QQ音乐 · 热歌榜" vs "网易云 · 热歌榜").
+     */
+    internal fun flattenDistinctCharts(
+        groups: JSONArray,
+        dedupeTitleAcrossGroups: Boolean = true,
+    ): FlattenedCharts {
+        val seenIds = HashSet<String>()
+        val seenScopedTitles = HashSet<String>()
+        val seenGlobalTitles = HashSet<String>()
+        val charts = ArrayList<JSONObject>()
+        val groupTitles = LinkedHashMap<String, String>()
+        for (i in 0 until groups.length()) {
+            val groupObj = groups.optJSONObject(i) ?: continue
+            val groupTitle = groupObj.optString("title").trim()
+            val data = groupObj.optJSONArray("data") ?: continue
+            for (j in 0 until data.length()) {
+                val item = data.optJSONObject(j) ?: continue
+                val id = item.optString("id").trim()
+                val title = item.optString("title").trim()
+                if (id.isEmpty() && title.isEmpty()) continue
+                val lowerTitle = title.lowercase(java.util.Locale.ROOT)
+                val scopedKey = "${groupTitle.lowercase(java.util.Locale.ROOT)}|$lowerTitle"
+                if (id.isNotEmpty() && id in seenIds) continue
+                if (title.isNotEmpty() && scopedKey in seenScopedTitles) continue
+                if (title.isNotEmpty() && (dedupeTitleAcrossGroups || groupTitle.isEmpty()) && lowerTitle in seenGlobalTitles) continue
+                if (id.isNotEmpty()) seenIds.add(id)
+                if (title.isNotEmpty()) {
+                    seenScopedTitles.add(scopedKey)
+                    seenGlobalTitles.add(lowerTitle)
+                }
+                charts.add(item)
+                val key = id.ifEmpty { title }
+                if (key.isNotEmpty() && groupTitle.isNotEmpty() && key !in groupTitles) {
+                    groupTitles[key] = groupTitle
+                }
+            }
+        }
+        return FlattenedCharts(charts, groupTitles)
     }
 }
 

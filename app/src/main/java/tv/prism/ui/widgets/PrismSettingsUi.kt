@@ -499,55 +499,109 @@ internal fun parseReleaseNoteBlocks(raw: String): List<ReleaseNoteBlock> {
     return blocks.ifEmpty { listOf(ReleaseNoteBlock.Paragraph(EMPTY_NOTES_FALLBACK)) }
 }
 
-private fun sanitizeInlineMarkdown(raw: String): String = raw
+private const val OPENING_CODE_PUNCT = "(（[【「『《\"'/"
+private const val CLOSING_CODE_PUNCT = ")）]】」』》，。、：；！？\"'/"
+
+private fun sanitizeOutsideCode(segment: String): String = segment
     .replace(IMAGE_MD, "")
     .replace(LINK_MD, "$1")
     .replace(BARE_URL, "")
     .replace(Regex("[ \\t]{2,}"), " ")
-    .trim()
 
-private fun buildNoteInlineText(raw: String, c: PrismColors, boldColor: Color = c.foreground): AnnotatedString {
+private fun sanitizeInlineMarkdown(raw: String): String {
+    if (!raw.contains('`')) return sanitizeOutsideCode(raw).trim()
+    val sb = StringBuilder(raw.length)
+    var i = 0
+    while (i < raw.length) {
+        val tick = raw.indexOf('`', i)
+        if (tick < 0) {
+            sb.append(sanitizeOutsideCode(raw.substring(i)))
+            break
+        }
+        sb.append(sanitizeOutsideCode(raw.substring(i, tick)))
+        val end = raw.indexOf('`', tick + 1)
+        if (end > tick) {
+            sb.append(raw, tick, end + 1)
+            i = end + 1
+        } else {
+            sb.append('`')
+            i = tick + 1
+        }
+    }
+    return sb.toString().trim()
+}
+
+private fun findNextBoldOutsideCode(text: String, fromIndex: Int): Int {
+    var i = fromIndex
+    while (i < text.length) {
+        when {
+            text.startsWith("**", i) -> return i
+            text[i] == '`' -> {
+                val close = text.indexOf('`', i + 1)
+                i = if (close > i) close + 1 else i + 1
+            }
+            else -> i++
+        }
+    }
+    return -1
+}
+
+private fun AnnotatedString.Builder.appendCodeAndText(
+    fullText: String,
+    start: Int,
+    endExclusive: Int,
+    c: PrismColors,
+    codeColor: Color,
+) {
+    var i = start
+    while (i < endExclusive) {
+        if (fullText[i] == '`') {
+            val close = fullText.indexOf('`', i + 1)
+            if (close in (i + 2) until endExclusive) {
+                val prev = if (i > 0) fullText[i - 1] else ' '
+                val next = if (close + 1 < fullText.length) fullText[close + 1] else ' '
+                val padLeft = if (prev.isWhitespace() || prev in OPENING_CODE_PUNCT) "" else "\u00A0"
+                val padRight = if (next.isWhitespace() || next in CLOSING_CODE_PUNCT) "" else "\u00A0"
+                withStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = codeColor,
+                        background = c.foreground.copy(alpha = .09f),
+                    ),
+                ) {
+                    append("$padLeft${fullText.substring(i + 1, close)}$padRight")
+                }
+                i = close + 1
+                continue
+            }
+        }
+        val nextTick = fullText.indexOf('`', i + 1).let { if (it < 0 || it >= endExclusive) endExclusive else it }
+        append(fullText.substring(i, nextTick))
+        i = nextTick
+    }
+}
+
+internal fun buildNoteInlineText(raw: String, c: PrismColors, boldColor: Color = c.foreground): AnnotatedString {
     val cleaned = sanitizeInlineMarkdown(raw)
     return buildAnnotatedString {
         var i = 0
         while (i < cleaned.length) {
-            when {
-                cleaned.startsWith("**", i) -> {
-                    val end = cleaned.indexOf("**", i + 2)
-                    if (end > i + 2) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = boldColor)) {
-                            append(cleaned.substring(i + 2, end))
-                        }
-                        i = end + 2
-                    } else {
-                        append("**"); i += 2
+            if (cleaned.startsWith("**", i)) {
+                val end = findNextBoldOutsideCode(cleaned, i + 2)
+                if (end > i + 2) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = boldColor)) {
+                        appendCodeAndText(cleaned, i + 2, end, c, boldColor)
                     }
+                    i = end + 2
+                    continue
                 }
-                cleaned[i] == '`' -> {
-                    val end = cleaned.indexOf('`', i + 1)
-                    if (end > i + 1) {
-                        withStyle(
-                            SpanStyle(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                color = c.foreground,
-                                background = c.foreground.copy(alpha = .09f),
-                            ),
-                        ) {
-                            append(" ${cleaned.substring(i + 1, end)} ")
-                        }
-                        i = end + 1
-                    } else {
-                        append('`'); i++
-                    }
-                }
-                else -> {
-                    val nextBold = cleaned.indexOf("**", i).let { if (it < 0) cleaned.length else it }
-                    val nextCode = cleaned.indexOf('`', i).let { if (it < 0) cleaned.length else it }
-                    val next = minOf(nextBold, nextCode).coerceAtLeast(i + 1)
-                    append(cleaned.substring(i, next))
-                    i = next
-                }
+                append("**")
+                i += 2
+            } else {
+                val nextBold = findNextBoldOutsideCode(cleaned, i).let { if (it < 0) cleaned.length else it }
+                appendCodeAndText(cleaned, i, nextBold, c, c.foreground)
+                i = nextBold
             }
         }
     }

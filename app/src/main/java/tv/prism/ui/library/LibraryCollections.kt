@@ -37,6 +37,7 @@ import tv.prism.ui.widgets.focusAnchor
 import tv.prism.ui.widgets.resolveCollectionArtworks
 import tv.prism.ui.widgets.upTo
 import tv.prism.ui.widgets.uniqueComposeKeys
+import tv.prism.ui.widgets.viewportScrollFade
 import tv.prism.sources.MusicPlatform
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -138,7 +139,7 @@ internal fun ColumnScope.LibraryCollections(
                 val subjectRowKeys = remember(subjectRows) { uniqueComposeKeys(subjectRows) { "subject-row:${it.first().key}" } }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(bottom = 10.dp).topScrollEdgeFade(listState, 24.dp),
+                    modifier = Modifier.fillMaxSize().padding(bottom = 10.dp).viewportScrollFade(listState),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),
                 ) {
@@ -203,7 +204,7 @@ internal fun ColumnScope.LibraryCollections(
                 val savedSheetRows = remember(savedSheets, cols) { savedSheets.chunked(cols) }
                 val savedSheetRowKeys = remember(savedSheetRows) { uniqueComposeKeys(savedSheetRows) { "saved:${it.first().key}" } }
                 LazyColumn(
-                    Modifier.fillMaxSize().padding(bottom = 10.dp).topScrollEdgeFade(listState, 24.dp),
+                    Modifier.fillMaxSize().padding(bottom = 10.dp).viewportScrollFade(listState),
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),

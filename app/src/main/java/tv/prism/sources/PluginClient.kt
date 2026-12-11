@@ -422,10 +422,23 @@ class PluginClient(
             )
             error(errorMsg)
         }
+        val describedName = if (pluginId.isBlank() && method == "describe") {
+            response.optJSONObject("value")?.let { meta ->
+                val rawPlatform = meta.optString("platform").trim()
+                val rawName = meta.optString("name").trim()
+                val detected = MusicPlatform.identify(rawPlatform, rawName, meta.optString("srcUrl"))
+                when {
+                    detected != MusicPlatform.OTHER && detected != MusicPlatform.AGGREGATE -> detected.label
+                    rawName.isNotEmpty() -> rawName
+                    else -> rawPlatform
+                }
+            }?.takeIf { it.isNotBlank() }
+        } else null
         RuntimeDiagnostics.recordPluginCallSuccess(
             pluginId = pluginId,
             method = method,
             durationMs = elapsedMs,
+            pluginNameOverride = describedName,
         )
         return if (response.isNull("value")) null else response.get("value")
     }

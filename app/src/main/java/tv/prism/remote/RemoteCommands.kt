@@ -175,7 +175,7 @@ internal class PhoneRemoteCommands(
                         .put("id", item.id)
                         .put("title", item.title)
                         .put("artist", item.artist)
-                        .put("artwork", item.artwork)
+                        .put("artwork", remoteThumbnailUrl(item.artwork))
                         .put("worksNum", item.worksNum ?: JSONObject.NULL)
                         .put("description", item.description),
                 )
@@ -192,7 +192,7 @@ internal class PhoneRemoteCommands(
                         .put("title", song.title)
                         .put("artist", song.artist)
                         .put("album", song.album)
-                        .put("artwork", song.artwork)
+                        .put("artwork", remoteThumbnailUrl(song.artwork))
                         .put("duration", song.durationLabel)
                         .put("hasMv", song.hasMv),
                 )

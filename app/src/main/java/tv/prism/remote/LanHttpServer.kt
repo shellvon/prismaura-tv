@@ -463,11 +463,11 @@ class PhoneInput(
             else -> "Bad Request"
         }
         val csp = if (remote)
-            "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$cspNonce'; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$cspNonce'; connect-src 'self'; img-src 'self' data: https: http:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         else
             "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$cspNonce'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         client.getOutputStream().apply {
-            write("HTTP/1.1 $code $status\r\nContent-Type: $type\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: $csp\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write("HTTP/1.1 $code $status\r\nContent-Type: $type\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: $csp\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
             write(bytes); flush()
         }
     }

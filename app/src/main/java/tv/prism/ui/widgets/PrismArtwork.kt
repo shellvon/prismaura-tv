@@ -263,26 +263,33 @@ internal fun MusicArtwork(
     val measure = rememberTextMeasurer(cacheSize = 1)
     val backdropModifier = if (!loaded) {
         Modifier.drawWithCache {
-            val label = measure.measure(
-                initial,
-                TextStyle(fontSize = (size.minDimension * .35f).toSp(), fontWeight = FontWeight.Medium),
-                maxLines = 1,
-            )
-            val labelOffset = Offset(
-                (size.width - label.size.width) / 2f,
-                (size.height - label.size.height) / 2f,
-            )
+            val label = if (tintedGradient != null) {
+                measure.measure(
+                    initial,
+                    TextStyle(fontSize = (size.minDimension * .35f).toSp(), fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                )
+            } else {
+                null
+            }
+            val labelOffset = if (label != null) {
+                Offset(
+                    (size.width - label.size.width) / 2f,
+                    (size.height - label.size.height) / 2f,
+                )
+            } else {
+                Offset.Zero
+            }
             val rimStroke = 1.dp.toPx()
             onDrawBehind {
-                if (tintedGradient != null) {
+                if (tintedGradient != null && label != null) {
                     drawRect(tintedGradient)
                     drawText(label, color = c.foreground.copy(alpha = .74f), topLeft = labelOffset)
                 } else {
-                    // Unified smoked-panel monogram while downloading: matches the monogram language
-                    // of coverless cards (never a blank void), without flashing saturated HSV colors.
+                    // Valid artwork URL is still loading: keep a quiet skeleton shimmer without
+                    // flashing a monogram letter before the real cover image arrives.
                     drawRect(c.panel)
                     drawRect(c.foreground.copy(alpha = skeletonAlpha.value * .55f))
-                    drawText(label, color = c.muted.copy(alpha = .42f), topLeft = labelOffset)
                 }
                 if (size.minDimension > rimStroke * 4f) {
                     drawRect(

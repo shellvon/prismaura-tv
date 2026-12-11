@@ -19,7 +19,7 @@ export function cloudEntryFor(sourceId){
   }
   return cloudState.cloudPlaylists[sourceId];
 }
-function playlistMonogram(title){
+export function playlistMonogram(title: string){
   var clean = String(title || "").replace(/^[\s\[【(（《"'#「『]+/, "");
   if (!clean) return "♪";
   var ch = clean.charAt(0);
@@ -28,6 +28,11 @@ function playlistMonogram(title){
   if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) return ch.toUpperCase();
   if ((ch >= "0" && ch <= "9") || code > 127) return ch;
   return "♪";
+}
+function safeArtUrl(raw?: string): string {
+  var u = String(raw || "").trim();
+  if (!/^https?:\/\//i.test(u) || /[\s"'<>]/.test(u)) return "";
+  return u;
 }
 export function feedPlaylistRowsMarkup(items, openAttr){
   var chev = '<svg class="feed-playlist-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
@@ -40,8 +45,11 @@ export function feedPlaylistRowsMarkup(items, openAttr){
     if (item.artist && item.artist !== countLabel) metaParts.push(item.artist);
     if (item.description && item.description !== countLabel && item.description !== item.artist) metaParts.push(item.description);
     var meta = metaParts.join(" · ");
+    var art = safeArtUrl(item.artwork);
     return '<button type="button" class="feed-playlist" ' + openAttr + '="' + index + '">'
-      + '<span class="feed-playlist-mono" aria-hidden="true">' + esc(playlistMonogram(title)) + '</span>'
+      + '<span class="feed-playlist-mono' + (art ? ' art-pending' : '') + '" aria-hidden="true"><b>' + esc(playlistMonogram(title)) + '</b>'
+      + (art ? '<img src="' + esc(art) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '')
+      + '</span>'
       + '<span class="feed-playlist-copy"><b>' + esc(title) + '</b>'
       + (meta ? '<small>' + esc(meta) + '</small>' : '') + '</span>'
       + chev + '</button>';
@@ -151,8 +159,12 @@ export function renderCloud(s: RemoteSnapshot, readySources: RemoteSource[]){
     cloudState.cloudSourceId = "";
     cloudState.cloudSignature = "";
     cloudState.cloudPlaylists = {};
+    $("cloud-header-card").hidden = true;
+    $("cloud-picks-card").hidden = true;
+    $("cloud-playlists-card").hidden = true;
     return;
   }
+  $("cloud-header-card").hidden = false;
   var active = null;
   for (var i = 0; i < readySources.length; i++){
     if (readySources[i].id === cloudState.cloudSourceId){ active = readySources[i]; break; }

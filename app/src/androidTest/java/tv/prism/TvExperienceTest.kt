@@ -2257,7 +2257,9 @@ class TvExperienceTest {
                 }
             }
 
-            // 2. Full D-pad focus traversal through PluginConfig without focus traps.
+            // 2. Full D-pad focus traversal through PluginConfig without focus traps (starts on 扫码登录, UP reaches 刷新账号状态 -> 返回音源).
+            label("扫码登录", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             label("刷新账号状态", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             label("返回音源", focused = true)
@@ -3328,6 +3330,19 @@ class TvExperienceTest {
             // Pressing DPAD_CENTER opens Level 2 (字号) only if focus remained on 歌词 rather than shifting to 观看 MV!
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             label("字号")
+
+            // From row 0 (字号 on Level 2), DPAD_UP reaches 返回上一级 (Right -> 关闭菜单 closes PlayerMenu, Left -> 返回上一级 returns to Level 1)!
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("音源档位")
+
+            // Walk up to row 0 (音源档位 on Level 1), press DPAD_UP to focus 关闭菜单, and press OK to close PlayerMenu!
+            repeat(6) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP) }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("PlayerMenu closed via D-pad on 关闭菜单") { true.takeIf { nodes().none { it.text?.toString() == "音源档位" } } }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

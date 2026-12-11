@@ -907,3 +907,191 @@ test("player-btn treats mvActive overlay as not in audio player view and sends p
   assert.equal(actions.length, 1);
   assert.equal(actions[0].type, "player", "Must send player (not closePlayer) while mvActive is true");
 });
+
+test("unauthenticated cloud sources keep tab-cloud persistent with notice dot, and search/player render no-referrer covers & next-up bar", async () => {
+  const freshHtml = fs.readFileSync(PATHS.output, "utf8");
+  const rawScript = extractSingleScript(freshHtml);
+  const executableRealApi = rawScript.replace("{{base}}", JSON.stringify("http://127.0.0.1:43210/t"));
+
+  const elements = new Map();
+  const makeEl = (id = "") => {
+    const attrs = {};
+    const cls = new Set();
+    const elListeners = new Map();
+    const children = [];
+    return {
+      id,
+      hidden: id === "plugin-replacement" || id === "plugin-replacement-all-wrap" || id === "sheet",
+      disabled: false,
+      value: "",
+      textContent: "",
+      innerHTML: "",
+      title: "",
+      tabIndex: 0,
+      scrollTop: 0,
+      checked: false,
+      dataset: {},
+      children,
+      get firstElementChild() { return children[0] || null; },
+      get lastElementChild() { return children[children.length - 1] || null; },
+      isConnected: true,
+      style: { setProperty() {}, removeProperty() {} },
+      classList: {
+        add(c) { cls.add(c); },
+        remove(c) { cls.delete(c); },
+        toggle(c, f) { if (f === undefined) { cls.has(c) ? cls.delete(c) : cls.add(c); } else { f ? cls.add(c) : cls.delete(c); } },
+        contains(c) { return cls.has(c); },
+      },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+      removeAttribute(k) { delete attrs[k]; },
+      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k); },
+      addEventListener(evt, fn) {
+        if (!elListeners.has(evt)) elListeners.set(evt, []);
+        elListeners.get(evt).push(fn);
+      },
+      dispatch(evt, obj = {}) { for (const fn of (elListeners.get(evt) || [])) fn.call(this, obj); },
+      querySelector: () => makeEl(),
+      querySelectorAll: () => [],
+      closest: () => null,
+      contains: () => false,
+      focus: () => {},
+      blur: () => {},
+      click() { this.dispatch("click", { target: this }); },
+      scrollIntoView: () => {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 40 }),
+      insertBefore(c) {
+        if (!children.includes(c)) children.push(c);
+        return c;
+      },
+      remove() {},
+    };
+  };
+  const getById = (id) => {
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  };
+  const doc = {
+    body: makeEl("body"),
+    documentElement: makeEl("html"),
+    activeElement: null,
+    hidden: false,
+    getElementById: getById,
+    createElement: (tag) => {
+      const el = makeEl(tag);
+      el.children.push(makeEl("btn1"), makeEl("btn2"));
+      return el;
+    },
+    querySelector: () => makeEl("main"),
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  };
+  doc.activeElement = doc.body;
+  const sandbox = {
+    document: doc,
+    window: null,
+    navigator: { userAgent: "Mozilla/5.0" },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: { hash: "#cloud" },
+    history: { state: null, scrollRestoration: "auto", pushState() {}, replaceState() {}, back() {} },
+    performance: { now: () => 1000 },
+    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    crypto: { getRandomValues: (arr) => arr.fill(7) },
+    AbortController,
+    URL,
+    console,
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        hostLabel: "电视",
+        page: "home",
+        queueSize: 3,
+        queueIndex: 1,
+        title: "《夜曲》",
+        artist: "周杰伦",
+        artwork: "https://y.gtimg.cn/music/photo_new/T002R300x300M0000024bjiL2aocxT.jpg",
+        nextTitle: "富士山下",
+        nextArtist: "陈奕迅",
+        playing: true,
+        hasMv: true,
+        importBusy: true,
+        tasks: { sources: { running: true, failed: false, revision: 4, message: "正在同步 2/6：汽水音乐" } },
+        duration: 220000,
+        position: 30000,
+        searchType: "music",
+        searchTerm: "周杰伦",
+        searchGeneration: 2,
+        searchResultCount: 1,
+        searchResults: [{
+          key: "qq:1",
+          title: "《夜曲》",
+          artist: "周杰伦",
+          album: "十一月的萧邦",
+          source: "QQ音乐",
+          duration: "03:46",
+          current: false,
+          artwork: "https://y.gtimg.cn/music/photo_new/T002R300x300M0000024bjiL2aocxT.jpg",
+          vip: true,
+          mv: true,
+          qualityBadge: "Hi-Res",
+        }],
+        sources: [
+          { id: "s1", name: "QQ音乐", enabled: true, supportsSearch: true, accountFeedReady: false, accountFeedNeedsLogin: true },
+          { id: "s2", name: "QQ音乐", enabled: true, supportsSearch: true, accountFeedReady: false, accountFeedNeedsLogin: true },
+          { id: "s3", name: "汽水音乐", enabled: true, supportsSearch: true, accountFeedReady: false, accountFeedNeedsLogin: true },
+        ],
+        subscriptions: ["https://example.com/sub.json"],
+        subscriptionDescriptions: { "https://example.com/sub.json": "测试订阅" },
+      }),
+    }),
+  };
+  sandbox.window = sandbox;
+  sandbox.window.addEventListener = () => {};
+  sandbox.window.scrollTo = () => {};
+
+  vm.runInNewContext(executableRealApi, sandbox, { filename: "phone_remote_cloud_parity.html" });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+
+  // 1) Unauthenticated cloud keeps tab-cloud visible with dot, lands on #cloud, and deduplicates source names
+  assert.equal(getById("tab-cloud").hidden, false);
+  assert.equal(getById("tab-cloud-dot").hidden, false);
+  assert.equal(getById("panel-cloud").hidden, false);
+  assert.equal(getById("cloud-login-nudge").hidden, false);
+  assert.equal(getById("cloud-header-card").hidden, true);
+  assert.ok(getById("cloud-login-nudge-text").textContent.startsWith("QQ音乐、汽水音乐 支持"), "Expected deduplicated source names");
+
+  // 2) Now Playing cover monogram strips leading 《, sets no-referrer img src, and shows next-up bar
+  assert.equal(getById("now-cover-mono").textContent, "夜");
+  assert.equal(getById("now-cover").classList.contains("art-pending"), true, "Pending cover download must hide monogram via art-pending");
+  assert.equal(getById("now-cover-img").hidden, false);
+  assert.equal(getById("now-cover-img").getAttribute("src"), "https://y.gtimg.cn/music/photo_new/T002R300x300M0000024bjiL2aocxT.jpg");
+  assert.equal(getById("next-up-bar").hidden, false);
+  assert.equal(getById("next-up-title").textContent, "富士山下");
+
+  // 3) Search result renders cover with art-pending while downloading, referrerpolicy="no-referrer", monogram 夜, and VIP / Hi-Res / MV badges
+  const rowEl = getById("search-results").children[0];
+  const btnHtml = rowEl.firstElementChild.innerHTML;
+  assert.ok(btnHtml.includes('class="result-cover art-pending"'));
+  assert.ok(btnHtml.includes('referrerpolicy="no-referrer"'));
+  assert.ok(btnHtml.includes('<b class="result-mono">夜</b>'));
+  assert.ok(btnHtml.includes('<i class="rbadge">VIP</i>'));
+  assert.ok(btnHtml.includes('<i class="rbadge">Hi-Res</i>'));
+  assert.ok(btnHtml.includes('<i class="rbadge">MV</i>'));
+
+  // 4) 6-button utility bar switches to balanced 3x2 grid (.util.six), and Subscriptions sheet shows inline sync progress + locks buttons
+  assert.equal(getById("util").classList.contains("six"), true);
+  getById("sources-subs-btn").click();
+  assert.equal(getById("sheet").hidden, false);
+  const subsSheetHtml = getById("sheet-body").innerHTML;
+  assert.ok(!subsSheetHtml.includes("operation-result"), "Subscriptions sheet must not render duplicate top banner when row shows inline status");
+  assert.ok(subsSheetHtml.includes('<small class="sub-accent" title="正在同步 2/6：汽水音乐">正在同步 2/6：汽水音乐</small>'), "Subscriptions sheet row must show inline sync progress in subtitle slot");
+  assert.ok(subsSheetHtml.includes('>同步中…</button>'), "Active subscription row button must read 同步中…");
+  assert.ok(subsSheetHtml.includes('data-sub-sheet-sync="https://example.com/sub.json" disabled'), "Sync button must be disabled while syncing");
+  assert.ok(subsSheetHtml.includes('data-sub-sheet-remove="https://example.com/sub.json" disabled'), "Remove button must be disabled while syncing");
+});

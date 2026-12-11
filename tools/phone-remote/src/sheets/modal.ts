@@ -145,26 +145,59 @@ export function showSheetImportSource(){
     }).join("");
   openSheet("选择导入音源", html, "sheetImportSource");
 }
+function subscriptionsSignatureOf(s: RemoteSnapshot | null){
+  if (!s) return "";
+  var srcTask = s.tasks && s.tasks.sources;
+  var showTask = !!(srcTask && (srcTask.running || srcTask.revision > sheetsState.sheetSubBaselineRevision) && srcTask.message);
+  return JSON.stringify([
+    s.subscriptions || [],
+    s.subscriptionDescriptions || {},
+    !!s.importBusy || !!(srcTask && srcTask.running),
+    sheetsState.sheetSubActiveUrl,
+    showTask ? [srcTask.revision, srcTask.message, !!srcTask.running, !!srcTask.failed] : null
+  ]);
+}
 export function showSubscriptionsSheet(){
   if (!sessionState.snapshot) return;
-  var subs = sessionState.snapshot.subscriptions || [];
-  var descs = sessionState.snapshot.subscriptionDescriptions || {};
-  sheetsState.sheetSubscriptionsSignature = JSON.stringify([subs, descs]);
+  var s = sessionState.snapshot;
+  var srcTask = s.tasks && s.tasks.sources;
+  var subs = s.subscriptions || [];
+  if (!sheetsState.sheetOpen || sheetsState.sheetKind !== "subscriptions"){
+    sheetsState.sheetSubBaselineRevision = (srcTask && !srcTask.running) ? (Number(srcTask.revision) || 0) : 0;
+    if (!(srcTask && srcTask.running)) sheetsState.sheetSubActiveUrl = "";
+    else if (!sheetsState.sheetSubActiveUrl && subs.length === 1) sheetsState.sheetSubActiveUrl = subs[0];
+  }
+  var descs = s.subscriptionDescriptions || {};
+  var busy = !!s.importBusy || !!(srcTask && srcTask.running);
+  var showTask = !!(srcTask && (srcTask.running || srcTask.revision > sheetsState.sheetSubBaselineRevision) && srcTask.message);
+  var inlineRowUrl = showTask && sheetsState.sheetSubActiveUrl && subs.indexOf(sheetsState.sheetSubActiveUrl) >= 0
+    ? sheetsState.sheetSubActiveUrl
+    : (showTask && subs.length === 1 ? subs[0] : "");
+  sheetsState.sheetSubscriptionsSignature = subscriptionsSignatureOf(s);
+  var bannerHtml = (showTask && !inlineRowUrl)
+    ? '<p class="operation-result' + (srcTask.failed ? ' failed' : '') + '">' + esc(srcTask.message) + '</p>'
+    : '';
   if (!subs.length){
-    openSheet("订阅源管理", '<p class="sheet-empty">还没有保存的订阅源，可在「导入插件或订阅」中添加。</p>', "subscriptions");
+    openSheet("订阅源管理", bannerHtml + '<p class="sheet-empty">还没有保存的订阅源，可在「导入插件或订阅」中添加。</p>', "subscriptions");
     return;
   }
-  var html = '<p class="meta">移除订阅仅删除订阅地址，已安装的音源、歌单和收藏都会保留。</p>' + subs.map(function(url){
-    var host = url;
-    try { host = new URL(url).hostname; } catch (e) {}
-    var label = descs[url] || host;
-    return '<div class="sub-sheet-row">'
-      + '<div class="sub-sheet-copy"><b title="' + esc(label) + '">' + esc(label) + '</b><small title="' + esc(url) + '">' + esc(url) + '</small></div>'
-      + '<div class="sub-sheet-acts">'
-      + '<button type="button" data-sub-sheet-sync="' + esc(url) + '">同步</button>'
-      + '<button type="button" class="danger" data-sub-sheet-remove="' + esc(url) + '">移除</button>'
-      + '</div></div>';
-  }).join("");
+  var html = bannerHtml
+    + '<p class="meta">移除订阅仅删除订阅地址，已安装的音源、歌单和收藏都会保留。</p>'
+    + subs.map(function(url){
+      var host = url;
+      try { host = new URL(url).hostname; } catch (e) {}
+      var label = descs[url] || host;
+      var hasRowStatus = url === inlineRowUrl;
+      var syncingThis = hasRowStatus && !!(srcTask && srcTask.running);
+      var subText = hasRowStatus ? srcTask.message : url;
+      var subClass = hasRowStatus ? (srcTask.failed ? ' class="sub-err"' : ' class="sub-accent"') : '';
+      return '<div class="sub-sheet-row' + (syncingThis ? ' syncing' : '') + '">'
+        + '<div class="sub-sheet-copy"><b title="' + esc(label) + '">' + esc(label) + '</b><small' + subClass + ' title="' + esc(subText) + '">' + esc(subText) + '</small></div>'
+        + '<div class="sub-sheet-acts">'
+        + '<button type="button" data-sub-sheet-sync="' + esc(url) + '"' + (busy ? ' disabled' : '') + '>' + (syncingThis ? '同步中…' : '同步') + '</button>'
+        + '<button type="button" class="danger" data-sub-sheet-remove="' + esc(url) + '"' + (busy ? ' disabled' : '') + '>移除</button>'
+        + '</div></div>';
+    }).join("");
   openSheet("订阅源管理", html, "subscriptions");
 }
 
@@ -272,7 +305,7 @@ function qualityChoices(){
 }
 export function showQuality(){
   var current = (sessionState.snapshot && sessionState.snapshot.quality) || "standard";
-  var information = '<p class="meta">音源标称档位' + (sessionState.snapshot && sessionState.snapshot.streamFormat ? ' · 输入：' + esc(sessionState.snapshot.streamFormat) : ' · 实际格式待解析') + '</p>';
+  var information = '<p class="meta">音源标称档位' + (sessionState.snapshot && sessionState.snapshot.streamFormat ? ' · ' + esc(sessionState.snapshot.streamFormat) : ' · 正在读取音频格式…') + '</p>';
   openSheet("音源档位", information + qualityChoices().map(function(item){
     var on = item.id === current;
     return '<button class="sheet-option' + (on ? " on" : "") + '" data-quality="' + esc(item.id) + '">'
@@ -307,13 +340,20 @@ export function showQueue(){
   } else if (radioActive){
     html += '<div class="queue-endless-head"><span class="queue-endless-pill">' + radioIcon + '极光电台 · 无限续播</span></div>';
   }
+  var isPlaying = !!(sessionState.snapshot && sessionState.snapshot.playing);
   html += songs.map(function(song){
     var index = Number(song.index) || 0;
     var position = song.position == null ? index : Number(song.position);
-    return '<div class="queue-row">'
-      + '<button class="sheet-option' + (position === current ? " on" : "") + '" data-queue="' + index + '" data-queue-key="' + esc(song.key || "") + '" data-queue-entry="' + esc(song.entryId || "") + '">'
-      + '<span>' + esc(song.title || "未知歌曲") + '<small>' + esc(song.artist || "") + '</small></span>'
-      + '<span class="sheet-index">' + (position + 1) + '</span></button>'
+    var active = position === current;
+    var leadHtml = active
+      ? '<span class="queue-lead playing" aria-hidden="true"><span class="eq' + (isPlaying ? ' on' : '') + '"><i></i><i></i><i></i></span></span>'
+      : '<span class="queue-lead" aria-hidden="true">' + String(position + 1).padStart(2, '0') + '</span>';
+    var artistLine = esc(song.artist || "未知歌手") + (active ? (' · ' + (isPlaying ? '正在播放' : '当前曲目')) : '');
+    return '<div class="queue-row' + (active ? ' current' : '') + '">'
+      + '<button class="sheet-option queue-item' + (active ? ' on' : '') + '" data-queue="' + index + '" data-queue-key="' + esc(song.key || "") + '" data-queue-entry="' + esc(song.entryId || "") + '">'
+      + leadHtml
+      + '<span class="queue-copy"><b>' + esc(song.title || "未知歌曲") + '</b><small>' + artistLine + '</small></span>'
+      + '</button>'
       + '<button type="button" class="queue-del" data-queue-remove="' + index + '" data-queue-key="' + esc(song.key || "") + '" data-queue-entry="' + esc(song.entryId || "") + '" data-queue-title="' + esc(song.title || "歌曲") + '" aria-label="移出' + esc(song.title || "歌曲") + '">移出</button>'
       + '</div>';
   }).join("");
@@ -399,7 +439,7 @@ export function syncSheet(){
     if (impSig !== sheetsState.sheetImportSourceSignature) showSheetImportSource();
   }
   if (sheetsState.sheetOpen && sheetsState.sheetKind === "subscriptions"){
-    var subSig = JSON.stringify([sessionState.snapshot.subscriptions || [], sessionState.snapshot.subscriptionDescriptions || {}]);
+    var subSig = subscriptionsSignatureOf(sessionState.snapshot);
     if (subSig !== sheetsState.sheetSubscriptionsSignature) showSubscriptionsSheet();
   }
   if (sheetsState.sheetOpen && sheetsState.sheetKind === "queue"){

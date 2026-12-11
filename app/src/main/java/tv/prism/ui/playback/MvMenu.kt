@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -86,6 +87,7 @@ import tv.prism.ui.widgets.pointerTapWithPress
 import tv.prism.ui.widgets.prismOpticalSurface
 import tv.prism.ui.widgets.prismRowVisual
 import tv.prism.ui.widgets.prismSafeDrawingPadding
+import tv.prism.ui.widgets.viewportScrollFade
 
 internal val mvSpeedOptions = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 internal val mvVolumeDbOptions = listOf(-6, -4, -2, 0, 2, 4, 6)
@@ -117,6 +119,7 @@ private data class MvMenuRow(
     val canDown: Boolean = true,
     val canUp: Boolean = true,
     val note: String = "",
+    val pendingConfirm: Boolean = false,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -221,7 +224,10 @@ internal fun MvMenu(
                     kind = MvMenuRowKind.Step,
                     canDown = qualitySwitching.isBlank() && previewQualityIdx > 0,
                     canUp = qualitySwitching.isBlank() && previewQualityIdx < qualities.lastIndex,
-                    note = if (hasPendingQuality) "按确定切换（按当前位置无缝续接）" else "← → 预选 · 按确定切换",
+                    note = if (hasPendingQuality) {
+                        if (mvMenuInTouch) "点击应用切换（无缝续接）" else "按确定切换（按当前位置无缝续接）"
+                    } else "← → 预选 · 按确定切换",
+                    pendingConfirm = hasPendingQuality,
                 ),
             )
         }
@@ -282,7 +288,9 @@ internal fun MvMenu(
             if (focusedRowId != resolvedId) focusedRowId = resolvedId
         }
     }
-    fun currentIndex(): Int = index
+    fun currentIndex(): Int =
+        rows.indexOfFirst { it.id == focusedRowId }.takeIf { it >= 0 }
+            ?: lastRowIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
     val rowIds = rows.map { it.id }
     val scrollState = rememberScrollState()
     val rowRequesters = remember(rowIds) { List(rows.size) { BringIntoViewRequester() } }
@@ -335,6 +343,7 @@ internal fun MvMenu(
             "lyrics" -> if ((dir > 0) != showLyrics) onToggleLyrics(dir > 0)
         }
     }
+    var headerCloseFocused by remember { mutableStateOf(false) }
     val currentActivate by rememberUpdatedState<(Int) -> Unit> { activate(it) }
     val currentAdjust by rememberUpdatedState<(Int, Int) -> Unit> { at, dir -> adjustRow(at, dir) }
     val currentDismiss by rememberUpdatedState<() -> Unit> { dismiss() }
@@ -342,7 +351,7 @@ internal fun MvMenu(
     PrismDialog(onDismissRequest = { currentDismiss() }, applyEdgeInsets = false) {
         ApplyPrismDialogWindow(dimAmount = .22f)
         val menuShape = RoundedCornerShape(18.dp)
-        val informationHeight = with(LocalDensity.current) { 32.sp.toDp() }
+        val informationHeight = with(LocalDensity.current) { 34.sp.toDp() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize()
@@ -374,27 +383,45 @@ internal fun MvMenu(
                             event.key == Key.DirectionUp -> {
                                 if (event.type == KeyEventType.KeyDown) {
                                     dpadActive = true
-                                    focusedRowId = rows[(currentIndex() - 1).coerceAtLeast(0)].id
+                                    if (!headerCloseFocused) {
+                                        val cur = currentIndex()
+                                        if (cur > 0) focusedRowId = rows[cur - 1].id
+                                        else headerCloseFocused = true
+                                    }
                                 }
                                 true
                             }
                             event.key == Key.DirectionDown -> {
                                 if (event.type == KeyEventType.KeyDown) {
                                     dpadActive = true
-                                    focusedRowId = rows[(currentIndex() + 1).coerceAtMost(rows.lastIndex)].id
+                                    if (headerCloseFocused) {
+                                        headerCloseFocused = false
+                                        rows.firstOrNull()?.let { focusedRowId = it.id }
+                                    } else {
+                                        focusedRowId = rows[(currentIndex() + 1).coerceAtMost(rows.lastIndex)].id
+                                    }
                                 }
                                 true
                             }
                             event.key == Key.DirectionLeft -> {
-                                if (event.type == KeyEventType.KeyDown) { dpadActive = true; adjustRow(currentIndex(), -1) }
+                                if (event.type == KeyEventType.KeyDown) {
+                                    dpadActive = true
+                                    if (!headerCloseFocused) adjustRow(currentIndex(), -1)
+                                }
                                 true
                             }
                             event.key == Key.DirectionRight -> {
-                                if (event.type == KeyEventType.KeyDown) { dpadActive = true; adjustRow(currentIndex(), 1) }
+                                if (event.type == KeyEventType.KeyDown) {
+                                    dpadActive = true
+                                    if (!headerCloseFocused) adjustRow(currentIndex(), 1)
+                                }
                                 true
                             }
                             event.key in PrismConfirmKeys -> {
-                                if (event.type == KeyEventType.KeyDown) { dpadActive = true; activate(currentIndex()) }
+                                if (event.type == KeyEventType.KeyDown) {
+                                    dpadActive = true
+                                    if (headerCloseFocused) dismiss() else activate(currentIndex())
+                                }
                                 true
                             }
                             else -> false
@@ -402,20 +429,22 @@ internal fun MvMenu(
                     }
                     .focusable().padding(4.dp),
             ) {
-                Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)) {
+                Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(
-                            Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))
-                                .background(c.accent.copy(alpha = .12f)),
+                            Modifier.size(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.accent.copy(alpha = .12f))
+                                .border(1.dp, c.accent.copy(alpha = .24f), RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Glyph("mv", Modifier.size(19.dp), c.accent)
+                            Glyph("mv", Modifier.size(20.dp), c.accent)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 title,
                                 color = c.foreground,
-                                fontSize = 17.sp,
+                                fontSize = 16.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -436,8 +465,8 @@ internal fun MvMenu(
                                     Text(meta, color = c.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Text(
-                                    "画面：${streamSpec.ifBlank { quality ?: "读取中…" }}",
-                                    color = c.muted.copy(alpha = .85f),
+                                    streamSpec.ifBlank { quality ?: "正在读取画面格式…" },
+                                    color = c.accent.copy(alpha = .78f),
                                     fontSize = 11.5.sp,
                                     lineHeight = 15.sp,
                                     style = TextStyle(fontFeatureSettings = "tnum"),
@@ -450,22 +479,25 @@ internal fun MvMenu(
                             icon = "close",
                             description = "关闭菜单",
                             color = c.muted,
+                            focused = headerCloseFocused && (!mvMenuInTouch || dpadActive),
                             onClick = { currentDismiss() },
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.foreground.copy(alpha = .09f)))
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.foreground.copy(alpha = .08f)))
                 }
-                val edgeFade = c.panel.copy(alpha = if (tier == AuraVisualTier.Rich) .92f else 1f)
                 Box(Modifier.weight(1f, fill = false)) {
                     Column(
-                        Modifier.fillMaxWidth().verticalScroll(scrollState).padding(horizontal = 10.dp, vertical = 2.dp),
+                        Modifier.fillMaxWidth()
+                            .viewportScrollFade(scrollState, topFade = 16.dp, bottomFade = 16.dp)
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         rows.forEachIndexed { i, entry ->
                             if (i > 0 && entry.kind != rows[i - 1].kind) {
                                 Box(
-                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)
                                         .height(1.dp).background(c.foreground.copy(alpha = .08f)),
                                 )
                             }
@@ -473,46 +505,37 @@ internal fun MvMenu(
                                 index = i,
                                 totalCount = rows.size,
                                 entry = entry,
-                                focused = entry.id == rows.getOrNull(index)?.id && (!mvMenuInTouch || dpadActive),
+                                focused = !headerCloseFocused && entry.id == rows.getOrNull(index)?.id && (!mvMenuInTouch || dpadActive),
                                 inTouchMode = mvMenuInTouch,
                                 enterProgress = { enter.value },
                                 requester = rowRequesters[i],
                                 onActivate = {
                                     dpadActive = false
+                                    headerCloseFocused = false
                                     focusedRowId = entry.id
                                     currentActivate(i)
                                 },
                                 onSemanticClick = {
+                                    headerCloseFocused = false
                                     focusedRowId = entry.id
                                     activate(i)
                                 },
                                 onStep = { dir ->
                                     dpadActive = false
+                                    headerCloseFocused = false
                                     focusedRowId = entry.id
                                     currentAdjust(i, dir)
                                 },
                             )
                         }
                     }
-                    if (scrollState.canScrollBackward) {
-                        Box(
-                            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(14.dp)
-                                .background(Brush.verticalGradient(listOf(edgeFade, Color.Transparent))),
-                        )
-                    }
-                    if (scrollState.canScrollForward) {
-                        Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, edgeFade))),
-                        )
-                    }
                 }
                 if (!mvMenuInTouch || dpadActive) {
                     Text(
                         "↑ ↓ 选择 · ← → 调整 · 确定执行 · 返回关闭",
                         color = c.muted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 5.dp),
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -574,7 +597,7 @@ private fun MvMenuRowItem(
             Text(
                 entry.label,
                 color = c.foreground,
-                fontSize = 16.sp,
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -582,9 +605,9 @@ private fun MvMenuRowItem(
             if (entry.note.isNotBlank()) {
                 Text(
                     entry.note,
-                    color = c.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    color = if (entry.pendingConfirm) c.accent.copy(alpha = .85f) else c.muted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -605,8 +628,9 @@ private fun MvMenuRowItem(
                 Spacer(Modifier.width(2.dp))
                 Text(
                     entry.value,
-                    color = if (focused) c.accent else c.muted,
+                    color = if (entry.pendingConfirm || focused) c.accent else c.muted,
                     fontSize = 14.sp,
+                    fontWeight = if (entry.pendingConfirm) FontWeight.Medium else FontWeight.Normal,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                 )

@@ -77,6 +77,7 @@ import tv.prism.ui.widgets.requestIfAttached
 import tv.prism.ui.widgets.tvClickable
 import tv.prism.ui.widgets.uniqueComposeKeys
 import tv.prism.ui.widgets.upTo
+import tv.prism.ui.widgets.viewportScrollFade
 import java.util.Calendar
 
 internal fun libraryCloudCardFocusKey(pluginId: String, type: AccountFeedType): String =
@@ -656,7 +657,7 @@ internal fun ColumnScope.LibraryCloudPanel(
         LocalFocusRevealInScroll provides true,
     ) {
         LazyColumn(
-            Modifier.weight(1f).padding(bottom = 10.dp).topScrollEdgeFade(listState, 28.dp),
+            Modifier.weight(1f).padding(bottom = 10.dp).viewportScrollFade(listState, topFade = 28.dp),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 24.dp),

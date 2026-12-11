@@ -22,6 +22,10 @@ interface RemoteSearchSong {
   source: string;
   duration: string;
   current: boolean;
+  artwork?: string;
+  vip?: boolean;
+  mv?: boolean;
+  qualityBadge?: string;
 }
 
 interface RemoteHomeShelf {
@@ -146,6 +150,9 @@ export interface RemoteSnapshot {
   mvStatus: string;
   title: string;
   artist: string;
+  artwork?: string;
+  nextTitle?: string;
+  nextArtist?: string;
   source: string;
   playing: boolean;
   position: number;

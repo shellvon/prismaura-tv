@@ -1,10 +1,22 @@
 package tv.prism
 
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import tv.prism.catalog.Discovery
+import tv.prism.remote.remoteThumbnailUrl
 import tv.prism.sources.ArtworkUrls
+import tv.prism.ui.discovery.chartSubtitleOf
+import tv.prism.ui.discovery.inlineChartPreviewLines
 import tv.prism.ui.widgets.artworkMonogramInitial
+import tv.prism.ui.widgets.buildNoteInlineText
+import tv.prism.ui.widgets.prismColors
 
 class ArtworkUrlsTest {
 
@@ -57,5 +69,95 @@ class ArtworkUrlsTest {
         assertEquals("2", artworkMonogramInitial("[2022] 年度歌单"))
         assertEquals("S", artworkMonogramInitial("shellvon喜欢的音乐"))
         assertEquals("♪", artworkMonogramInitial("   "))
+    }
+
+    @Test
+    fun remoteThumbnailUrlDownsizesPublicUrlsAndRejectsPrivateHosts() {
+        assertEquals(
+            "https://p1.music.126.net/abc/123.jpg?param=300y300",
+            remoteThumbnailUrl("http://p1.music.126.net/abc/123.jpg"),
+        )
+        assertEquals("", remoteThumbnailUrl("http://192.168.5.106:8080/cover.jpg"))
+        assertEquals("", remoteThumbnailUrl("http://127.0.0.1/cover.jpg"))
+        assertEquals("", remoteThumbnailUrl("http://10.0.0.8/cover.jpg"))
+        assertEquals("", remoteThumbnailUrl("http://172.18.0.2/cover.jpg"))
+        assertEquals("", remoteThumbnailUrl("http://localhost:3000/cover.jpg"))
+        assertEquals("", remoteThumbnailUrl("http://[::1]/cover.jpg"))
+        assertEquals("", remoteThumbnailUrl("javascript:alert(1)"))
+    }
+
+    @Test
+    fun flattenDistinctChartsDeduplicatesSinglePlatformAndPreservesAggregateGroups() {
+        val groups = JSONArray()
+            .put(
+                JSONObject().put("title", "热门榜单").put(
+                    "data",
+                    JSONArray()
+                        .put(JSONObject().put("id", "hot").put("title", "热歌榜").put("period", "每日更新"))
+                        .put(JSONObject().put("id", "new").put("title", "新歌榜")),
+                )
+            )
+            .put(
+                JSONObject().put("title", "巅峰榜").put(
+                    "data",
+                    JSONArray()
+                        .put(JSONObject().put("id", "hot").put("title", "热歌榜"))
+                        .put(JSONObject().put("id", "hot-dup").put("title", "热歌榜"))
+                        .put(JSONObject().put("id", "soar").put("title", "飙升榜")),
+                )
+            )
+
+        val single = Discovery.flattenDistinctCharts(groups, dedupeTitleAcrossGroups = true)
+        assertEquals(listOf("热歌榜", "新歌榜", "飙升榜"), single.charts.map { it.optString("title") })
+        assertEquals("热门榜单", single.groupTitles["hot"])
+        assertEquals("巅峰榜", single.groupTitles["soar"])
+        assertEquals("每日更新", chartSubtitleOf(single.charts.first()))
+
+        // Aggregate plugins retain same-named charts across different platform groups while still deduping identical IDs
+        val aggGroups = JSONArray()
+            .put(JSONObject().put("title", "QQ音乐").put("data", JSONArray().put(JSONObject().put("id", "qq_hot").put("title", "热歌榜"))))
+            .put(JSONObject().put("title", "网易云音乐").put("data", JSONArray().put(JSONObject().put("id", "wy_hot").put("title", "热歌榜"))))
+        val agg = Discovery.flattenDistinctCharts(aggGroups, dedupeTitleAcrossGroups = false)
+        assertEquals(2, agg.charts.size)
+        assertEquals("QQ音乐", agg.groupTitles["qq_hot"])
+        assertEquals("网易云音乐", agg.groupTitles["wy_hot"])
+
+        val chartWithTop3 = JSONObject().put(
+            "top3",
+            JSONArray()
+                .put(JSONObject().put("title", "夜曲").put("artist", "周杰伦"))
+                .put(JSONObject().put("title", "富士山下").put("artist", "陈奕迅")),
+        )
+        assertEquals(listOf("1  夜曲 · 周杰伦", "2  富士山下 · 陈奕迅"), inlineChartPreviewLines(chartWithTop3))
+    }
+
+    @Test
+    fun buildNoteInlineTextParsesNestedCodeInsideBoldAndParenthesesCleanly() {
+        val colors = prismColors("gold")
+        val rendered = buildNoteInlineText(
+            "**独立插件调试 CLI（`prismaura@0.1.1`）**：兼容 v2（`1.0.x`）与中文`importPlaylist`接口",
+            colors,
+        )
+        assertFalse("Must strip all backticks", rendered.text.contains('`'))
+        assertFalse("Must strip bold markers", rendered.text.contains("**"))
+        assertEquals(
+            "独立插件调试 CLI（prismaura@0.1.1）：兼容 v2（1.0.x）与中文\u00A0importPlaylist\u00A0接口",
+            rendered.text,
+        )
+        assertTrue(
+            "Expected bold span on heading",
+            rendered.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold },
+        )
+        assertEquals(
+            "Expected 3 monospace code spans (including one nested inside bold)",
+            3,
+            rendered.spanStyles.count { it.item.fontFamily == FontFamily.Monospace },
+        )
+
+        val globAndUrlInCode = buildNoteInlineText(
+            "**路径匹配（`src/**/*.kt`）**：示例 `https://example.com/sub.json` 保留",
+            colors,
+        )
+        assertEquals("路径匹配（src/**/*.kt）：示例 https://example.com/sub.json 保留", globAndUrlInCode.text)
     }
 }

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <title>极光音乐 · 手机遥控</title>
 <style>
 /*__CSS__*/
@@ -28,9 +29,17 @@
     <p class="operation-result" id="connection-help" hidden>暂时无法连接设备，正在重试。请保持同一网络和应用前台；会话结束或过期后需重新扫码。</p>
     <section class="panel" id="panel-play" role="tabpanel" aria-labelledby="tab-play">
       <section class="card" id="now-card" hidden>
-        <p class="eyebrow"><span class="eq" id="eq" aria-hidden="true"><i></i><i></i><i></i></span><span id="eyebrow">正在播放</span></p>
-        <h2 id="title"></h2>
-        <p class="artist" id="artist"></p>
+        <div class="now-head">
+          <div class="now-cover" id="now-cover" aria-hidden="true">
+            <span class="now-cover-mono" id="now-cover-mono">♪</span>
+            <img id="now-cover-img" alt="" referrerpolicy="no-referrer" decoding="async" hidden>
+          </div>
+          <div class="now-head-copy">
+            <p class="eyebrow"><span class="eq" id="eq" aria-hidden="true"><i></i><i></i><i></i></span><span id="eyebrow">正在播放</span></p>
+            <h2 id="title"></h2>
+            <p class="artist" id="artist"></p>
+          </div>
+        </div>
         <div class="tags" id="tags"></div>
         <div id="progress" hidden>
           <div class="bar" id="seek" role="slider" aria-label="播放进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" tabindex="0">
@@ -49,7 +58,7 @@
             <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
           </button>
         </div>
-        <div class="util">
+        <div class="util" id="util">
           <button id="fav" type="button" aria-label="收藏当前歌曲">
             <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.6-7 9-7 9z" stroke-linejoin="round"/></svg>
             <b>收藏</b>
@@ -92,6 +101,14 @@
           </button>
         </div>
       </section>
+      <button type="button" class="next-up-bar" id="next-up-bar" hidden>
+        <span class="next-up-copy">
+          <span class="next-up-label">下一首 · </span>
+          <b id="next-up-title"></b>
+          <small id="next-up-artist"></small>
+        </span>
+        <span class="next-up-count" id="next-up-count">队列 ›</span>
+      </button>
       <p class="idle" id="idle-line" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l10-2v11"/><circle cx="6.5" cy="17" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/></svg>
         <span id="idle-text">未在播放 · 当前还没有播放列表，去「搜索」标签找一首</span>
@@ -161,8 +178,16 @@
       </section>
     </section>
 
-    <!-- 云端（条件出现：仅在至少有一个已就绪的账号内容音源且非聚会模式时显示） -->
+    <!-- 云端（条件出现：存在支持账号云端的已启用音源且非聚会模式时常驻显示，未登录时展示引导面板） -->
     <section class="panel" id="panel-cloud" role="tabpanel" aria-labelledby="tab-cloud" hidden>
+      <section class="card cloud-nudge" id="cloud-login-nudge" hidden>
+        <div class="cloud-nudge-badges" id="cloud-nudge-badges"></div>
+        <div class="cloud-nudge-copy">
+          <b>登录同步云端曲库</b>
+          <p class="meta" id="cloud-login-nudge-text">已安装支持账号歌单与推荐的音源，配置凭据或在设备扫码登录后即可解锁「云端」。</p>
+        </div>
+        <button type="button" class="btn" id="cloud-login-nudge-btn">前往配置登录</button>
+      </section>
       <section class="card" id="cloud-header-card">
         <div class="cloud-head">
           <div class="cloud-head-copy">
@@ -194,13 +219,6 @@
 
     <!-- 音源 -->
     <section class="panel" id="panel-sources" role="tabpanel" aria-labelledby="tab-sources" hidden>
-      <section class="card cloud-nudge" id="cloud-login-nudge" hidden>
-        <div class="cloud-nudge-copy">
-          <b>登录同步云端</b>
-          <p class="meta" id="cloud-login-nudge-text">已安装支持账号歌单与推荐的音源，配置凭据或在设备扫码登录后即可解锁「云端」。</p>
-        </div>
-        <button type="button" class="btn" id="cloud-login-nudge-btn">登录同步云端</button>
-      </section>
       <section class="card src-card">
         <div class="card-head src-card-head">
           <button type="button" class="eyebrow fold" id="sources-fold" aria-expanded="true" aria-controls="sources">
@@ -435,7 +453,10 @@
       <span id="tab-search-label">搜索</span>
     </button>
     <button class="tab" id="tab-cloud" role="tab" aria-controls="panel-cloud" tabindex="-1" type="button" data-tab="cloud" aria-selected="false" hidden>
-      <svg viewBox="0 0 24 24"><path d="M6.5 19h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.6 9.3 4.5 4.5 0 0 0 6.5 19Z"/></svg>
+      <span class="tab-icon-wrap">
+        <svg viewBox="0 0 24 24"><path d="M6.5 19h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.6 9.3 4.5 4.5 0 0 0 6.5 19Z"/></svg>
+        <i class="tab-dot" id="tab-cloud-dot" hidden></i>
+      </span>
       云端
     </button>
     <button class="tab" id="tab-sources" role="tab" aria-controls="panel-sources" tabindex="-1" type="button" data-tab="sources" aria-selected="false">

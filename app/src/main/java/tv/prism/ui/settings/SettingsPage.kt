@@ -61,6 +61,7 @@ import tv.prism.ui.widgets.prismColors
 import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.rememberFocus
 import tv.prism.ui.widgets.requestIfAttached
+import tv.prism.ui.widgets.viewportScrollFade
 import tv.prism.updates.AppUpdateState
 
 @Composable
@@ -238,6 +239,7 @@ internal fun SettingsPage(
                     Column(Modifier.weight(1f)) {
                         Column(
                             Modifier.weight(1f)
+                                .viewportScrollFade(settingsScroll)
                                 .verticalScroll(settingsScroll)
                                 .padding(end = 6.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(26.dp),

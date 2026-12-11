@@ -1,7 +1,14 @@
 import { send } from "../api/client";
 import type { RemoteSnapshot } from "../api/snapshot";
 import { hostName, searchState } from "../store/state";
+import { playlistMonogram } from "./cloud";
 import { $, esc, toast } from "./dom";
+
+function safeThumbUrl(raw?: string): string {
+  var u = String(raw || "").trim();
+  if (!/^https?:\/\//i.test(u) || /[\s"'<>]/.test(u)) return "";
+  return u;
+}
 
 export function renderFilters(s: RemoteSnapshot){
   var types = s.searchTypeOptions || [];
@@ -69,12 +76,27 @@ export function renderSearchResults(s: RemoteSnapshot){
       }
       var rowSignature = JSON.stringify([party, song, index]);
       if (row.getAttribute("data-signature") !== rowSignature){
-        button.innerHTML = '<span class="result-disc" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M5.5 12a6.5 6.5 0 0 1 6.5-6.5M18.5 12a6.5 6.5 0 0 1-6.5 6.5"/></svg><small>' + String(index + 1).padStart(2,'0') + '</small></span>'
-          + '<span class="result-copy"><strong>' + esc(song.title) + '</strong><span class="result-artist">' + esc(song.artist || '未知歌手') + '</span>'
-          + (song.album ? '<span class="result-album">' + esc(song.album) + '</span>' : '')
-          + '<span class="result-meta">' + (song.current ? '<span class="result-current">' + (s.playing ? '正在播放' : '当前曲目') + '</span>' : '')
-          + (song.source ? '<span class="result-source">' + esc(song.source) + '</span>' : '')
-          + '<span class="result-duration">' + esc(song.duration || '') + '</span></span></span>';
+        var art = safeThumbUrl(song.artwork);
+        var mono = esc(playlistMonogram(song.title || ""));
+        var coverHtml = '<span class="result-cover' + (art ? ' art-pending' : '') + '" aria-hidden="true"><b class="result-mono">' + mono + '</b>'
+          + (art ? '<img src="' + esc(art) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '')
+          + '</span>';
+        var badges = '';
+        if (song.vip) badges += '<i class="rbadge">VIP</i>';
+        if (song.qualityBadge) badges += '<i class="rbadge">' + esc(song.qualityBadge) + '</i>';
+        if (song.mv) badges += '<i class="rbadge">MV</i>';
+        var subParts: string[] = [];
+        subParts.push(esc(song.artist || '未知歌手'));
+        if (song.album) subParts.push(esc(song.album));
+        if (song.source) subParts.push(esc(song.source));
+        button.innerHTML = coverHtml
+          + '<span class="result-copy">'
+          + '<span class="result-head"><strong>' + esc(song.title) + '</strong>' + badges + '</span>'
+          + '<span class="result-sub">'
+          + (song.current ? '<span class="result-current">' + (s.playing ? '正在播放' : '当前曲目') + '</span><span class="result-dot">·</span>' : '')
+          + '<span class="result-meta-text">' + subParts.join(' · ') + '</span>'
+          + (song.duration ? '<span class="result-duration">' + esc(song.duration) + '</span>' : '')
+          + '</span></span>';
         row.setAttribute("data-signature", rowSignature);
       }
       if (box.children[index] !== row) box.insertBefore(row, box.children[index] || null);

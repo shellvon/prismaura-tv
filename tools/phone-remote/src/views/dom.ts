@@ -35,6 +35,7 @@ interface RemoteControls {
   "mv-speed": HTMLButtonElement;
   "nav-player-btn": HTMLButtonElement;
   "next": HTMLButtonElement;
+  "next-up-bar": HTMLButtonElement;
   "open-tv-search": HTMLButtonElement;
   "party-guest-pill": HTMLButtonElement;
   "party-guest-save": HTMLButtonElement;

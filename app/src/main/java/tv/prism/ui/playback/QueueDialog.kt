@@ -56,6 +56,7 @@ import tv.prism.ui.requestKeyboardModeIfRemote
 import tv.prism.ui.widgets.ApplyPrismDialogWindow
 import tv.prism.ui.widgets.PrismDialog
 import tv.prism.ui.widgets.prismSafeDrawingPadding
+import tv.prism.ui.widgets.viewportScrollFade
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.FocusAnchor
 import tv.prism.library.Song
@@ -282,7 +283,10 @@ internal fun QueueDialog(
                     LocalBringIntoViewSpec provides queueRevealSpec,
                     LocalFocusRevealInScroll provides true,
                 ) {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = queueListState) {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth().viewportScrollFade(queueListState),
+                    state = queueListState,
+                ) {
                     itemsIndexed(order, key = { _, index -> index }) { position, index ->
                         val item = queue[index]
                         val rowFocus = detailFocus("queue:${item.key}:$index")

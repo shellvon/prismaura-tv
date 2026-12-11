@@ -791,24 +791,35 @@ internal fun PlaybackMenuHeaderIcon(
     icon: String,
     description: String,
     color: Color,
+    focused: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val c = LocalPrismColors.current
     val currentOnClick by rememberUpdatedState(onClick)
     val interaction = remember { MutableInteractionSource() }
     val hitSize = if (LocalDeviceProfile.current.touchFirst) 42.dp else 36.dp
     Box(
         Modifier.size(hitSize)
             .clip(CircleShape)
+            .then(
+                if (focused) {
+                    Modifier.background(c.accent.copy(alpha = .16f), CircleShape)
+                        .border(1.5.dp, c.accent, CircleShape)
+                } else {
+                    Modifier
+                }
+            )
             .focusProperties { canFocus = false }
             .pointerHoverIcon(PointerIcon.Hand)
             .semantics {
                 contentDescription = description
+                selected = focused
                 onClick(label = description) { currentOnClick(); true }
             }
             .pointerTapWithPress(interactionSource = interaction) { currentOnClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(icon, Modifier.size(18.dp), color)
+        Glyph(icon, Modifier.size(18.dp), if (focused) c.accent else color)
     }
 }
 

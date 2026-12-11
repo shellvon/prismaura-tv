@@ -80,6 +80,7 @@ import tv.prism.ui.widgets.RestoreFocusAfterDialog
 import tv.prism.ui.widgets.upTo
 import tv.prism.ui.widgets.leftTo
 import tv.prism.ui.widgets.PrismSearchSuggestionCard
+import tv.prism.ui.widgets.viewportScrollFade
 import tv.prism.ui.widgets.PrismSuggestionRow
 import tv.prism.ui.widgets.PrismSheetCard
 import tv.prism.ui.widgets.prismSheetCaptionHeight
@@ -348,6 +349,15 @@ internal fun SearchPage(
                     mutableStateOf(seeded)
                 }
             var hotLoading by remember(pluginSignature, searchSources) { mutableStateOf(false) }
+            var showHotSkeleton by remember(pluginSignature, searchSources, searchType) { mutableStateOf(false) }
+            LaunchedEffect(hotLoading, searchType) {
+                if (!hotLoading) {
+                    showHotSkeleton = false
+                } else {
+                    kotlinx.coroutines.delay(220)
+                    if (hotLoading) showHotSkeleton = true
+                }
+            }
             val latestNavBarFocused by rememberUpdatedState(navBarFocused)
             LaunchedEffect(pluginSignature, searchSources, searchType) {
                 if (hotTerms.containsKey(searchType)) {
@@ -945,9 +955,9 @@ internal fun SearchPage(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.width(8.dp))
-                    if (hotLoading || suggestionRows.isNotEmpty())
+                    if (showHotSkeleton || suggestionRows.isNotEmpty())
                         Text(
-                            if (hotLoading) "正在获取热门内容…"
+                            if (showHotSkeleton && suggestionRows.isEmpty()) "正在获取热门内容…"
                             else if (suggestionRows.any { it.artist != null }) "最近打开可直达歌手页"
                             else "确定即搜索",
                             color = c.muted,
@@ -1003,13 +1013,15 @@ internal fun SearchPage(
                 }
                 Spacer(Modifier.height(8.dp))
                 if (suggestionRows.isEmpty() && hotLoading) {
-                    SearchPlaceholder(
-                        cards = keyword.isBlank() && searchType != "music",
-                        portrait = searchType == "artist",
-                        columns = if (keyword.isBlank() && searchType != "music") suggestionCols else 4,
-                        rows = if (keyword.isBlank() && searchType != "music") 3 else 5,
-                        suggestionCards = keyword.isBlank() && searchType != "music",
-                    )
+                    if (showHotSkeleton) {
+                        SearchPlaceholder(
+                            cards = keyword.isBlank() && searchType != "music",
+                            portrait = searchType == "artist",
+                            columns = if (keyword.isBlank() && searchType != "music") suggestionCols else 4,
+                            rows = if (keyword.isBlank() && searchType != "music") 3 else 5,
+                            suggestionCards = keyword.isBlank() && searchType != "music",
+                        )
+                    }
                 } else if (suggestionRows.isEmpty())
                     Text(
                         if (keyword.isBlank()) "还没有搜索记录。用遥控器输入，或扫码用手机遥控搜索"
@@ -1238,6 +1250,15 @@ internal fun ColumnScope.SearchResults(
 ) {
     val c = LocalPrismColors.current
     val (searchType, keyword, results, localCount, entities, busy, hasMore, showMore) = state
+    var showResultSkeleton by remember(searchType, keyword) { mutableStateOf(false) }
+    LaunchedEffect(busy, searchType, keyword) {
+        if (!busy) {
+            showResultSkeleton = false
+        } else {
+            kotlinx.coroutines.delay(220)
+            if (busy) showResultSkeleton = true
+        }
+    }
     val emptyActionModifier = Modifier.focusAnchor(focus.entry)
         .onFocusChanged { focus.onEntryFocusChanged(it.isFocused) }
         .then(if (hasMore) Modifier.focusAnchor(focus.more).then(focus.moreEdges) else Modifier)
@@ -1265,7 +1286,9 @@ internal fun ColumnScope.SearchResults(
     }
     if (searchType != "music") {
         if (entities.isEmpty() && busy) {
-            SearchPlaceholder(cards = true, portrait = searchType == "artist", columns = columns, rows = 2)
+            if (showResultSkeleton) {
+                SearchPlaceholder(cards = true, portrait = searchType == "artist", columns = columns, rows = 2)
+            }
         }
         else if (entities.isEmpty()) {
             val failedEmpty = !hasMore && state.failureSummary.isNotBlank()
@@ -1309,7 +1332,7 @@ internal fun ColumnScope.SearchResults(
                 LocalFocusRevealInScroll provides true,
             ) {
             LazyColumn(
-                Modifier.weight(1f).padding(bottom = 10.dp).graphicsLayer { alpha = revealAlpha.value },
+                Modifier.weight(1f).padding(bottom = 10.dp).viewportScrollFade(focus.list).graphicsLayer { alpha = revealAlpha.value },
                 state = focus.list,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 /* 首排与末排聚焦缩放 + 外光晕都需要足够留白，避免滚回顶部或底部时裁切金边。 */
@@ -1376,7 +1399,9 @@ internal fun ColumnScope.SearchResults(
             PrismTrackHeader(showDuration = state.showDuration)
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .5f)))
         }
-        if (results.isEmpty() && busy) SearchPlaceholder(cards = false, rows = 6)
+        if (results.isEmpty() && busy) {
+            if (showResultSkeleton) SearchPlaceholder(cards = false, rows = 6)
+        }
         else if (results.isEmpty()) {
             val failedEmpty = !hasMore && state.failureSummary.isNotBlank()
             PrismEmptyState(
@@ -1416,7 +1441,7 @@ internal fun ColumnScope.SearchResults(
                 LocalFocusRevealInScroll provides true,
             ) {
             LazyColumn(
-                Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).graphicsLayer { alpha = revealAlpha.value },
+                Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).viewportScrollFade(focus.list).graphicsLayer { alpha = revealAlpha.value },
                 state = focus.list,
                 contentPadding = PaddingValues(vertical = 10.dp),
             ) {

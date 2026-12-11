@@ -116,14 +116,16 @@ export function bindOverlaysEvents() {
     }
     var subSync = target.closest<HTMLButtonElement>("[data-sub-sheet-sync]");
     if (subSync && !subSync.disabled){
-      var syncUrl = subSync.getAttribute("data-sub-sheet-sync");
+      var syncUrl = subSync.getAttribute("data-sub-sheet-sync") || "";
+      sheetsState.sheetSubActiveUrl = syncUrl;
       submitAction(subSync, "subscriptionUpdate", syncUrl, $("sources-result")).then(function(){ poll(); });
       return;
     }
     var subRemove = target.closest<HTMLButtonElement>("[data-sub-sheet-remove]");
     if (subRemove && !subRemove.disabled){
-      var rmUrl = subRemove.getAttribute("data-sub-sheet-remove");
+      var rmUrl = subRemove.getAttribute("data-sub-sheet-remove") || "";
       if (!confirm("移除此订阅地址？已安装的音源、歌单和收藏都会保留")) return;
+      sheetsState.sheetSubActiveUrl = "";
       submitAction(subRemove, "subscriptionRemove", rmUrl, $("sources-result"), function(){
         sourcesState.sourcesSignature = "";
         poll();

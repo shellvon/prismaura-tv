@@ -57,6 +57,7 @@ import tv.prism.catalog.matchesSearchHistory
 import tv.prism.ui.widgets.Input
 import tv.prism.ui.widgets.PhoneFillButton
 import tv.prism.ui.widgets.uniqueComposeKeys
+import tv.prism.ui.widgets.viewportScrollFade
 
 internal data class LibraryPageFocus(
     val nav: FocusRequester,
@@ -1000,7 +1001,7 @@ internal fun ColumnScope.LibraryTrackList(
             LocalFocusRevealInScroll provides true,
         ) {
             LazyColumn(
-                Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).topScrollEdgeFade(listState, 22.dp),
+                Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).viewportScrollFade(listState),
                 state = listState,
                 contentPadding = PaddingValues(vertical = 6.dp),
             ) {

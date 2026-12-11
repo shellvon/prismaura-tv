@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -96,10 +97,12 @@ import tv.prism.ui.widgets.pointerTapWithPress
 import tv.prism.ui.widgets.prismOpticalSurface
 import tv.prism.ui.widgets.prismRowVisual
 import tv.prism.ui.widgets.prismSafeDrawingPadding
+import tv.prism.ui.widgets.viewportScrollFade
 
 /* 一行只做一件事，控件形状说出是哪件：Step = 左右键改值（‹ v ›），Open = OK 进下一层（›），
    Toggle = 开关（胶囊），Select = 单选（确定即生效，不画箭头）。 */
 private enum class RowKind { Step, Open, Toggle, Select }
+internal enum class MenuHeaderFocus { None, Back, Close }
 
 internal const val LYRIC_HEADING_HINT = "略过开头重复的歌名和歌手"
 
@@ -117,6 +120,7 @@ private data class MenuEntry(
     /* 这一行为什么不能动。放在行尾当理由，不靠用户猜。 */
     val note: String = "",
     val group: Int = 0,
+    val pendingConfirm: Boolean = false,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -152,7 +156,8 @@ internal fun PlayerMenu(
     var dpadActive by remember { mutableStateOf(!menuProfile.touchFirst) }
     val animateMenu = motion && tier != AuraVisualTier.Lite
     var level by remember { mutableIntStateOf(1) }
-    val informationHeight = with(LocalDensity.current) { 32.sp.toDp() }
+    var headerFocus by remember(level) { mutableStateOf(MenuHeaderFocus.None) }
+    val informationHeight = with(LocalDensity.current) { 34.sp.toDp() }
     var focusedRowId by remember { mutableStateOf(startRowId ?: "quality") }
     // Returning from lyric settings restores the parent row.
     var parentRowId by remember { mutableStateOf("lyric") }
@@ -215,7 +220,7 @@ internal fun PlayerMenu(
        行本身不压灰 —— 「切换中…」要是灰色的，看起来像失败了。 */
     val qualityNote = when {
         stepping -> audioQualityLabel(qualitySwitching)
-        hasPendingQuality -> "按确定切换"
+        hasPendingQuality -> if (menuInTouchMode || menuProfile.touchFirst) "点击应用切换" else "按确定切换"
         !qualityEnabled -> "本地文件"
         usable.isEmpty() -> "本音源未提供音质"
         usable.size < 2 -> "仅此一档"
@@ -235,7 +240,7 @@ internal fun PlayerMenu(
        头部本来就在显示歌手和专辑名，删掉这两行不丢信息。 */
     val level1 = buildList {
         add(MenuEntry("quality", "音源档位", qualityValue, !stepping && !canUp && !canDown && !hasPendingQuality, RowKind.Step,
-            icon = "fader", canUp = canUp && !stepping, canDown = canDown && !stepping, note = qualityNote, group = 0))
+            icon = "fader", canUp = canUp && !stepping, canDown = canDown && !stepping, note = qualityNote, group = 0, pendingConfirm = hasPendingQuality))
         if (song != null && onSongActions != null) {
             add(MenuEntry("songActions", "添加到歌单 / 更多", "", false, RowKind.Open, icon = "plus", group = 1))
         }
@@ -361,7 +366,9 @@ internal fun PlayerMenu(
             if (focusedRowId != resolvedId) focusedRowId = resolvedId
         }
     }
-    fun currentIndex(): Int = index
+    fun currentIndex(): Int =
+        rows.indexOfFirst { it.id == focusedRowId }.takeIf { it >= 0 }
+            ?: lastRowIndex.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
     val scrollState = rememberScrollState()
     val rowRequesters = remember(level, rowIds) { List(rows.size) { BringIntoViewRequester() } }
     LaunchedEffect(level, index, rowIds) {
@@ -516,21 +523,60 @@ internal fun PlayerMenu(
                         when {
                             event.key == Key.DirectionUp -> {
                                 dpadActive = true
-                                val cur = currentIndex()
-                                focusedRowId = rows[(cur - 1).coerceAtLeast(0)].id
+                                if (headerFocus == MenuHeaderFocus.None) {
+                                    val cur = currentIndex()
+                                    if (cur > 0) {
+                                        focusedRowId = rows[cur - 1].id
+                                    } else {
+                                        headerFocus = if (level > 1) MenuHeaderFocus.Back else MenuHeaderFocus.Close
+                                    }
+                                }
                                 true
                             }
                             event.key == Key.DirectionDown -> {
                                 dpadActive = true
-                                val cur = currentIndex()
-                                focusedRowId = rows[(cur + 1).coerceAtMost(rows.lastIndex)].id
+                                if (headerFocus != MenuHeaderFocus.None) {
+                                    headerFocus = MenuHeaderFocus.None
+                                    rows.firstOrNull()?.let { focusedRowId = it.id }
+                                } else {
+                                    val cur = currentIndex()
+                                    focusedRowId = rows[(cur + 1).coerceAtMost(rows.lastIndex)].id
+                                }
                                 true
                             }
-                            event.key == Key.DirectionLeft -> { dpadActive = true; adjustRow(currentIndex(), -1); true }
+                            event.key == Key.DirectionLeft -> {
+                                dpadActive = true
+                                if (headerFocus != MenuHeaderFocus.None) {
+                                    if (level > 1 && headerFocus == MenuHeaderFocus.Close) {
+                                        headerFocus = MenuHeaderFocus.Back
+                                    }
+                                } else {
+                                    adjustRow(currentIndex(), -1)
+                                }
+                                true
+                            }
                             /* 歌词那条曾经在这里硬编码 index == 3 抢在 adjust 前面，
                                现在所有 Open 行都由 adjust 统一按 OK 处理。 */
-                            event.key == Key.DirectionRight -> { dpadActive = true; adjustRow(currentIndex(), 1); true }
-                            event.key in PrismConfirmKeys -> { dpadActive = true; activate(currentIndex()); true }
+                            event.key == Key.DirectionRight -> {
+                                dpadActive = true
+                                if (headerFocus != MenuHeaderFocus.None) {
+                                    if (level > 1 && headerFocus == MenuHeaderFocus.Back) {
+                                        headerFocus = MenuHeaderFocus.Close
+                                    }
+                                } else {
+                                    adjustRow(currentIndex(), 1)
+                                }
+                                true
+                            }
+                            event.key in PrismConfirmKeys -> {
+                                dpadActive = true
+                                when (headerFocus) {
+                                    MenuHeaderFocus.Close -> dismiss {}
+                                    MenuHeaderFocus.Back -> back()
+                                    MenuHeaderFocus.None -> activate(currentIndex())
+                                }
+                                true
+                            }
                             else -> false
                         }
                     }
@@ -546,19 +592,22 @@ internal fun PlayerMenu(
                     platform = platform,
                     qualityNotice = qualityNotice,
                     informationHeight = informationHeight,
+                    headerFocus = if (!menuInTouchMode || dpadActive) headerFocus else MenuHeaderFocus.None,
                     onBack = { currentBack() },
                     onDismiss = { currentDismiss {} },
                 )
-                val edgeFade = c.panel.copy(alpha = if (tier == AuraVisualTier.Rich) .92f else 1f)
                 Box(Modifier.weight(1f, fill = false)) {
                     Column(
-                        Modifier.fillMaxWidth().verticalScroll(scrollState).padding(horizontal = 10.dp, vertical = 2.dp),
+                        Modifier.fillMaxWidth()
+                            .viewportScrollFade(scrollState, topFade = 16.dp, bottomFade = 16.dp)
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         rows.forEachIndexed { i, entry ->
                             if (i > 0 && entry.group != rows[i - 1].group) {
                                 Box(
-                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)
                                         .height(1.dp).background(c.foreground.copy(alpha = .08f)),
                                 )
                             }
@@ -566,44 +615,39 @@ internal fun PlayerMenu(
                                 index = i,
                                 totalCount = rows.size,
                                 entry = entry,
-                                focused = entry.id == rows.getOrNull(index)?.id && (!menuInTouchMode || dpadActive),
+                                focused = headerFocus == MenuHeaderFocus.None && entry.id == rows.getOrNull(index)?.id && (!menuInTouchMode || dpadActive),
                                 inTouchMode = menuInTouchMode,
                                 touchFirst = menuProfile.touchFirst,
                                 enterProgress = { enter.value },
                                 requester = rowRequesters[i],
                                 onActivate = {
                                     dpadActive = false
+                                    headerFocus = MenuHeaderFocus.None
                                     focusedRowId = entry.id
                                     currentActivate(i)
                                 },
                                 onSemanticClick = {
+                                    headerFocus = MenuHeaderFocus.None
                                     focusedRowId = entry.id
                                     activate(i)
                                 },
                                 onStep = { dir ->
                                     dpadActive = false
+                                    headerFocus = MenuHeaderFocus.None
                                     focusedRowId = entry.id
                                     currentAdjust(i, dir)
                                 },
                             )
                         }
                     }
-                    if (scrollState.canScrollBackward) {
-                        Box(
-                            Modifier.align(Alignment.TopCenter).fillMaxWidth().height(14.dp)
-                                .background(Brush.verticalGradient(listOf(edgeFade, Color.Transparent))),
-                        )
-                    }
-                    if (scrollState.canScrollForward) {
-                        Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, edgeFade))),
-                        )
-                    }
                 }
                 if (!menuInTouchMode || dpadActive) {
-                    Text("↑ ↓ 选择 · ← → 调整 · 确定执行 · 返回${if (level == 1) "关闭" else "上一级"}",
-                        color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 5.dp))
+                    Text(
+                        "↑ ↓ 选择 · ← → 调整 · 确定执行 · 返回${if (level == 1) "关闭" else "上一级"}",
+                        color = c.muted,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
@@ -621,19 +665,28 @@ private fun PlayerMenuHeader(
     platform: MusicPlatform?,
     qualityNotice: String,
     informationHeight: Dp,
+    headerFocus: MenuHeaderFocus,
     onBack: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = LocalPrismColors.current
-    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)) {
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp)) {
         if (level == 1) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (song != null) CoverArt(song, Modifier.size(38.dp), radius = 8.dp, sampleSize = 128)
+                if (song != null) {
+                    CoverArt(
+                        song,
+                        Modifier.size(44.dp)
+                            .border(1.dp, c.foreground.copy(alpha = .10f), RoundedCornerShape(10.dp)),
+                        radius = 10.dp,
+                        sampleSize = 128,
+                    )
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         song?.title?.ifBlank { artistName ?: "未知歌曲" } ?: (artistName ?: "未知歌手"),
                         color = c.foreground,
-                        fontSize = 17.sp,
+                        fontSize = 16.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -643,57 +696,36 @@ private fun PlayerMenuHeader(
                         if (qualityNotice.isNotBlank()) {
                             Text(
                                 qualityNotice,
-                                color = c.accent.copy(alpha = .86f),
+                                color = c.accent.copy(alpha = .9f),
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        } else Column {
+                        } else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (platform != null) {
                                     PlatformIcon(platform, Modifier.size(13.dp))
                                     Spacer(Modifier.width(5.dp))
                                 }
-                                val artist = artistName?.takeIf { it.isNotBlank() }
-                                val extraMeta = listOfNotNull(
+                                val metaLine = listOfNotNull(
+                                    artistName?.takeIf { it.isNotBlank() },
                                     albumName?.takeIf { it.isNotBlank() }?.let { "《$it》" },
                                     sourceLabel.takeIf { it.isNotBlank() },
-                                ).joinToString(" · ")
-                                if (artist != null) {
-                                    Text(
-                                        artist,
-                                        color = c.muted,
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (extraMeta.isNotBlank()) {
-                                        Text(
-                                            " · $extraMeta",
-                                            color = c.muted,
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        extraMeta.ifBlank { "未知信息" },
-                                        color = c.muted,
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                ).joinToString(" · ").ifBlank { "未知信息" }
+                                Text(
+                                    metaLine,
+                                    color = c.muted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             Text(
-                                "输入：${stream.ifBlank { "读取中…" }}",
-                                color = c.muted.copy(alpha = .85f),
+                                stream.ifBlank { "正在读取音频格式…" },
+                                color = c.accent.copy(alpha = .78f),
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
                                 style = TextStyle(fontFeatureSettings = "tnum"),
@@ -707,11 +739,12 @@ private fun PlayerMenuHeader(
                     icon = "close",
                     description = "关闭菜单",
                     color = c.muted,
+                    focused = headerFocus == MenuHeaderFocus.Close,
                     onClick = onDismiss,
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.foreground.copy(alpha = .09f)))
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.foreground.copy(alpha = .08f)))
         } else {
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -722,6 +755,7 @@ private fun PlayerMenuHeader(
                     icon = "back",
                     description = "返回上一级",
                     color = c.foreground,
+                    focused = headerFocus == MenuHeaderFocus.Back,
                     onClick = onBack,
                 )
                 Text(
@@ -735,6 +769,7 @@ private fun PlayerMenuHeader(
                     icon = "close",
                     description = "关闭菜单",
                     color = c.muted,
+                    focused = headerFocus == MenuHeaderFocus.Close,
                     onClick = onDismiss,
                 )
             }
@@ -814,14 +849,15 @@ private fun PlayerMenuRow(
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 entry.label, color = if (entry.dim) c.muted.copy(alpha = .4f) else c.foreground,
-                fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                fontSize = 15.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             )
-            if (entry.id == "heading") Text(LYRIC_HEADING_HINT, color = c.muted,
-                fontSize = 12.sp, lineHeight = 16.sp)
+            if (entry.id == "heading") {
+                Text(LYRIC_HEADING_HINT, color = c.muted, fontSize = 11.5.sp, lineHeight = 15.sp)
+            }
         }
         val settle = when {
             entry.dim -> c.muted.copy(alpha = .4f)
-            focused || (entry.kind == RowKind.Toggle && entry.on) || entry.value == "使用中" -> c.accent
+            entry.pendingConfirm || focused || (entry.kind == RowKind.Toggle && entry.on) || entry.value == "使用中" -> c.accent
             else -> c.muted
         }
         if (entry.kind == RowKind.Toggle) {
@@ -842,11 +878,23 @@ private fun PlayerMenuRow(
                 )
                 Spacer(Modifier.width(2.dp))
                 if (entry.value.isNotEmpty()) {
-                    Text(entry.value, color = settle, fontSize = 14.sp, maxLines = 1)
+                    Text(
+                        entry.value,
+                        color = settle,
+                        fontSize = 14.sp,
+                        fontWeight = if (entry.pendingConfirm) FontWeight.Medium else FontWeight.Normal,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
                 }
                 if (entry.note.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(entry.note, color = c.muted.copy(alpha = .5f), fontSize = 12.sp, maxLines = 1)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        entry.note,
+                        color = if (entry.pendingConfirm) c.accent.copy(alpha = .82f) else c.muted.copy(alpha = .55f),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                    )
                 }
                 Spacer(Modifier.width(2.dp))
                 PlaybackMenuStepArrow(
@@ -866,7 +914,7 @@ private fun PlayerMenuRow(
             }
             if (entry.note.isNotEmpty()) {
                 Spacer(Modifier.width(8.dp))
-                Text(entry.note, color = c.muted.copy(alpha = .5f), fontSize = 12.sp, maxLines = 1)
+                Text(entry.note, color = c.muted.copy(alpha = .55f), fontSize = 11.5.sp, maxLines = 1)
             }
             if (upArrow) {
                 Spacer(Modifier.width(10.dp))

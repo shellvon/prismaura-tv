@@ -64,6 +64,7 @@ import tv.prism.ui.widgets.PrismCoverCard
 import tv.prism.ui.widgets.PrismSheetCard
 import tv.prism.ui.widgets.resolveCollectionArtworks
 import tv.prism.ui.widgets.uniqueComposeKeys
+import tv.prism.ui.widgets.viewportScrollFade
 
 internal data class HomePageState(
     val library: LibraryState,
@@ -280,6 +281,7 @@ internal fun HomePage(
         modifier =
             Modifier.fillMaxSize()
                 .padding(bottom = 10.dp)
+                .viewportScrollFade(focus.list)
                 .focusAnchor(focus.body)
                 .focusRestorer()
                 .focusGroup(),
@@ -376,11 +378,14 @@ internal fun HomePage(
                     val hotCardFocus = focus.card("home:hot-chart")
                     val maxWidth = LocalPageBodyWidth.current
                     Box(Modifier.fillMaxWidth()) {
+                        val discoverActionAnchor = remember { FocusAnchor() }
+                        val manageShelvesFocus = remember { FocusRequester() }
                         val wide = maxWidth >= 600.dp
                         val currentWide by rememberUpdatedState(wide)
                         val railWidth = if (maxWidth >= 680.dp) 288.dp else minOf(288.dp, maxWidth * .42f)
                         val heroWidth = if (wide) maxWidth - 14.dp - railWidth - 10.dp else maxWidth - 20.dp
                         val heroCompact = heroWidth < 470.dp
+                        Column(Modifier.fillMaxWidth()) {
                         /* Single-tree adaptive layout: wide (>= 600.dp) places PrismHero on the left and
                            the two rail cards stacked on the right; narrow (< 600.dp) stacks full-width
                            152.dp PrismHero above a 2-column 84.dp row without unmounting FocusRequesters. */
@@ -407,6 +412,9 @@ internal fun HomePage(
                                                 left = FocusRequester.Cancel
                                                 if (wide) {
                                                     if (focus.radio.attached) right = focus.radio.requester
+                                                    if (0 !in shelfCards.indices && discoverActionAnchor.attached) {
+                                                        down = discoverActionAnchor.requester
+                                                    }
                                                 } else {
                                                     right = FocusRequester.Cancel
                                                     if (focus.radio.attached) down = focus.radio.requester
@@ -422,6 +430,8 @@ internal fun HomePage(
                                                     Key.DirectionDown ->
                                                         if (currentWide && 0 in shelfCards.indices) {
                                                             focusCard(0, 0)
+                                                            true
+                                                        } else if (currentWide && 0 !in shelfCards.indices && discoverActionAnchor.requestIfAttached()) {
                                                             true
                                                         } else false
                                                     else -> false
@@ -481,11 +491,16 @@ internal fun HomePage(
                                             if (
                                                 !currentWide &&
                                                     event.type == KeyEventType.KeyDown &&
-                                                    event.key == Key.DirectionDown &&
-                                                    0 in shelfCards.indices
+                                                    event.key == Key.DirectionDown
                                             ) {
-                                                focusCard(0, 0)
-                                                true
+                                                when {
+                                                    0 in shelfCards.indices -> {
+                                                        focusCard(0, 0)
+                                                        true
+                                                    }
+                                                    discoverActionAnchor.requestIfAttached() -> true
+                                                    else -> false
+                                                }
                                             } else false
                                         },
                                     onLongPress = actions.openRadioMenu,
@@ -518,7 +533,20 @@ internal fun HomePage(
                                                     up = if (heroAnchor.attached) heroAnchor.requester else topUp
                                                     if (focus.radio.attached) left = focus.radio.requester
                                                 }
+                                                if (0 !in shelfCards.indices && discoverActionAnchor.attached) {
+                                                    down = discoverActionAnchor.requester
+                                                }
                                                 right = FocusRequester.Cancel
+                                            }
+                                            .onPreviewKeyEvent { event ->
+                                                if (
+                                                    event.type == KeyEventType.KeyDown &&
+                                                        event.key == Key.DirectionDown &&
+                                                        0 !in shelfCards.indices &&
+                                                        discoverActionAnchor.requestIfAttached()
+                                                ) {
+                                                    true
+                                                } else false
                                             }
                                             .then(downToCard(0, 0)),
                                 )
@@ -574,33 +602,46 @@ internal fun HomePage(
                                 }
                             }
                         }
+                        if (visibleShelves.isEmpty() && state.hasActiveSources) {
+                            Spacer(Modifier.height(14.dp))
+                            Column(Modifier.padding(horizontal = 10.dp)) {
+                                Text("把喜欢的音乐留在首页，随时接着听", color = c.muted, fontSize = 13.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    PrismAction(
+                                        "去发现挑选音乐",
+                                        actions.discover,
+                                        Modifier.focusAnchor(discoverActionAnchor)
+                                            .focusProperties {
+                                                up = if (heroAnchor.attached) heroAnchor.requester else focus.nav
+                                                left = FocusRequester.Cancel
+                                                right = manageShelvesFocus
+                                            }
+                                            .onFocusChanged {
+                                                if (it.hasFocus) onCardFocused(discoverActionAnchor.requester)
+                                            },
+                                        primary = true,
+                                    )
+                                    PrismAction(
+                                        "管理首页内容",
+                                        actions.manageShelves,
+                                        Modifier.focusRequester(manageShelvesFocus)
+                                            .focusProperties {
+                                                up = if (heroAnchor.attached) heroAnchor.requester else focus.nav
+                                                left = discoverActionAnchor.requester
+                                                right = FocusRequester.Cancel
+                                            }
+                                            .onFocusChanged {
+                                                if (it.hasFocus) onCardFocused(manageShelvesFocus)
+                                            },
+                                    )
+                                }
+                            }
+                        }
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-
-                if (visibleShelves.isEmpty() && state.hasActiveSources) {
-                    val discoverActionFocus = remember { FocusRequester() }
-                    val manageShelvesFocus = remember { FocusRequester() }
-                    Text("把喜欢的音乐留在首页，随时接着听", color = c.muted, fontSize = 13.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PrismAction(
-                            "去发现挑选音乐",
-                            actions.discover,
-                            Modifier.focusRequester(discoverActionFocus).onFocusChanged {
-                                if (it.hasFocus) onCardFocused(discoverActionFocus)
-                            },
-                            primary = true,
-                        )
-                        PrismAction(
-                            "管理首页内容",
-                            actions.manageShelves,
-                            Modifier.focusRequester(manageShelvesFocus).onFocusChanged {
-                                if (it.hasFocus) onCardFocused(manageShelvesFocus)
-                            },
-                        )
-                    }
-                }
             }
         }
         itemsIndexed(visibleShelves, key = { _, shelf -> "shelf:${shelf.id}" }) { shelfIndex, shelf

@@ -52,6 +52,7 @@ export var sourcesState = {
 
 export var cloudState = {
   cloudReadyAvailable: false,
+  cloudTabAvailable: false,
   cloudSourceId: "",
   cloudSignature: "",
   cloudPlaylists: {},
@@ -94,6 +95,8 @@ export var sheetsState = {
   sheetImportSourceId: "",
   sheetImportSourceSignature: "",
   sheetSubscriptionsSignature: "",
+  sheetSubBaselineRevision: 0,
+  sheetSubActiveUrl: "",
   replacementReturnFocus: null as FocusTarget | null,
   replacementScrollY: null as number | null
 };

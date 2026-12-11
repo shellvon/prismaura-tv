@@ -5,13 +5,19 @@ import { closeSheet, preferenceChoices, renderPluginReplacement, syncSheet } fro
 import { backupState, clock, cloudState, hostName, modeShort, navigationState, pageLabels, playbackState, preferencesState, qualityName, sessionState, sheetsState, tabNames } from "../store/state";
 import { $, chip, esc } from "./dom";
 import { applyCustomThemeCss, customHueName, normalizeThemeHue } from "./theme";
-import { ensureCloudPlaylistsLoaded, renderCloud } from "./cloud";
+import { ensureCloudPlaylistsLoaded, playlistMonogram, renderCloud } from "./cloud";
 import { renderFilters, renderSearchResults } from "./search";
 import { applySourcesFold, renderSources } from "./sources";
 
+function safeHttpImageUrl(raw?: string): string {
+  var u = String(raw || "").trim();
+  if (!/^https?:\/\//i.test(u) || /[\s"'<>]/.test(u)) return "";
+  return u;
+}
+
 export function showTab(name: string){
   if (tabNames.indexOf(name) < 0) name = "play";
-  if (name === "cloud" && (!cloudState.cloudReadyAvailable || (sessionState.snapshot && sessionState.snapshot.partyMode))){
+  if (name === "cloud" && (!cloudState.cloudTabAvailable || (sessionState.snapshot && sessionState.snapshot.partyMode))){
     name = (sessionState.snapshot && sessionState.snapshot.partyMode) ? "search" : "play";
   }
   var main = document.querySelector(".main");
@@ -27,13 +33,13 @@ export function showTab(name: string){
   }
   if (changed) main.scrollTop = navigationState.tabScroll[name] || 0;
   startProgress();
-  if (name === "cloud") ensureCloudPlaylistsLoaded(false);
+  if (name === "cloud" && cloudState.cloudReadyAvailable) ensureCloudPlaylistsLoaded(false);
   if (navigationState.tabChosen) { try { sessionStorage.setItem("prism-tab", name); } catch (e) {} }
 }
 
 export function visibleTabNames(){
   if (sessionState.snapshot && sessionState.snapshot.partyMode) return ["play", "search"];
-  return cloudState.cloudReadyAvailable ? ["play", "search", "cloud", "sources", "settings"] : ["play", "search", "sources", "settings"];
+  return cloudState.cloudTabAvailable ? ["play", "search", "cloud", "sources", "settings"] : ["play", "search", "sources", "settings"];
 }
 
 export function landFromLink(){
@@ -48,7 +54,7 @@ export function landFromLink(){
     return true;
   }
   if (target === "cloud" && !sessionState.snapshot) return false;
-  if (target === "cloud" && !cloudState.cloudReadyAvailable){
+  if (target === "cloud" && !cloudState.cloudTabAvailable){
     showTab("play");
     return true;
   }
@@ -66,7 +72,7 @@ function land(s: RemoteSnapshot){
   if (landFromLink()) return;
   var stored = null;
   try { stored = sessionStorage.getItem("prism-tab"); } catch (e) {}
-  if (stored && tabNames.indexOf(stored) >= 0 && (stored !== "cloud" || cloudState.cloudReadyAvailable)){ navigationState.tabChosen = true; showTab(stored); return; }
+  if (stored && tabNames.indexOf(stored) >= 0 && (stored !== "cloud" || cloudState.cloudTabAvailable)){ navigationState.tabChosen = true; showTab(stored); return; }
   if (s.page === "plugins") showTab("settings");
   else if (s.page === "search" || (!s.mvActive && (s.queueSize || 0) <= 0)) showTab("search");
   else showTab("play");
@@ -159,25 +165,42 @@ export function render(s: RemoteSnapshot, localOnly?: boolean){
   var readyCloudSources = party ? [] : allSources.filter(function(item){ return item.enabled && item.accountFeedReady; });
   var needsLoginCloudSources = party ? [] : allSources.filter(function(item){ return item.enabled && item.accountFeedNeedsLogin; });
   cloudState.cloudReadyAvailable = !party && readyCloudSources.length > 0;
+  var showCloudNudge = !party && !cloudState.cloudReadyAvailable && needsLoginCloudSources.length > 0;
+  cloudState.cloudTabAvailable = cloudState.cloudReadyAvailable || showCloudNudge;
   document.body.setAttribute("data-party", party ? "true" : "false");
   $("tab-bar").classList.toggle("party", party);
-  $("tab-bar").classList.toggle("has-cloud", cloudState.cloudReadyAvailable);
-  $("tab-cloud").hidden = !cloudState.cloudReadyAvailable;
+  $("tab-bar").classList.toggle("has-cloud", cloudState.cloudTabAvailable);
+  $("tab-cloud").hidden = !cloudState.cloudTabAvailable;
+  if ($("tab-cloud-dot")) $("tab-cloud-dot").hidden = !showCloudNudge;
   $("tab-sources").hidden = party;
   $("tab-settings").hidden = party;
   $("tab-play-label").textContent = party ? "正在播放" : "播放";
   $("tab-search-label").textContent = party ? "点歌" : "搜索";
-  var showCloudNudge = !party && !cloudState.cloudReadyAvailable && needsLoginCloudSources.length > 0;
   $("cloud-login-nudge").hidden = !showCloudNudge;
   if (showCloudNudge){
-    var names = needsLoginCloudSources.map(function(item){ return item.name; }).slice(0, 3).join("、");
-    $("cloud-login-nudge-text").textContent = names + " 支持账号歌单与推荐，配置凭据或在" + host + "扫码登录后即可解锁「云端」。";
+    var uniqueNames: string[] = [];
+    var seenLower: Record<string, boolean> = {};
+    needsLoginCloudSources.forEach(function(item){
+      var n = String(item.name || "").trim();
+      var k = n.toLowerCase();
+      if (n && !seenLower[k]){ seenLower[k] = true; uniqueNames.push(n); }
+    });
+    var summary = uniqueNames.length <= 3
+      ? uniqueNames.join("、")
+      : (uniqueNames.slice(0, 3).join("、") + " 等 " + uniqueNames.length + " 个音源");
+    $("cloud-login-nudge-text").textContent = summary + " 支持同步账号歌单、每日推荐与私人雷达，在「音源」配置凭据或在" + host + "扫码登录后即可在此浏览。";
+    var badgesBox = $("cloud-nudge-badges");
+    if (badgesBox){
+      badgesBox.innerHTML = uniqueNames.slice(0, 6).map(function(n){
+        return '<span class="cloud-nudge-pill">' + esc(n) + '</span>';
+      }).join("") + (uniqueNames.length > 6 ? '<span class="cloud-nudge-pill">+' + (uniqueNames.length - 6) + '</span>' : '');
+    }
   }
   if (party) {
     if (sheetsState.sheetOpen && sheetsState.sheetKind !== "sources") closeSheet();
     if (navigationState.tab === "cloud" || navigationState.tab === "sources" || navigationState.tab === "settings") showTab("search");
     renderPluginReplacement({pluginReplacement: null, importBusy: false});
-  } else if (navigationState.tab === "cloud" && !cloudState.cloudReadyAvailable) {
+  } else if (navigationState.tab === "cloud" && !cloudState.cloudTabAvailable) {
     showTab("play");
   }
   var hasQueue = (s.queueSize || 0) > 0 || !!s.mvActive;
@@ -260,10 +283,53 @@ export function render(s: RemoteSnapshot, localOnly?: boolean){
 
   if (hasQueue){
     var inMv = !!s.mvActive;
+    var displayTitle = (inMv && s.mvTitle ? s.mvTitle : s.title) || "未在播放";
     $("eyebrow").textContent = inMv ? (s.mvStatus || ("正在观看 MV" + (s.mvTitle ? " · " + s.mvTitle : ""))) : (s.playbackMessage || (s.playing ? "正在播放" : "已暂停"));
     $("eq").classList.toggle("on", !!s.advancing);
-    $("title").textContent = (inMv && s.mvTitle ? s.mvTitle : s.title) || "未在播放";
+    $("title").textContent = displayTitle;
     $("artist").textContent = inMv ? (s.mvArtist || "") : (s.artist || "");
+    var monoEl = $("now-cover-mono");
+    if (monoEl) monoEl.textContent = inMv ? "MV" : playlistMonogram(displayTitle);
+    var coverImg = $("now-cover-img");
+    var artUrl = inMv ? "" : safeHttpImageUrl(s.artwork);
+    if (coverImg){
+      var coverBox = $("now-cover");
+      if (!artUrl){
+        if (coverImg.getAttribute("data-src")){
+          coverImg.removeAttribute("data-src");
+          coverImg.removeAttribute("src");
+        }
+        coverImg.classList.remove("loaded");
+        if (coverBox) coverBox.classList.remove("has-art", "art-pending");
+        coverImg.hidden = true;
+      } else if (coverImg.getAttribute("data-src") !== artUrl){
+        coverImg.classList.remove("loaded");
+        if (coverBox){
+          coverBox.classList.remove("has-art");
+          coverBox.classList.add("art-pending");
+        }
+        coverImg.hidden = false;
+        coverImg.setAttribute("data-src", artUrl);
+        coverImg.setAttribute("src", artUrl);
+        if ((coverImg as HTMLImageElement).complete && (coverImg as HTMLImageElement).naturalWidth > 0){
+          coverImg.classList.add("loaded");
+          if (coverBox){
+            coverBox.classList.remove("art-pending");
+            coverBox.classList.add("has-art");
+          }
+        }
+      }
+    }
+    var nextBar = $("next-up-bar");
+    if (nextBar){
+      var showNextBar = !party && !inMv && (s.queueSize || 0) > 1 && !!s.nextTitle;
+      nextBar.hidden = !showNextBar;
+      if (showNextBar){
+        $("next-up-title").textContent = s.nextTitle || "";
+        $("next-up-artist").textContent = s.nextArtist ? (" — " + s.nextArtist) : "";
+        $("next-up-count").textContent = "队列 " + s.queueSize + " 首 ›";
+      }
+    }
     var tags = [];
     if (inMv){
       if (s.mvQuality) tags.push(s.mvQuality);
@@ -294,7 +360,7 @@ export function render(s: RemoteSnapshot, localOnly?: boolean){
     }
     $("play").setAttribute("aria-label", s.playbackPhase === "Failed" && !inMv ? "重试播放" : s.playing ? "暂停" : "播放");
     $("quality-text").textContent = s.qualityLabel || qualityName(s.quality || "standard");
-    $("quality").title = "音源档位：" + $("quality-text").textContent + (s.streamFormat ? "；输入：" + s.streamFormat : "");
+    $("quality").title = "音源档位：" + $("quality-text").textContent + (s.streamFormat ? " · " + s.streamFormat : "");
     $("queue-text").textContent = String(s.queueSize);
     $("queue").title = "播放列表 · " + s.queueSize + " 首"
       + (s.personalRadarActive ? " · 私人雷达无限续播" : s.radioActive ? " · 极光电台无限续播" : "");
@@ -321,10 +387,13 @@ export function render(s: RemoteSnapshot, localOnly?: boolean){
     $("mv-fill").setAttribute("aria-pressed", String(!!s.mvFill));
     $("mv-fill-text").textContent = s.mvFill ? "铺满" : "适应";
     $("mv").hidden = !(s.hasMv || inMv);
+    if ($("util")) $("util").classList.toggle("six", !inMv && !!s.hasMv);
     $("mv").classList.toggle("on", inMv);
     $("mv").setAttribute("aria-pressed", String(inMv));
     $("mv-text").textContent = inMv ? "退出MV" : "MV";
     $("mv").setAttribute("aria-label", inMv ? "退出 MV" : "观看 MV");
+  } else if ($("next-up-bar")) {
+    $("next-up-bar").hidden = true;
   }
   renderSources(s.sources);
   renderCloud(s, readyCloudSources);

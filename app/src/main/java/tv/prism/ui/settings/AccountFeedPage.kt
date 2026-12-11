@@ -69,6 +69,7 @@ import tv.prism.ui.widgets.requestAfterScroll
 import tv.prism.ui.widgets.requestIfAttached
 import tv.prism.ui.widgets.uniqueComposeKeys
 import tv.prism.ui.widgets.upTo
+import tv.prism.ui.widgets.viewportScrollFade
 
 internal fun accountPlaylistFocusKey(pluginId: String, item: AccountPlaylistItem): String =
     "account-sheet:$pluginId:${item.id.ifBlank { item.dedupKey }}"
@@ -782,7 +783,7 @@ internal fun AccountFeedPage(
                         LocalFocusRevealInScroll provides true,
                     ) {
                         LazyColumn(
-                            Modifier.weight(1f).padding(bottom = 10.dp),
+                            Modifier.weight(1f).padding(bottom = 10.dp).viewportScrollFade(listState),
                             state = listState,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),
@@ -875,7 +876,7 @@ internal fun AccountFeedPage(
                         LocalFocusRevealInScroll provides true,
                     ) {
                     LazyColumn(
-                        Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp),
+                        Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).viewportScrollFade(listState),
                         state = listState,
                         contentPadding = PaddingValues(vertical = 10.dp),
                     ) {

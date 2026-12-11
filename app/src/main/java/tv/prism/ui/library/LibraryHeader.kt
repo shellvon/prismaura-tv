@@ -62,37 +62,6 @@ import tv.prism.sources.Plugin
 import tv.prism.ui.widgets.*
 
 /* Selected is a quiet fill, not gold: on this page gold means focus or the primary action. */
-internal fun Modifier.topScrollEdgeFade(
-    listState: LazyListState,
-    fadeHeight: Dp = 28.dp,
-): Modifier = this
-    .graphicsLayer {
-        val scrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-        compositingStrategy = if (scrolled) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-    }
-    .drawWithContent {
-        drawContent()
-        val height = size.height
-        if (height <= 1f) return@drawWithContent
-        val maxFadePx = fadeHeight.toPx().coerceAtMost(height * 0.25f)
-        val scrolledPx = if (listState.firstVisibleItemIndex > 0) {
-            maxFadePx
-        } else {
-            listState.firstVisibleItemScrollOffset.toFloat().coerceIn(0f, maxFadePx)
-        }
-        if (scrolledPx > 0.5f) {
-            val stop = (scrolledPx / height).coerceIn(0.001f, 0.25f)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    stop to Color.Black,
-                    1f to Color.Black,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-    }
-
 @Composable
 internal fun PrismLibraryTab(
     label: String,

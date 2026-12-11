@@ -6,6 +6,7 @@ import tv.prism.library.Song
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.audioQualityLabel
 import tv.prism.sources.AccountFeedEntryEligibility
+import tv.prism.sources.ArtworkUrls
 import tv.prism.sources.Plugin
 import tv.prism.sources.PluginReplacement
 import tv.prism.sources.Plugins
@@ -13,6 +14,32 @@ import tv.prism.sources.accountFeedEligibility
 import tv.prism.sources.accountFeedStateVersion
 import tv.prism.sources.cachedAccountInfo
 import tv.prism.sources.isCredentialKey
+import tv.prism.ui.qualityTagOf
+import java.util.Locale
+
+private val IPV4_PRIVATE_172_RE = Regex("^172\\.(1[6-9]|2\\d|3[0-1])\\..*")
+
+/**
+ * Sanitizes and downsizes public HTTP(S) artwork URLs for the phone H5 remote.
+ * Rejects private/loopback/link-local hosts so plugin metadata cannot probe LAN endpoints via `<img>`.
+ */
+internal fun remoteThumbnailUrl(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty() || trimmed.length > 1024) return ""
+    if (!trimmed.startsWith("https://", ignoreCase = true) && !trimmed.startsWith("http://", ignoreCase = true)) return ""
+    if (trimmed.any { it <= ' ' || it == '"' || it == '\'' || it == '<' || it == '>' }) return ""
+    val authority = trimmed.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+    val host = authority.substringAfterLast('@').let { h ->
+        if (h.startsWith('[')) return "" // Reject IPv6 literals (loopback/ULA) for simplicity
+        h.substringBefore(':').lowercase(Locale.ROOT)
+    }
+    if (host.isEmpty() || '.' !in host ||
+        host == "localhost" || host.endsWith(".local") || host.endsWith(".lan") ||
+        host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") ||
+        host.startsWith("169.254.") || host.startsWith("0.") || IPV4_PRIVATE_172_RE.matches(host)
+    ) return ""
+    return ArtworkUrls.thumbnailOrNull(trimmed, 240) ?: trimmed
+}
 
 internal class PhoneSnapshotMemo {
     private val queueMemos = object : LinkedHashMap<Any, JSONArray>(12, 0.75f, true) {
@@ -91,6 +118,10 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
             memo?.putQueue(qMemoKey, built)
         }
         val activeSongKey = if (mvActive) mvSongKey.ifBlank { song?.key.orEmpty() } else song?.key.orEmpty()
+        val nextSong = if (order.size > 1) {
+            order.getOrNull(cursor + 1)?.let(queue::getOrNull)
+                ?: if (mode == "repeat_all") order.firstOrNull()?.let(queue::getOrNull) else null
+        } else null
         json.put("songKey", activeSongKey)
             .put("partyMode", partyMode)
             .put("playbackPhase", phase.name)
@@ -110,6 +141,9 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
             .put("mvStatus", mvStatus)
             .put("title", song?.title.orEmpty())
             .put("artist", song?.artist.orEmpty())
+            .put("artwork", remoteThumbnailUrl(song?.artwork.orEmpty()))
+            .put("nextTitle", nextSong?.title.orEmpty())
+            .put("nextArtist", nextSong?.artist.orEmpty())
             .put("source", stream?.sourceLabel.orEmpty())
             .put("playing", playing)
             .put("position", position)
@@ -321,10 +355,18 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
             val sKey = listOf(System.identityHashCode(songs), songs.size, generation, currentKey, term)
             val cachedSearch = memo?.getSearch(sKey)
             cachedSearch ?: JSONArray(songs.take(200).map { track ->
+                val art = remoteThumbnailUrl(track.artwork)
+                val qBadge = qualityTagOf(track).orEmpty()
                 JSONObject().put("key", track.key).put("title", track.title.take(300))
                     .put("artist", track.artist.take(200)).put("album", track.album.take(200))
                     .put("source", track.sourceLabel.take(120)).put("duration", track.durationLabel)
                     .put("current", track.key == currentKey)
+                    .apply {
+                        if (art.isNotEmpty()) put("artwork", art)
+                        if (track.isVip) put("vip", true)
+                        if (track.hasMv) put("mv", true)
+                        if (qBadge.isNotEmpty()) put("qualityBadge", qBadge)
+                    }
             }).also { built ->
                 memo?.putSearch(sKey, built)
             }

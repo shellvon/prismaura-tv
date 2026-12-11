@@ -376,7 +376,7 @@ private fun MainActivity.BrowseSubjectDetailView(
         }
         LazyColumn(
             state = shellFocus.browseSongListState,
-            modifier = with(columnScope) { Modifier.weight(1f) },
+            modifier = with(columnScope) { Modifier.weight(1f).viewportScrollFade(shellFocus.browseSongListState) },
         ) {
             item {
                 val heroArtworks = remember(artwork, browseSongs, browseKind) {
@@ -741,7 +741,7 @@ private fun ColumnScope.ChartDetailView(
         ) {
             LazyColumn(
                 state = shellFocus.chartSongListState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).viewportScrollFade(shellFocus.chartSongListState),
                 contentPadding = PaddingValues(vertical = 6.dp),
             ) {
                 itemsIndexed(chartSongs, key = { index, song -> chartSongKeys.getOrNull(index) ?: "${song.key}#$index" }) { index, song ->
@@ -859,7 +859,7 @@ private fun ColumnScope.DiscoverShelvesView(
         val artistCards = savedArtists.map { shellFocus.detailFocus("${it.kind}:${it.pluginId}:${it.data.optString("id")}") }
         val albumCards = savedAlbums.map { shellFocus.detailFocus("${it.kind}:${it.pluginId}:${it.data.optString("id")}") }
         val chartCardRows = activity.discoverySession.charts.chunked(chartCols).map { group ->
-            group.map { shellFocus.detailFocus("chart:${it.optString("id").ifBlank { it.optString("title") }}") }
+            group.map { shellFocus.detailFocus("chart:${tv.prism.catalog.Discovery.chartIdentityKey(it)}") }
         }
         val seedListRow = if (recommendationSource == null) 1 else 2
         val artistListRow = seedListRow + if (seedCards.isEmpty()) 0 else 2
@@ -940,7 +940,7 @@ private fun ColumnScope.DiscoverShelvesView(
         CompositionLocalProvider(LocalBringIntoViewSpec provides verticalReveal) {
             LazyColumn(
                 state = shellFocus.discoverListState,
-                modifier = Modifier.fillMaxSize().padding(bottom = 10.dp),
+                modifier = Modifier.fillMaxSize().padding(bottom = 10.dp).viewportScrollFade(shellFocus.discoverListState),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
             ) {
@@ -1113,25 +1113,35 @@ private fun ColumnScope.DiscoverShelvesView(
                         }
                     }
                 } else {
+                    val chartGroups = activity.discoverySession.chartGroupTitles
+                    val chartPreviews = activity.discoverySession.chartPreviews
                     itemsIndexed(
                         activity.discoverySession.charts.chunked(chartCols),
                         key = { index, group -> "chart-row:$index:${group.first().optString("id")}" },
                     ) { chunkIndex, group ->
                         val rowCards = chartCardRows.getOrNull(chunkIndex).orEmpty()
                         val cardRow = discoverChartsOffset + chunkIndex
+                        val rowHasPreview = (chunkIndex == 0 && activity.discoverySession.chartLoading) || group.any { candidate ->
+                            val cid = candidate.optString("id")
+                            chartPreviews[cid].orEmpty().isNotEmpty() || inlineChartPreviewLines(candidate).isNotEmpty()
+                        }
                         Row(
                             discoverRow(cardRow).fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             group.forEachIndexed { column, chart ->
                                 val chartId = chart.optString("id")
-                                val chartKey = chartId.ifBlank { chart.optString("title") }
+                                val chartKey = tv.prism.catalog.Discovery.chartIdentityKey(chart)
                                 val cardFocus = shellFocus.detailFocus("chart:$chartKey")
                                 PrismChartCard(
-                                    chart.optString("title").ifBlank { "榜单" },
-                                    chart.optString("coverImg").ifBlank { chart.optString("artwork") },
-                                    activity.discoverySession.chartPreviews[chartId].orEmpty(),
-                                    Modifier.weight(1f)
+                                    title = chart.optString("title").ifBlank { "榜单" },
+                                    artwork = chart.optString("coverImg").ifBlank { chart.optString("artwork") },
+                                    preview = chartPreviews[chartId].orEmpty(),
+                                    groupTitle = chartGroups[chartKey].orEmpty(),
+                                    subtitle = chartSubtitleOf(chart),
+                                    inlinePreview = inlineChartPreviewLines(chart),
+                                    compact = !rowHasPreview,
+                                    modifier = Modifier.weight(1f)
                                         .focusRequester(cardFocus)
                                         .then(trackCard(cardFocus, cardRow))
                                         .focusProperties {

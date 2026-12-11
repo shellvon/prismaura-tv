@@ -69,6 +69,40 @@ export function bindControlsEvents() {
   $("quality").addEventListener("click", showQuality);
   $("mode").addEventListener("click", showMode);
   $("queue").addEventListener("click", showQueue);
+  if ($("next-up-bar")) $("next-up-bar").addEventListener("click", showQueue);
+  var nowCoverImg = $("now-cover-img");
+  if (nowCoverImg){
+    nowCoverImg.addEventListener("load", function(){
+      nowCoverImg.classList.add("loaded");
+      var box = $("now-cover");
+      if (box){
+        box.classList.remove("art-pending");
+        box.classList.add("has-art");
+      }
+    });
+    nowCoverImg.addEventListener("error", function(){
+      nowCoverImg.classList.remove("loaded");
+      var box = $("now-cover");
+      if (box) box.classList.remove("art-pending", "has-art");
+      nowCoverImg.hidden = true;
+    });
+  }
+  document.addEventListener("load", function(event){
+    var img = event.target as HTMLElement | null;
+    if (img && img.tagName === "IMG" && img.parentElement && (img.parentElement.classList.contains("result-cover") || img.parentElement.classList.contains("feed-playlist-mono"))){
+      img.classList.add("loaded");
+      img.parentElement.classList.remove("art-pending");
+      img.parentElement.classList.add("has-art");
+    }
+  }, true);
+  document.addEventListener("error", function(event){
+    var img = event.target as HTMLElement | null;
+    if (img && img.tagName === "IMG" && img.parentElement && (img.parentElement.classList.contains("result-cover") || img.parentElement.classList.contains("feed-playlist-mono"))){
+      img.classList.remove("loaded");
+      img.parentElement.classList.remove("art-pending", "has-art");
+      img.hidden = true;
+    }
+  }, true);
   $("lyrics").addEventListener("click", function(){ sendControl("lyrics", "miniLyrics"); });
   $("mv").addEventListener("click", function(){ sendControl("mv", sessionState.snapshot && sessionState.snapshot.mvActive ? "closeMv" : "openMv"); });
   $("mv-restart").addEventListener("click", function(){ sendControl("mv-restart", "mvRestart"); });

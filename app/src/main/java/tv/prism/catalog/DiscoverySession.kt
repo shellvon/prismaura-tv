@@ -51,6 +51,8 @@ internal class DiscoverySession(
 
     internal var charts by mutableStateOf<List<JSONObject>>(emptyList())
         private set
+    internal var chartGroupTitles by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
     internal var chartStatus by mutableStateOf("")
         private set
     internal var chartPreviews by mutableStateOf<Map<String, List<Song>>>(emptyMap())
@@ -112,6 +114,7 @@ internal class DiscoverySession(
     fun invalidateChartCache() {
         chartFreshUntil = 0L
         charts = emptyList()
+        chartGroupTitles = emptyMap()
         chartPreviews = emptyMap()
     }
 
@@ -242,17 +245,28 @@ internal class DiscoverySession(
             }.getOrNull()?.let { root ->
                 val list = root.optJSONArray("items") ?: JSONArray()
                 val parsedCharts = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+                val rawGroups = root.optJSONObject("groups") ?: JSONObject()
+                val parsedGroups = rawGroups.keys().asSequence().associateWith { rawGroups.optString(it) }
+                    .filterValues { it.isNotBlank() }
                 val previews = root.optJSONObject("previews") ?: JSONObject()
                 val parsedPreviews = previews.keys().asSequence().associateWith { id ->
                     val songs = previews.optJSONArray(id) ?: JSONArray()
                     (0 until songs.length()).mapNotNull { songs.optJSONObject(it)?.let(plugin::song) }
                 }
-                Triple(root.optLong("at"), parsedCharts, parsedPreviews)
+                listOf(root.optLong("at"), parsedCharts, parsedPreviews, parsedGroups)
             }
         } else null
-        saved?.let { (savedAt, parsedCharts, parsedPreviews) ->
+        saved?.let { tuple ->
+            val savedAt = tuple[0] as Long
+            @Suppress("UNCHECKED_CAST")
+            val parsedCharts = tuple[1] as List<JSONObject>
+            @Suppress("UNCHECKED_CAST")
+            val parsedPreviews = tuple[2] as Map<String, List<Song>>
+            @Suppress("UNCHECKED_CAST")
+            val parsedGroups = tuple[3] as Map<String, String>
             if (generation != chartGeneration) return
             charts = parsedCharts
+            chartGroupTitles = parsedGroups
             chartPreviews = parsedPreviews
             val age = System.currentTimeMillis() - savedAt
             if (!force && age in 0 until DISCOVERY_FRESH_MS && (charts.isNotEmpty() && chartPreviews[charts.first().optString("id")].orEmpty().isNotEmpty())) {
@@ -270,10 +284,12 @@ internal class DiscoverySession(
         try {
             val groups = client().call(plugin.source, plugin.variables, "getTopLists", JSONArray(), plugin.id, priority = chartPriority) as? JSONArray ?: error("音源未返回榜单")
             if (generation != chartGeneration) return
-            charts = (0 until groups.length()).flatMap { i ->
-                val data = groups.optJSONObject(i)?.optJSONArray("data") ?: JSONArray()
-                (0 until data.length()).mapNotNull { data.optJSONObject(it) }
-            }
+            val flattened = Discovery.flattenDistinctCharts(
+                groups = groups,
+                dedupeTitleAcrossGroups = plugin.platform != tv.prism.sources.MusicPlatform.AGGREGATE,
+            )
+            charts = flattened.charts
+            chartGroupTitles = flattened.groupTitles
             chartStatus = if (charts.isEmpty()) "该音源暂无榜单" else ""
             val ids = charts.map { it.optString("id") }.toSet()
             chartPreviews = chartPreviews.filterKeys { it in ids }
@@ -287,6 +303,7 @@ internal class DiscoverySession(
                 if (songs.isNotEmpty()) chartPreviews = chartPreviews + (chart.optString("id") to songs)
             }
             val chartsCopy = charts.take(60)
+            val groupsCopy = chartGroupTitles.toMap()
             val previewsCopy = chartPreviews.entries.take(3).map { (id, songs) -> id to songs.take(10).map { it.data } }
             val savedAt = System.currentTimeMillis()
             chartFreshUntil = savedAt + DISCOVERY_FRESH_MS
@@ -294,8 +311,14 @@ internal class DiscoverySession(
                 val previews = JSONObject().apply {
                     previewsCopy.forEach { (id, items) -> put(id, JSONArray(items)) }
                 }
+                val groupsObj = JSONObject().apply {
+                    groupsCopy.forEach { (key, title) -> put(key, title) }
+                }
                 JSONObject().put("owner", owner).put("at", savedAt)
-                    .put("items", JSONArray(chartsCopy)).put("previews", previews).toString()
+                    .put("items", JSONArray(chartsCopy))
+                    .put("groups", groupsObj)
+                    .put("previews", previews)
+                    .toString()
             }
             if (snapshot.length < 512_000) cache.edit().putString("charts", snapshot).apply()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
