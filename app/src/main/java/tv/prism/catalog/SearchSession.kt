@@ -362,7 +362,7 @@ internal object SearchSuggestions {
         val rawCandidates: Sequence<RawCandidate> = when (type) {
             "artist" -> library.subjects.asSequence().filter { it.kind == "artist" }.map(::subjectCandidate) +
                 songs.filter { it.artist.isNotBlank() && it.artist != "未知歌手" }.map {
-                    RawCandidate(it.artist, it.data.optString("artistArtwork"), badge = "常听")
+                    RawCandidate(Discovery.primaryArtistName(it.artist), it.data.optString("artistArtwork").ifBlank { it.artwork }, badge = "常听")
                 }
             "album" -> library.subjects.asSequence().filter { it.kind == "album" }.map(::subjectCandidate) +
                 songs.mapNotNull { song ->

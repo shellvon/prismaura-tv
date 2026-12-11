@@ -145,7 +145,10 @@ fun formatDisplayDiagnostics(
 fun adaptiveSheetGridColumns(containerMaxWidth: Dp): Int =
     (((containerMaxWidth - 10.dp) / 142.dp).toInt()).coerceIn(2, 6)
 
-// [N3] 仅非触控优先设备才主动切回 Keyboard 模式，避免纯触屏车机常驻焦点环
-fun InputModeManager.requestKeyboardModeIfRemote(profile: DeviceProfile) {
-    if (!profile.touchFirst) requestInputMode(InputMode.Keyboard)
+// [N3] 仅非触控优先且当前未处于系统触摸态时才主动切回 Keyboard 模式，避免纯触屏或混用触控后残留焦点环
+fun InputModeManager.requestKeyboardModeIfRemote(
+    profile: DeviceProfile,
+    viewInTouchMode: Boolean = false,
+) {
+    if (!profile.touchFirst && !viewInTouchMode) requestInputMode(InputMode.Keyboard)
 }

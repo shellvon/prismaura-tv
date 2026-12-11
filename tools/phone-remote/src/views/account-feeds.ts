@@ -81,8 +81,9 @@ export function renderAccountFeedSheet(resetScroll){
     var subParts = [af.pluginName, sh.subtitle].filter(Boolean);
     if (subParts.length) html += '<p class="feed-subhead">' + esc(subParts.join(" · ")) + '</p>';
     var busy = sh.loading || sh.loadingMore;
-    html += '<div class="feed-toolbar">'
-      + '<button type="button" data-feed-back="1">← 返回歌单</button>'
+    var showBackToFeed = !af.directSheet;
+    html += '<div class="feed-toolbar' + (showBackToFeed ? '' : ' tri') + '">'
+      + (showBackToFeed ? '<button type="button" data-feed-back="1">← 返回歌单</button>' : '')
       + '<button type="button" class="primary" data-feed-play-all="0"' + (sh.items.length && !sh.loading ? '' : ' disabled') + '>播放全部</button>'
       + '<button type="button" data-feed-play-all="1"' + (sh.items.length && !sh.loading ? '' : ' disabled') + '>随机播放</button>'
       + '<button type="button" data-feed-tv-sheet="' + Number(sh.itemIndex) + '">在' + esc(hostName(sessionState.snapshot)) + '打开</button>'

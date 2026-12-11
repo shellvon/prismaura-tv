@@ -1,6 +1,5 @@
 package tv.prism.ui.search
 
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.focusGroup
@@ -14,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -36,12 +34,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import androidx.compose.foundation.background
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.input.key.key
 import kotlinx.coroutines.flow.first
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.FocusAnchor
@@ -73,7 +65,6 @@ import tv.prism.ui.widgets.AuraIconButton
 import tv.prism.ui.widgets.PhoneFillButton
 import tv.prism.ui.widgets.PrismLink
 import tv.prism.ui.widgets.PrismConfirmDialog
-import tv.prism.ui.widgets.PrismEmptyState
 import tv.prism.ui.widgets.PrismAction
 import tv.prism.ui.widgets.PlatformAction
 import tv.prism.ui.widgets.RestoreFocusAfterDialog
@@ -82,14 +73,8 @@ import tv.prism.ui.widgets.leftTo
 import tv.prism.ui.widgets.PrismSearchSuggestionCard
 import tv.prism.ui.widgets.viewportScrollFade
 import tv.prism.ui.widgets.PrismSuggestionRow
-import tv.prism.ui.widgets.PrismSheetCard
-import tv.prism.ui.widgets.prismSheetCaptionHeight
-import tv.prism.ui.widgets.keepFocusVisible
-import tv.prism.ui.widgets.PrismTrackHeader
-import tv.prism.ui.widgets.PrismTrackRow
 import tv.prism.ui.widgets.horizontalStripWheelScroll
 import tv.prism.ui.widgets.requestAfterScroll
-import tv.prism.ui.widgets.uniqueComposeKeys
 
 internal data class SearchPageFocus(
     val nav: FocusRequester,
@@ -146,6 +131,7 @@ internal fun SearchPage(
     mvCapableIds: Set<String>,
     focus: SearchPageFocus,
     actions: SearchPageActions,
+    searchNotice: String = "",
 ) {
     val actionBlocked = taskBusy
     val ui by searchViewModel.state.collectAsState()
@@ -959,6 +945,7 @@ internal fun SearchPage(
                         Text(
                             if (showHotSkeleton && suggestionRows.isEmpty()) "正在获取热门内容…"
                             else if (suggestionRows.any { it.artist != null }) "最近打开可直达歌手页"
+                            else if (deviceProfile.touchFirst) "轻点即搜索"
                             else "确定即搜索",
                             color = c.muted,
                             fontSize = 11.sp,
@@ -1036,6 +1023,8 @@ internal fun SearchPage(
                         LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
                         LocalFocusRevealInScroll provides true,
                     ) {
+                    val suggestionsScroll = rememberScrollState()
+                    val suggestionsBottomPad = maxOf(14.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)
                     Column(
                         Modifier.weight(1f)
                             .onFocusChanged {
@@ -1045,8 +1034,9 @@ internal fun SearchPage(
                             }
                             .focusGroup()
                             .padding(bottom = 10.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 14.dp),
+                            .viewportScrollFade(suggestionsScroll)
+                            .verticalScroll(suggestionsScroll)
+                            .padding(bottom = suggestionsBottomPad),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (keyword.isBlank() && searchType != "music")
@@ -1154,6 +1144,7 @@ internal fun SearchPage(
                         favoriteKeys,
                         failureSummary = ui.failureSummary,
                         showDuration = maxWidth >= 600.dp && displayMusicResults.any { it.durationSeconds > 0 },
+                        progressNotice = searchNotice,
                     ),
                     SearchResultsFocus(
                         focus.list,
@@ -1190,543 +1181,6 @@ internal fun SearchPage(
                     },
                     columns = cols,
                 )
-            }
-        }
-    }
-}
-
-internal fun searchEntityFocusKey(searchType: String, entry: SearchEntity): String {
-    val id =
-        entry.data.optString("id").ifBlank {
-            entry.data.optString("title").ifBlank { entry.data.optString("name") }
-        }
-    return "$searchType:${entry.pluginId}:$id"
-}
-
-internal data class SearchResultsState(
-    val type: String,
-    val keyword: String,
-    val results: List<Song>,
-    val localCount: Int,
-    val entities: List<SearchEntity>,
-    val busy: Boolean,
-    val hasMore: Boolean,
-    val showMore: Boolean,
-    val currentSongKey: String?,
-    val mvCapableIds: Set<String>,
-    val favoriteKeys: Set<String> = emptySet(),
-    val failureSummary: String = "",
-    val showDuration: Boolean = false,
-)
-
-internal data class SearchResultsFocus(
-    val list: LazyListState,
-    val entry: FocusAnchor,
-    val more: FocusAnchor,
-    val chip: FocusAnchor,
-    val input: FocusAnchor,
-    val rowLayout: Modifier,
-    val moreEdges: Modifier,
-    val card: (String) -> FocusRequester,
-    val track: (String) -> FocusRequester,
-    val stepRows: (Int, Int, Int, (Int) -> FocusRequester) -> Modifier,
-    val memory: MutableState<Triple<FocusRequester, Int, Int>?>,
-    val registerTrack: (Song, FocusRequester) -> Unit,
-    val onEntryFocusChanged: (Boolean) -> Unit = {},
-)
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun ColumnScope.SearchResults(
-    state: SearchResultsState,
-    focus: SearchResultsFocus,
-    onPlay: (Song) -> Unit,
-    onTrackMenu: (Song) -> Unit,
-    onOpenEntity: (SearchEntity) -> Unit,
-    onEntityMenu: (SearchEntity, FocusRequester) -> Unit,
-    onLoadMore: () -> Unit,
-    onRetry: () -> Unit = {},
-    columns: Int = 6,
-) {
-    val c = LocalPrismColors.current
-    val (searchType, keyword, results, localCount, entities, busy, hasMore, showMore) = state
-    var showResultSkeleton by remember(searchType, keyword) { mutableStateOf(false) }
-    LaunchedEffect(busy, searchType, keyword) {
-        if (!busy) {
-            showResultSkeleton = false
-        } else {
-            kotlinx.coroutines.delay(220)
-            if (busy) showResultSkeleton = true
-        }
-    }
-    val emptyActionModifier = Modifier.focusAnchor(focus.entry)
-        .onFocusChanged { focus.onEntryFocusChanged(it.isFocused) }
-        .then(if (hasMore) Modifier.focusAnchor(focus.more).then(focus.moreEdges) else Modifier)
-    fun entityFocus(entry: SearchEntity) =
-        focus.card(searchEntityFocusKey(searchType, entry))
-    /* 条目数在页头已经写着，网格结果不需要再单开一行标题：
-    这一行连同上下的留白会从可视区里抢走接近一整行卡片的高度，
-    网格恰好只放得下一行时，聚焦边框就被下沿裁掉一截。 */
-    Spacer(Modifier.height(if (searchType == "music") 18.dp else 14.dp))
-    if (searchType == "music") {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("搜索结果", color = c.foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(8.dp))
-            val resultCount = results.size
-            if (resultCount > 0) {
-                val countText = if (localCount > 0) "本机 $localCount · 在线 ${resultCount - localCount}" else "$resultCount 条"
-                Text(countText, color = c.muted, fontSize = 11.sp)
-            }
-            if (resultCount > 0) {
-                Spacer(Modifier.weight(1f))
-                Text("长按确定键：收藏 / 找歌手", color = c.muted, fontSize = 12.sp)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-    if (searchType != "music") {
-        if (entities.isEmpty() && busy) {
-            if (showResultSkeleton) {
-                SearchPlaceholder(cards = true, portrait = searchType == "artist", columns = columns, rows = 2)
-            }
-        }
-        else if (entities.isEmpty()) {
-            val failedEmpty = !hasMore && state.failureSummary.isNotBlank()
-            PrismEmptyState(
-                when {
-                    hasMore -> "本页暂无结果"
-                    failedEmpty -> "音源搜索异常，暂时未能获取结果。"
-                    else -> "没有找到「$keyword」的结果。可以换关键词或搜索类型。"
-                },
-                when {
-                    hasMore -> "加载更多"
-                    failedEmpty -> "重试搜索"
-                    else -> "修改关键词"
-                },
-                when {
-                    hasMore -> onLoadMore
-                    failedEmpty -> onRetry
-                    else -> ({ focus.input.requestIfAttached(); Unit })
-                },
-                actionModifier = emptyActionModifier,
-                centered = true,
-            )
-        }
-        else {
-            val motion = LocalAuraMotion.current
-            val tier = LocalAuraVisualTier.current
-            val animateReveal = motion && tier != AuraVisualTier.Lite
-            val revealAlpha = remember(searchType, keyword) { androidx.compose.animation.core.Animatable(if (animateReveal) 0f else 1f) }
-            LaunchedEffect(searchType, keyword, animateReveal) {
-                if (animateReveal && revealAlpha.value < 1f) {
-                    revealAlpha.animateTo(1f, androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                } else if (!animateReveal) {
-                    revealAlpha.snapTo(1f)
-                }
-            }
-            val itemCount = entities.size + if (showMore) 1 else 0
-            fun itemFocus(index: Int) =
-                if (index == entities.size) focus.more.requester else entityFocus(entities[index])
-            CompositionLocalProvider(
-                LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
-                LocalFocusRevealInScroll provides true,
-            ) {
-            LazyColumn(
-                Modifier.weight(1f).padding(bottom = 10.dp).viewportScrollFade(focus.list).graphicsLayer { alpha = revealAlpha.value },
-                state = focus.list,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                /* 首排与末排聚焦缩放 + 外光晕都需要足够留白，避免滚回顶部或底部时裁切金边。 */
-                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),
-            ) {
-                items((itemCount + columns - 1) / columns) { rowIndex ->
-                    Row(
-                        focus.rowLayout.focusGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        for (index in rowIndex * columns until minOf((rowIndex + 1) * columns, itemCount)) {
-                            val entry = entities.getOrNull(index)
-                            val cardModifier = (if (entry == null) {
-                                Modifier.focusAnchor(focus.more).then(focus.moreEdges)
-                                    .focusProperties { right = FocusRequester.Cancel }
-                            } else {
-                                Modifier.focusRequester(entityFocus(entry))
-                                    .then(if (index == 0) Modifier.focusAnchor(focus.entry) else Modifier)
-                                    .onFocusChanged { focused ->
-                                        if (index == 0) focus.onEntryFocusChanged(focused.isFocused)
-                                        if (focused.isFocused) {
-                                            focus.memory.value = Triple(entityFocus(entry), rowIndex, index % columns)
-                                        }
-                                    }
-                            }).keepFocusVisible()
-                                .then(if (rowIndex == 0) Modifier.focusProperties { upTo(focus.chip, focus.input) } else Modifier)
-                                .then(focus.stepRows(index, columns, itemCount, ::itemFocus))
-                            // Match the discovery shelf: pagination occupies the next card slot.
-                            val isEasterEgg = entry?.pluginId == tv.prism.ui.EASTER_EGG_PLUGIN_ID
-                            PrismSheetCard(
-                                title = entry?.data?.let { data ->
-                                    data.optString("title").ifBlank { data.optString("name").ifBlank { "未命名" } }
-                                } ?: if (busy) "正在加载…" else if (hasMore) "加载更多" else "已加载全部",
-                                artwork = entry?.data?.let { data ->
-                                    data.optString("artwork").ifBlank { data.optString("coverImg") }
-                                        .ifBlank { if (searchType == "artist") data.optString("avatar") else "" }
-                                }.orEmpty(),
-                                subtitle = entry?.sourceName ?: if (busy) "请稍候" else if (hasMore) "继续浏览" else "返回查看结果",
-                                portrait = searchType == "artist",
-                                modifier = cardModifier,
-                                onLongPress = entry?.takeUnless { isEasterEgg }?.let { { onEntityMenu(it, entityFocus(it)) } },
-                                artworkIcon = when {
-                                    entry == null -> "chevR"
-                                    isEasterEgg -> tv.prism.ui.EASTER_EGG_ARTWORK_ICON
-                                    else -> null
-                                },
-                            ) {
-                                if (entry != null) onOpenEntity(entry)
-                                else if (!busy && hasMore) onLoadMore()
-                            }
-                        }
-                    }
-                }
-                if (busy) {
-                    item(key = "search-loading") {
-                        SearchPlaceholder(cards = true, portrait = searchType == "artist", columns = columns, rows = 1)
-                    }
-                }
-            }
-            }
-        }
-    } else {
-        if (results.isNotEmpty()) {
-            PrismTrackHeader(showDuration = state.showDuration)
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .5f)))
-        }
-        if (results.isEmpty() && busy) {
-            if (showResultSkeleton) SearchPlaceholder(cards = false, rows = 6)
-        }
-        else if (results.isEmpty()) {
-            val failedEmpty = !hasMore && state.failureSummary.isNotBlank()
-            PrismEmptyState(
-                when {
-                    hasMore -> "本页暂无歌曲"
-                    failedEmpty -> "音源搜索异常，暂时未能获取结果。"
-                    else -> "没有找到「$keyword」的歌曲。可以换关键词或音源。"
-                },
-                when {
-                    hasMore -> "加载更多"
-                    failedEmpty -> "重试搜索"
-                    else -> "修改关键词"
-                },
-                when {
-                    hasMore -> onLoadMore
-                    failedEmpty -> onRetry
-                    else -> ({ focus.input.requestIfAttached(); Unit })
-                },
-                actionModifier = emptyActionModifier,
-                centered = true,
-            )
-        } else {
-            val motion = LocalAuraMotion.current
-            val tier = LocalAuraVisualTier.current
-            val animateReveal = motion && tier != AuraVisualTier.Lite
-            val revealAlpha = remember(searchType, keyword) { androidx.compose.animation.core.Animatable(if (animateReveal) 0f else 1f) }
-            LaunchedEffect(searchType, keyword, animateReveal) {
-                if (animateReveal && revealAlpha.value < 1f) {
-                    revealAlpha.animateTo(1f, androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                } else if (!animateReveal) {
-                    revealAlpha.snapTo(1f)
-                }
-            }
-            val resultKeys = remember(results) { uniqueComposeKeys(results) { it.key } }
-            CompositionLocalProvider(
-                LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
-                LocalFocusRevealInScroll provides true,
-            ) {
-            LazyColumn(
-                Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).viewportScrollFade(focus.list).graphicsLayer { alpha = revealAlpha.value },
-                state = focus.list,
-                contentPadding = PaddingValues(vertical = 10.dp),
-            ) {
-                itemsIndexed(results, key = { index, _ -> resultKeys[index] }) { index, song ->
-                    if (localCount > 0 && index == 0) {
-                        Text(
-                            "本机曲库 · 收藏 / 歌单 / 最近",
-                            color = c.accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
-                        )
-                    } else if (localCount > 0 && index == localCount) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(c.line.copy(alpha = .45f)))
-                        Text(
-                            "在线音源结果",
-                            color = c.muted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
-                        )
-                    }
-                    val rowFocus = if (index == 0) focus.entry.requester else focus.track(song.key)
-                    focus.registerTrack(song, rowFocus)
-                    /* A search pick joins the queue playing now; it does not
-                    wipe the songs you were listening to. */
-                    PrismTrackRow(
-                        song,
-                        if (localCount > 0 && index >= localCount) index - localCount else index,
-                        { onPlay(song) },
-                        current = state.currentSongKey == song.key,
-                        qualityTag = if (index < localCount) "本机" else null,
-                        showMv = song.pluginId in state.mvCapableIds,
-                        favorite = song.key in state.favoriteKeys,
-                        showDuration = state.showDuration,
-                        highlight = keyword,
-                        onLongPress = { onTrackMenu(song) },
-                        /* 首行按上回分类 tab；其余行按行号上下点名，回到第一行再按上才离开列表。 */
-                        modifier =
-                            (if (index == 0) Modifier.focusAnchor(focus.entry)
-                                else Modifier.focusRequester(rowFocus))
-                                // The row draws its border inside its bounds. Let LazyColumn
-                                // handle focus scrolling without a second reveal request.
-                                .then(focus.rowLayout)
-                                .then(
-                                    if (index == 0)
-                                        Modifier.focusProperties { upTo(focus.chip, focus.input) }
-                                    else Modifier
-                                )
-                                .then(
-                                    focus.stepRows(index, 1, results.size) { i ->
-                                        if (i == 0) focus.entry.requester
-                                        else focus.track(results[i].key)
-                                    }
-                                )
-                                /* 末行按下去落「加载更多」。 */
-                                .onFocusChanged {
-                                    if (index == 0) focus.onEntryFocusChanged(it.isFocused)
-                                    if (it.isFocused) {
-                                        focus.memory.value = Triple(rowFocus, index, -1)
-                                    }
-                                },
-                    )
-                }
-                if (busy && localCount > 0 && results.size == localCount) {
-                    item(key = "online-loading") {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(c.line.copy(alpha = .45f)))
-                        Text(
-                            "正在查询在线音源…",
-                            color = c.muted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
-                        )
-                        SearchPlaceholder(cards = false, rows = 4)
-                    }
-                }
-                if (showMore)
-                    item(key = "search-more") {
-                        SearchPageFooter(
-                            busy,
-                            hasMore,
-                            onLoadMore,
-                            focus.rowLayout
-                                .keepFocusVisible()
-                                .focusAnchor(focus.more)
-                                .then(focus.moreEdges),
-                        )
-                        if (busy) SearchPlaceholder(cards = false, rows = 3)
-                    }
-            }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SearchPageFooter(
-    loading: Boolean,
-    hasMore: Boolean,
-    onLoad: () -> Unit,
-    modifier: Modifier,
-) {
-    val actionable = hasMore && !loading
-    Box(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        PrismAction(
-            if (loading) "正在加载…" else if (hasMore) "加载更多" else "已加载全部",
-            { if (actionable) onLoad() },
-            modifier.widthIn(min = 160.dp).alpha(if (actionable) 1f else .6f),
-            primary = hasMore,
-            enabled = true,
-            icon = if (loading) "history" else if (hasMore) "plus" else "check",
-        )
-    }
-}
-
-private fun Modifier.skeletonBlock(
-    color: androidx.compose.ui.graphics.Color,
-    shape: androidx.compose.ui.graphics.Shape,
-    minAlpha: Float,
-    deltaAlpha: Float,
-    sweepState: State<Float>?,
-): Modifier = this
-    .clip(shape)
-    .drawBehind {
-        val s = sweepState?.value ?: 0.4f
-        drawRect(color.copy(alpha = minAlpha + deltaAlpha * s))
-    }
-
-@Composable
-internal fun SearchPlaceholder(
-    cards: Boolean,
-    portrait: Boolean = false,
-    columns: Int = 6,
-    rows: Int = if (cards) 2 else 6,
-    suggestionCards: Boolean = false,
-) {
-    val c = LocalPrismColors.current
-    val motion = LocalAuraMotion.current
-    val sweepState = if (motion) {
-        androidx.compose.animation.core.rememberInfiniteTransition(label = "search skeleton").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = androidx.compose.animation.core.tween(1350, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "skeleton pulse",
-        )
-    } else null
-    fun Modifier.baseBlock(shape: androidx.compose.ui.graphics.Shape) =
-        skeletonBlock(c.foreground, shape, .065f, .055f, sweepState)
-    fun Modifier.softBlock(shape: androidx.compose.ui.graphics.Shape) =
-        skeletonBlock(c.foreground, shape, .04f, .035f, sweepState)
-    if (cards && suggestionCards) {
-        /* 对齐 PrismSearchSuggestionCard（3 列 84dp 横版卡片：64dp 左图 + 右侧 3 行），避免骨架跳变。 */
-        Column(
-            Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            repeat(rows) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    repeat(columns) { col ->
-                        val imageShape = if (portrait) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(10.dp)
-                        Row(
-                            Modifier.weight(1f)
-                                .height(84.dp)
-                                .background(c.panel, tv.prism.ui.widgets.PrismCardShape)
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(Modifier.size(64.dp).baseBlock(imageShape))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Box(
-                                    Modifier.fillMaxWidth(if (col % 2 == 0) .72f else .58f)
-                                        .height(14.dp)
-                                        .baseBlock(RoundedCornerShape(6.dp)),
-                                )
-                                Box(
-                                    Modifier.fillMaxWidth(.48f)
-                                        .height(11.dp)
-                                        .softBlock(RoundedCornerShape(5.dp)),
-                                )
-                                Box(
-                                    Modifier.width(34.dp)
-                                        .height(12.dp)
-                                        .softBlock(RoundedCornerShape(6.dp)),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    } else if (cards) {
-        /* 对齐 PrismSheetCard（固定 132dp 宽 + 6dp 内边距 = 120dp 封面，非头像卡为 2 行标题 + 副标题），消除加载完成时的缩放与纵向跳变。 */
-        val captionHeight = prismSheetCaptionHeight()
-        Column(
-            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            repeat(rows) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    repeat(columns) { col ->
-                        val shape = if (portrait) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(10.dp)
-                        Column(
-                            Modifier.width(132.dp).padding(6.dp),
-                            horizontalAlignment = if (portrait) Alignment.CenterHorizontally else Alignment.Start,
-                        ) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(1f).baseBlock(shape))
-                            Spacer(Modifier.height(8.dp))
-                            if (portrait) {
-                                Box(
-                                    Modifier.fillMaxWidth(if (col % 2 == 0) .76f else .62f)
-                                        .height(15.dp)
-                                        .baseBlock(RoundedCornerShape(6.dp)),
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Box(
-                                    Modifier.fillMaxWidth(.44f)
-                                        .height(12.dp)
-                                        .softBlock(RoundedCornerShape(5.dp)),
-                                )
-                            } else {
-                                Column(
-                                    Modifier.fillMaxWidth().heightIn(min = captionHeight),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Box(
-                                        Modifier.fillMaxWidth(if (col % 2 == 0) .84f else .72f)
-                                            .height(14.dp)
-                                            .baseBlock(RoundedCornerShape(6.dp)),
-                                    )
-                                    Box(
-                                        Modifier.fillMaxWidth(if (col % 2 == 0) .56f else .48f)
-                                            .height(14.dp)
-                                            .baseBlock(RoundedCornerShape(6.dp)),
-                                    )
-                                    Box(
-                                        Modifier.fillMaxWidth(.42f)
-                                            .height(12.dp)
-                                            .softBlock(RoundedCornerShape(5.dp)),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            repeat(rows) { index ->
-                Row(
-                    Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.width(22.dp).height(10.dp).softBlock(RoundedCornerShape(5.dp)))
-                    Box(Modifier.size(38.dp).baseBlock(RoundedCornerShape(7.dp)))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            Modifier.fillMaxWidth(if (index % 3 == 0) .42f else if (index % 3 == 1) .54f else .36f)
-                                .height(11.dp)
-                                .baseBlock(RoundedCornerShape(6.dp)),
-                        )
-                        Box(
-                            Modifier.fillMaxWidth(if (index % 2 == 0) .26f else .32f)
-                                .height(8.dp)
-                                .softBlock(RoundedCornerShape(4.dp)),
-                        )
-                    }
-                    Box(Modifier.width(48.dp).height(10.dp).softBlock(RoundedCornerShape(5.dp)))
-                    Box(Modifier.width(34.dp).height(10.dp).softBlock(RoundedCornerShape(5.dp)))
-                }
             }
         }
     }

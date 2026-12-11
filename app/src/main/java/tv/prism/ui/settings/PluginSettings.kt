@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.boundsInWindow
@@ -138,6 +139,7 @@ internal fun PluginConfig(
     val platformFocus = remember(plugin.id) { FocusRequester() }
     val loginFocus = remember(plugin.id) { FocusRequester() }
     val bottomFocus = remember(plugin.id) { FocusRequester() }
+    var lastSettingsRowFocus by remember(plugin.id) { mutableStateOf(infoFocus) }
     val scope = rememberCoroutineScope()
     val firstFeedFocus = feedTypes.firstOrNull()?.let { feedFocuses.getValue(it) }
     val lastFeedFocus = feedTypes.lastOrNull()?.let { feedFocuses.getValue(it) }
@@ -516,6 +518,7 @@ internal fun PluginConfig(
                     },
                     Modifier.keepFocusVisible()
                         .focusRequester(infoFocus)
+                        .onFocusChanged { if (it.isFocused) lastSettingsRowFocus = infoFocus }
                         .then(
                             if (firstFeedFocus == null && !canLoginQr && !hasFields)
                                 Modifier.focusAnchor(entry)
@@ -554,6 +557,7 @@ internal fun PluginConfig(
                         },
                         Modifier.keepFocusVisible()
                             .focusRequester(platformFocus)
+                            .onFocusChanged { if (it.isFocused) lastSettingsRowFocus = platformFocus }
                             .focusProperties {
                                 up = beforeSettings
                                 down = bottomFocus
@@ -589,6 +593,7 @@ internal fun PluginConfig(
                     { if (!resetting) resetOpen = true },
                     Modifier.keepFocusVisible()
                         .focusRequester(resetFocus)
+                        .onFocusChanged { if (it.isFocused) lastSettingsRowFocus = resetFocus }
                         .focusProperties {
                             left = platformFocus
                             up = beforeSettings
@@ -620,7 +625,7 @@ internal fun PluginConfig(
                 "完成",
                 onBack,
                 Modifier.focusRequester(bottomFocus)
-                    .focusProperties { up = infoFocus }
+                    .focusProperties { up = lastSettingsRowFocus }
                     .rememberFocus(memory),
                 primary = true,
             )

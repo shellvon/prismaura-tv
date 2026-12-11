@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -63,17 +64,18 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
 ) {
     val deviceProfile = LocalDeviceProfile.current
     val inputMode = LocalInputModeManager.current
+    val view = LocalView.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
 
     fun shouldAutoFocus(): Boolean =
-        !deviceProfile.touchFirst || inputMode.inputMode != InputMode.Touch
+        !view.isInTouchMode && (!deviceProfile.touchFirst || inputMode.inputMode != InputMode.Touch)
 
     val currentSheetGridCols by rememberUpdatedState(sheetGridCols)
     val currentAccountFeedCols by rememberUpdatedState(accountFeedCols)
     val currentDiscoverChartCols by rememberUpdatedState(discoverChartCols)
 
     LaunchedEffect(windowFocused, deviceProfile.touchFirst) {
-        if (windowFocused) inputMode.requestKeyboardModeIfRemote(deviceProfile)
+        if (windowFocused) inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
     }
 
     LaunchedEffect(playerOpen) {
@@ -82,7 +84,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
 
     LaunchedEffect(activeMv) {
         if (activeMv == null) {
-            inputMode.requestKeyboardModeIfRemote(deviceProfile)
+            inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
             if (!playerOpen && shouldAutoFocus()) {
                 val restored = overlays.menuReturnFocus?.let {
                     runCatching { it.requestFocus() }.getOrDefault(false)
@@ -154,7 +156,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
             repeat(4) {
                 withFrameNanos { }
                 if (!shouldAutoFocus()) return@LaunchedEffect
-                inputMode.requestKeyboardModeIfRemote(deviceProfile)
+                inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
                 if (target != null && runCatching { target.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             }
             if (playerOpen) return@LaunchedEffect
@@ -173,7 +175,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
                 }
                 else -> null
             }
-            inputMode.requestKeyboardModeIfRemote(deviceProfile)
+            inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
             if (!content.requestIfAttached() && !entryFocus(page).requestIfAttached()) {
                 shellFocus.focusActiveTab(page)
             }
@@ -186,7 +188,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
             queueWasOpen = true
         } else if (queueWasOpen && windowFocused) {
             queueWasOpen = false
-            inputMode.requestKeyboardModeIfRemote(deviceProfile)
+            inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
         }
     }
 

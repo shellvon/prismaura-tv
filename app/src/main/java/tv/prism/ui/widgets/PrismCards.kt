@@ -699,8 +699,20 @@ fun PrismDetailHero(
                         Text(eyebrow, color = c.accent, fontSize = 10.sp, letterSpacing = 2.sp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(title, color = c.foreground, fontSize = if (compact) 28.sp else 34.sp, lineHeight = if (compact) 34.sp else 42.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val leadingCh = title.firstOrNull()
+                    val opticalTitleOffset = if (leadingCh != null && leadingCh in "（【「『《") {
+                        if (compact) (-11).dp else (-14).dp
+                    } else 0.dp
+                    Text(
+                        title,
+                        color = c.foreground,
+                        fontSize = if (compact) 28.sp else 34.sp,
+                        lineHeight = if (compact) 34.sp else 42.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (opticalTitleOffset != 0.dp) Modifier.offset(x = opticalTitleOffset) else Modifier,
+                    )
                     if (meta.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(meta, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -821,6 +833,7 @@ fun PrismPageHead(title: String, trailing: @Composable RowScope.() -> Unit = {})
 fun PrismTrackHeader(
     modifier: Modifier = Modifier,
     managing: Boolean = false,
+    showAlbum: Boolean = true,
     showDuration: Boolean = false,
     allSelected: Boolean = false,
     onToggleSelectAll: (() -> Unit)? = null,
@@ -852,7 +865,9 @@ fun PrismTrackHeader(
         } else Text("#", Modifier.width(ColIndex), color = c.muted, fontSize = 10.sp)
         Spacer(Modifier.width(ColCover + ColGap))
         Text("标题", Modifier.weight(1.5f), color = c.muted, fontSize = 10.sp)
-        Text("专辑", Modifier.weight(1f), color = c.muted, fontSize = 10.sp, maxLines = 1)
+        if (showAlbum) {
+            Text("专辑", Modifier.weight(1f), color = c.muted, fontSize = 10.sp, maxLines = 1)
+        }
         Spacer(Modifier.width(ColFav))
         if (showDuration) {
             Text("时长", Modifier.width(ColDuration).padding(end = 6.dp), color = c.muted, fontSize = 10.sp, textAlign = TextAlign.End, maxLines = 1)
@@ -1013,9 +1028,12 @@ fun PrismSuggestionRow(term: String, badge: String, onClick: () -> Unit, modifie
             Text(term, color = c.foreground, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) Text(subtitle, color = c.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        val touchFirst = LocalDeviceProfile.current.touchFirst
         Text(badge, color = c.muted, fontSize = 10.sp)
-        Spacer(Modifier.width(12.dp))
-        Text(if (focused) "确定搜索" else "", Modifier.width(52.dp), color = c.accent, fontSize = 10.sp, textAlign = TextAlign.End)
+        if (!touchFirst) {
+            Spacer(Modifier.width(12.dp))
+            Text(if (focused) "确定搜索" else "", Modifier.width(52.dp), color = c.accent, fontSize = 10.sp, textAlign = TextAlign.End)
+        }
     }
 }
 

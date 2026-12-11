@@ -743,14 +743,21 @@ internal fun PrismPlayer(
                 onFocused = { topControl = "gallery"; hint = "氛围画框 · 客厅时钟与封面" })
         }
 
+        val textSettleProgress: () -> Float = {
+            val s = ((entrance.value - .54f) / .46f).coerceIn(0f, 1f)
+            s * s * (3f - 2f * s)
+        }
         val textAlpha: () -> Float = {
-            val settle = ((entrance.value - .44f) / .56f).coerceIn(0f, 1f)
-            (settle * settle * (3f - 2f * settle) * 1.3f).coerceIn(0f, 1f)
+            (textSettleProgress() * 1.18f).coerceIn(0f, 1f)
+        }
+        val identityTextMotion = Modifier.graphicsLayer {
+            val s = textSettleProgress()
+            translationY = 10.dp.toPx() * (1f - s)
         }
 
         val sleeveMotion = Modifier.graphicsLayer {
-            val appear = (entrance.value / .40f).coerceIn(0f, 1f)
-            val settle = ((entrance.value - .40f) / .60f).coerceIn(0f, 1f)
+            val appear = (entrance.value / .34f).coerceIn(0f, 1f)
+            val settle = ((entrance.value - .22f) / .58f).coerceIn(0f, 1f)
             val eased = settle * settle * (3f - 2f * settle)
             translationX = (w / 2 - (identityX + artSize / 2)).toPx() * (1f - eased)
             translationY = (h / 2 - (identityY + artSize / 2)).toPx() * (1f - eased)
@@ -766,7 +773,7 @@ internal fun PrismPlayer(
         if (centeredCover) {
             Box(
                 Modifier.offset { IntOffset((identityX + artSize + 40.dp).roundToPx(), identityY.roundToPx()) }
-                    .width(lockupText).height(artSize),
+                    .width(lockupText).height(artSize).then(identityTextMotion),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 IdentityText(
@@ -780,7 +787,9 @@ internal fun PrismPlayer(
             IdentityText(
                 title = title, artistName = artistName, stream = qualityText,
                 platform = sourceSong?.platform, status = "", stacked = false, textAlpha = textAlpha,
-                modifier = Modifier.offset { IntOffset(identityX.roundToPx(), (identityY + artSize + identityGap).roundToPx()) }.width(columnWidth),
+                modifier = Modifier.offset { IntOffset(identityX.roundToPx(), (identityY + artSize + identityGap).roundToPx()) }
+                    .width(columnWidth)
+                    .then(identityTextMotion),
             )
         }
 

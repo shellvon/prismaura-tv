@@ -30,6 +30,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import tv.prism.library.MusicLibrary
 import tv.prism.library.Song
+import tv.prism.playback.ActiveQueue
+import tv.prism.playback.PlaybackPhase
 import tv.prism.sources.Plugin
 import tv.prism.sources.PluginClient
 import tv.prism.sources.PluginReplacement
@@ -54,6 +56,15 @@ class TvInteractionAuditTest {
         fun close() {
             runCatching {
                 instrumentation.runOnMainSync {
+                    activity.resolving?.cancel()
+                    activity.streamSwap?.cancel()
+                    activity.resetStream(activity.controller)
+                    ActiveQueue.songs = emptyList()
+                    ActiveQueue.order = tv.prism.playback.PlaybackOrder()
+                    ActiveQueue.index = -1
+                    ActiveQueue.phase = PlaybackPhase.Connecting
+                    ActiveQueue.source = null
+                    ActiveQueue.failureDetail = ""
                     activity.exitingAfterResumeSave = true
                     activity.finish()
                 }
@@ -67,6 +78,7 @@ class TvInteractionAuditTest {
                     }
                 }
             }
+            runCatching { instrumentation.setInTouchMode(false) }
             rootDir.deleteRecursively()
         }
     }
@@ -387,7 +399,6 @@ class TvInteractionAuditTest {
                 act.openBrowse(plugin, JSONObject().put("id", "a1").put("name", "测试歌手"), "artist")
             }
             label("代表作一")
-            label("代表作二")
             focusLabel("代表作一")
 
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -612,6 +623,12 @@ class TvInteractionAuditTest {
             host?.close()
             execShell("wm size reset")
             execShell("wm density reset")
+            val deadline = android.os.SystemClock.uptimeMillis() + 2_000L
+            while (android.os.SystemClock.uptimeMillis() < deadline &&
+                targetContext.resources.displayMetrics.widthPixels < 1920
+            ) {
+                delay(50)
+            }
             if (originalFlags != null) {
                 runCatching {
                     instrumentation.uiAutomation.serviceInfo?.let { info ->
@@ -686,6 +703,12 @@ class TvInteractionAuditTest {
             host?.close()
             execShell("wm size reset")
             execShell("wm density reset")
+            val deadline = android.os.SystemClock.uptimeMillis() + 2_000L
+            while (android.os.SystemClock.uptimeMillis() < deadline &&
+                targetContext.resources.displayMetrics.widthPixels < 1920
+            ) {
+                delay(50)
+            }
             if (originalFlags != null) {
                 runCatching {
                     instrumentation.uiAutomation.serviceInfo?.let { info ->

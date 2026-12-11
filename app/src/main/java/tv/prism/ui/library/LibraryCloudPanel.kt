@@ -660,7 +660,7 @@ internal fun ColumnScope.LibraryCloudPanel(
             Modifier.weight(1f).padding(bottom = 10.dp).viewportScrollFade(listState, topFade = 28.dp),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = maxOf(24.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
         ) {
             // Section 1: 个性化推荐 (collapses completely when plugin supports neither dailyRecommend nor personalRadar)
             if (hasRecCards) {
@@ -784,7 +784,11 @@ internal fun ColumnScope.LibraryCloudPanel(
                             }
                             Spacer(Modifier.weight(1f))
                             if (playlists.isNotEmpty()) {
-                                Text("长按确定键：收藏歌单", color = c.muted, fontSize = 12.sp)
+                                Text(
+                                    if (deviceProfile.touchFirst) "长按或点 ⋯：收藏歌单" else "长按确定键：收藏歌单",
+                                    color = c.muted,
+                                    fontSize = 12.sp,
+                                )
                             }
                         }
                         if (error.isNotBlank() && playlists.isNotEmpty()) {

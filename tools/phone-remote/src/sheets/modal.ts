@@ -95,20 +95,21 @@ export function showSourceDetail(id: string){
   }
   html += '<div class="src-sheet-actions">';
   var hasFields = (source.fields || []).length > 0;
-  html += '<button type="button" class="sheet-option" data-src-sheet-act="config"><span>配置音源<small>' + (hasFields ? '编辑 Cookie、密钥或自定义参数' : '查看音源配置项') + '</small></span></button>';
+  html += '<button type="button" class="sheet-option" data-src-sheet-act="config"><span>配置音源<small>' + (hasFields ? '编辑 Cookie、密钥或自定义参数' : '查看音源配置项') + '</small></span><span class="src-opt-trail" aria-hidden="true">›</span></button>';
   if (source.supportsAccountInfo){
     html += '<button type="button" class="sheet-option" data-src-sheet-act="account"><span>刷新账号状态<small>重新读取登录状态与会员信息</small></span></button>';
   }
-  html += '<button type="button" class="sheet-option" data-src-sheet-act="platform"><span>平台归属<small>当前：' + esc(source.platformLabel || "自动识别") + '</small></span></button>';
+  html += '<button type="button" class="sheet-option" data-src-sheet-act="platform"><span>平台归属<small>覆盖图标与歌单链接匹配归属</small></span><span class="src-opt-trail">' + esc(source.platformLabel || "自动识别") + ' <i aria-hidden="true">›</i></span></button>';
   if (source.canPinVersion){
     html += '<button type="button" class="sheet-option' + (source.pinnedVersion ? ' on' : '') + '" data-src-sheet-act="pin"><span>'
       + (source.pinnedVersion ? '取消锁定' : '锁定版本')
       + '<small>' + (source.pinnedVersion ? '已锁定当前版本，更新全部订阅与自动更新会跳过此音源' : '锁定后自动更新与批量更新将跳过此音源') + '</small></span>'
-      + (source.pinnedVersion ? tick : '') + '</button>';
+      + (source.pinnedVersion ? tick : '<span class="src-opt-trail">未锁定</span>') + '</button>';
   }
   html += '<button type="button" class="sheet-option" data-src-sheet-act="update"' + (source.canUpdate ? '' : ' disabled') + '><span>更新插件<small>'
     + (source.canUpdate ? '检查并安装此音源的新版本' : '此音源未提供更新地址') + '</small></span></button>';
-  html += '<button type="button" class="sheet-option" data-src-sheet-act="reset"><span>重置配置<small>清除该音源保存的参数、本机登录信息与流缓存</small></span></button>';
+  html += '<div class="src-sheet-divider" role="separator"></div><p class="src-sheet-sec">管理</p>';
+  html += '<button type="button" class="sheet-option warn" data-src-sheet-act="reset"><span>重置配置<small>清除该音源保存的参数、本机登录信息与流缓存</small></span></button>';
   if (source.canRemove){
     html += '<button type="button" class="sheet-option danger" data-src-sheet-act="remove"><span>删除音源<small>移除后不会删除已收藏歌曲与歌单</small></span></button>';
   }

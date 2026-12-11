@@ -228,7 +228,7 @@
           </button>
           <span class="count" id="sources-hint"></span>
         </div>
-        <div class="src-manage-bar">
+        <div class="src-manage-bar" id="sources-manage-bar">
           <label class="setting src-auto-setting"><span class="setting-copy"><b>自动更新已安装音源</b><small>后台定时更新，跳过锁定与停用音源</small></span><input type="checkbox" data-preference="autoUpdateSubscriptions"></label>
           <div class="src-manage-actions">
             <button class="src-update-all" id="sources-update" type="button">更新全部音源</button>
@@ -294,7 +294,7 @@
             <button class="btn" id="sheet-import-btn" type="submit">导入到歌单</button>
           </form>
           <div class="operation-result" id="sheet-result" role="status" aria-live="polite" hidden></div>
-          <p class="meta">链接交给对应音源解析；私有歌单需先配置对应音源的 Cookie。导入结果会保留在这里。</p>
+          <p class="meta" id="sheet-import-foot">链接交给对应音源解析；私有歌单需先配置对应音源的 Cookie。导入成功后将保存在电视「我的 → 歌单」中。</p>
         </div>
       </details>
     </section>

@@ -172,10 +172,10 @@ class MainActivity : ComponentActivity() {
     internal var replaying = false
     /* A BACK swallowed by lost focus: the down event is forwarded to the dispatcher so the
        press still navigates, and its matching up event is absorbed. */
-    private var swallowedBackDown = -1L
+    private var swallowedBackDown = false
     /* Tracks BACK ACTION_DOWN received by this window so an orphan ACTION_UP leaked after an IME
        dismissed itself on ACTION_DOWN never triggers a spurious page navigation. */
-    private var observedBackDown = -1L
+    private var observedBackDown = false
     internal val replayableKeys = setOf(
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
         KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
@@ -1007,7 +1007,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) repeatedDirection = KeyEvent.KEYCODE_UNKNOWN
+        if (!hasFocus) {
+            repeatedDirection = KeyEvent.KEYCODE_UNKNOWN
+            observedBackDown = false
+            swallowedBackDown = false
+        }
     }
 
     /* androidx 把 ComponentActivity.dispatchKeyEvent 标成库内可见，只是不想让外部改它的
@@ -1087,7 +1091,7 @@ class MainActivity : ComponentActivity() {
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
-            observedBackDown = event.downTime
+            observedBackDown = true
             /* A read-only focused text field (not actively editing) on TV can still hold an IME
                target that swallows the first BACK; clear only that idle connection so BACK leaves
                the page in one press, while active editing lets Input's BackHandler dismiss the IME
@@ -1102,8 +1106,8 @@ class MainActivity : ComponentActivity() {
         // Child players/dialogs keep their handled events; only an unhandled release whose
         // matching DOWN was seen by this window falls back.
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-            val matchedDown = observedBackDown == event.downTime
-            observedBackDown = -1L
+            val matchedDown = observedBackDown
+            observedBackDown = false
             if (!dispatched && matchedDown && !event.isCanceled) {
                 onBackPressedDispatcher.onBackPressed()
                 return true
@@ -1139,13 +1143,13 @@ class MainActivity : ComponentActivity() {
                was just replaced would otherwise need a second press to go back at all. */
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (swallowedBackDown != event.downTime) {
-                        swallowedBackDown = event.downTime
+                    if (!swallowedBackDown) {
+                        swallowedBackDown = true
                         onBackPressedDispatcher.onBackPressed()
                     }
                 } else if (event.action == KeyEvent.ACTION_UP) {
-                    val matchedDown = swallowedBackDown == event.downTime
-                    swallowedBackDown = -1L
+                    val matchedDown = swallowedBackDown
+                    swallowedBackDown = false
                     if (!matchedDown && !event.isCanceled) {
                         onBackPressedDispatcher.onBackPressed()
                     }

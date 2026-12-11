@@ -286,7 +286,7 @@ internal fun HomePage(
                 .focusRestorer()
                 .focusGroup(),
         state = focus.list,
-        contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = maxOf(16.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
     ) {
         item(key = "home-header") {
             Column {

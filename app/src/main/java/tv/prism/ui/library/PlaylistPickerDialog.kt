@@ -206,12 +206,20 @@ internal fun MainActivity.PlaylistPickerPanel(song: Song, libraryState: LibraryS
                             textAlign = TextAlign.End,
                             modifier = Modifier.weight(1f),
                         )
+                        tv.prism.ui.widgets.AuraIconButton("close", "关闭", onDismiss)
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("添加到歌单", color = c.foreground, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                        Text("${song.title} · ${song.artist}", color = c.muted, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("添加到歌单", color = c.foreground, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                            Text("${song.title} · ${song.artist}", color = c.muted, fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        tv.prism.ui.widgets.AuraIconButton("close", "关闭", onDismiss)
                     }
                 }
                 if (playlists.isNotEmpty() && !lifted) {
@@ -319,21 +327,27 @@ internal fun MainActivity.PlaylistPickerPanel(song: Song, libraryState: LibraryS
                         color = if (notice.isBlank()) c.muted.copy(alpha = .7f) else c.accent,
                         fontSize = 12.sp, lineHeight = 17.sp)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (creating) {
+                        PrismAction("取消", {
+                            if (playlists.isEmpty()) {
+                                onDismiss()
+                            } else {
+                                returnFocusToNewButton = true
+                                creating = false
+                                draft = ""
+                                notice = ""
+                            }
+                        })
                         PrismAction(if (creatingNow) "创建中…" else "创建并添加", {
                             create(draft)
                         }, Modifier.focusRequester(newFocus), icon = "plus", primary = true)
-                        Spacer(Modifier.weight(1f))
-                        PrismAction("取消", {
-                            returnFocusToNewButton = true
-                            creating = false
-                            draft = ""
-                            notice = ""
-                        })
                     } else {
                         PrismAction("新建歌单", { startCreating() }, Modifier.focusRequester(newFocus), icon = "plus")
-                        Spacer(Modifier.weight(1f))
                         PrismAction("完成", onDismiss, Modifier.focusRequester(doneFocus), primary = true)
                     }
                 }

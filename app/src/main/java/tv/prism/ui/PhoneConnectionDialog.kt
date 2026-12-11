@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import tv.prism.remote.qrCodeBitmap
 import tv.prism.ui.widgets.ApplyPrismDialogWindow
+import tv.prism.ui.widgets.AuraIconButton
 import tv.prism.ui.widgets.LocalAuraMotion
 import tv.prism.ui.widgets.LocalFocusRevealInScroll
 import tv.prism.ui.widgets.LocalPrismColors
@@ -68,6 +69,7 @@ internal fun PhoneConnectionDialog(
     val phoneCloseFocus = remember { FocusRequester() }
     val endRemoteFocus = remember { FocusRequester() }
     val partySwitchFocus = remember { FocusRequester() }
+    val topCloseIconFocus = remember { FocusRequester() }
     var lastBottomFocus by remember { mutableStateOf(phoneCloseFocus) }
     val qrState = when {
         phoneRemoteMode && autoDismissOnConnect && connectedCount > 0 -> PrismQrState.Confirmed
@@ -137,14 +139,28 @@ internal fun PhoneConnectionDialog(
             }
             val infoContent = @Composable { infoMod: Modifier ->
                 Column(infoMod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        if (phoneRemoteMode) {
-                            if (partyMode) "聚会点歌台" else "手机遥控"
-                        } else phoneFormTitle,
-                        color = c.foreground,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (phoneRemoteMode) {
+                                if (partyMode) "聚会点歌台" else "手机遥控"
+                            } else phoneFormTitle,
+                            color = c.foreground,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AuraIconButton(
+                            "close",
+                            "关闭",
+                            { onDismiss() },
+                            Modifier.focusRequester(topCloseIconFocus).focusProperties {
+                                down = if (phoneRemoteMode) partySwitchFocus else phoneCloseFocus
+                            },
+                        )
+                    }
                     Row(
                         Modifier.clip(RoundedCornerShape(999.dp))
                             .background(c.background.copy(alpha = .55f))
@@ -177,7 +193,10 @@ internal fun PhoneConnectionDialog(
                                 checked = partyMode,
                                 onCheckedChange = { onTogglePartyMode() },
                                 modifier = Modifier.focusRequester(partySwitchFocus)
-                                    .focusProperties { down = lastBottomFocus },
+                                    .focusProperties {
+                                        up = topCloseIconFocus
+                                        down = lastBottomFocus
+                                    },
                                 description = if (partyMode) "已开启 · 客人仅可点歌接龙" else "开启后仅允许客人点歌，不切歌",
                             )
                         }
@@ -191,7 +210,7 @@ internal fun PhoneConnectionDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PrismAction(
-                            if (phoneRemoteMode) "隐藏二维码" else "返回电视输入",
+                            if (phoneRemoteMode) "后台运行" else "返回电视输入",
                             { onDismiss() },
                             Modifier.focusRequester(phoneCloseFocus)
                                 .onFocusChanged { if (it.isFocused) lastBottomFocus = phoneCloseFocus }
@@ -199,6 +218,8 @@ internal fun PhoneConnectionDialog(
                                     if (phoneRemoteMode) {
                                         up = partySwitchFocus
                                         right = endRemoteFocus
+                                    } else {
+                                        up = topCloseIconFocus
                                     }
                                 },
                             primary = true,
@@ -213,6 +234,7 @@ internal fun PhoneConnectionDialog(
                                         up = partySwitchFocus
                                         left = phoneCloseFocus
                                     },
+                                destructive = true,
                             )
                         }
                     }

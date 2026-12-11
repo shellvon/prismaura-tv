@@ -237,11 +237,12 @@ internal fun SettingsPage(
                     LocalFocusRevealInScroll provides true,
                 ) {
                     Column(Modifier.weight(1f)) {
+                        val bottomPad = maxOf(16.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)
                         Column(
                             Modifier.weight(1f)
                                 .viewportScrollFade(settingsScroll)
                                 .verticalScroll(settingsScroll)
-                                .padding(end = 6.dp, bottom = 16.dp),
+                                .padding(end = 6.dp, bottom = bottomPad),
                             verticalArrangement = Arrangement.spacedBy(26.dp),
                         ) {
                             CompositionLocalProvider(

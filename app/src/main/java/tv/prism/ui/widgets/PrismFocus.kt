@@ -61,6 +61,7 @@ import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -145,6 +146,7 @@ internal fun RestoreFocusAfterDialog(
     enabled: Boolean = true,
 ) {
     val profile = LocalDeviceProfile.current
+    val view = LocalView.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val inputMode = LocalInputModeManager.current
     val currentFallback by rememberUpdatedState(fallback)
@@ -156,8 +158,9 @@ internal fun RestoreFocusAfterDialog(
             if (!enabled) {
                 wasOpen = false
             } else if (windowFocused) {
-                inputMode.requestKeyboardModeIfRemote(profile)
-                if (profile.touchFirst && inputMode.inputMode == InputMode.Touch) {
+                val touchActive = view.isInTouchMode || (profile.touchFirst && inputMode.inputMode == InputMode.Touch)
+                inputMode.requestKeyboardModeIfRemote(profile, view.isInTouchMode)
+                if (touchActive) {
                     wasOpen = false
                     return@LaunchedEffect
                 }
@@ -171,8 +174,8 @@ internal fun RestoreFocusAfterDialog(
                     } else {
                         for (attempt in 0 until 4) {
                             withFrameNanos { }
-                            inputMode.requestKeyboardModeIfRemote(profile)
-                            if (profile.touchFirst && inputMode.inputMode == InputMode.Touch) {
+                            inputMode.requestKeyboardModeIfRemote(profile, view.isInTouchMode)
+                            if (view.isInTouchMode || (profile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
                                 wasOpen = false
                                 return@LaunchedEffect
                             }
@@ -188,8 +191,8 @@ internal fun RestoreFocusAfterDialog(
                     if (!runCatching { resolvedFallback.requestFocus() }.getOrDefault(false)) {
                         for (attempt in 0 until 4) {
                             withFrameNanos { }
-                            inputMode.requestKeyboardModeIfRemote(profile)
-                            if (profile.touchFirst && inputMode.inputMode == InputMode.Touch) {
+                            inputMode.requestKeyboardModeIfRemote(profile, view.isInTouchMode)
+                            if (view.isInTouchMode || (profile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
                                 wasOpen = false
                                 return@LaunchedEffect
                             }
@@ -639,6 +642,10 @@ internal object PointerHoverGate {
         lastMousePosition = Offset.Unspecified
     }
 
+    fun recordMouseEnter(position: Offset) {
+        lastMousePosition = position
+    }
+
     fun recordMouseMove(position: Offset) {
         val prev = lastMousePosition
         if (prev == Offset.Unspecified) {
@@ -664,6 +671,11 @@ internal fun Modifier.trackPointerHoverGate(): Modifier = this
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 when (event.type) {
+                    PointerEventType.Enter -> {
+                        event.changes.firstOrNull {
+                            it.type == PointerType.Mouse || it.type == PointerType.Stylus
+                        }?.let { PointerHoverGate.recordMouseEnter(it.position) }
+                    }
                     PointerEventType.Move -> {
                         event.changes.firstOrNull {
                             it.type == PointerType.Mouse || it.type == PointerType.Stylus
@@ -687,11 +699,14 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
 ): Modifier {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
     val ringColor = ring ?: c.accent
     var focused by remember { mutableStateOf(false) }
+    val activeFocus = focused && windowFocused
+    val anchoredFocus = focused && !windowFocused
     val interaction = remember { MutableInteractionSource() }
     val rawHovered by interaction.collectIsHoveredAsState()
-    val hovered = rawHovered && PointerHoverGate.active
+    val hovered = rawHovered && PointerHoverGate.active && windowFocused
     val hasScale = scale != 1f
     val zoomModifier = if (hasScale) {
         val motion = LocalAuraMotion.current
@@ -699,7 +714,7 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
         val listScrolling = LocalListScrolling.current
         val suppressZoom = tier == AuraVisualTier.Lite || !motion
         val scaleMs = if (suppressZoom) 0 else FOCUS_TRANSITION_MS
-        val lift by animateFloatAsState(if (focused) 1f else 0f, tween(scaleMs, easing = FastOutSlowInEasing), label = "focus lift")
+        val lift by animateFloatAsState(if (activeFocus) 1f else 0f, tween(scaleMs, easing = FastOutSlowInEasing), label = "focus lift")
         Modifier.graphicsLayer {
             val zoom = if (suppressZoom || marqueeSuspended() || listScrolling()) 0f else lift
             scaleX = 1f + (scale - 1f) * zoom
@@ -715,7 +730,8 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
         .drawWithContent {
             val radius = CornerRadius(shape.topStart.toPx(size, this))
             val washAmount = when {
-                focused -> 1f
+                activeFocus -> 1f
+                anchoredFocus -> 0.32f
                 hovered -> 0.35f
                 else -> 0f
             }
@@ -723,7 +739,16 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
                 drawRoundRect(c.accent.copy(alpha = washAmount * .09f), cornerRadius = radius)
             }
             drawContent()
-            if (focused) {
+            if (anchoredFocus) {
+                val stroke = 1.dp.toPx()
+                drawRoundRect(
+                    color = ringColor.copy(alpha = .24f),
+                    topLeft = Offset(stroke / 2f, stroke / 2f),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = radius,
+                    style = Stroke(stroke),
+                )
+            } else if (activeFocus) {
                 val amount = 1f
                 if (tier == AuraVisualTier.Lite) {
                     val stroke = 2.dp.toPx()
@@ -790,25 +815,29 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
     val c = LocalPrismColors.current
     val motion = LocalAuraMotion.current
     val tier = LocalAuraVisualTier.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val activeFocus = focused && windowFocused
+    val anchoredFocus = focused && !windowFocused
     val marqueeSuspended = LocalMarqueeSuspended.current
     val interaction = remember { MutableInteractionSource() }
     val rawHovered by interaction.collectIsHoveredAsState()
-    val hovered = rawHovered && PointerHoverGate.active
+    val hovered = rawHovered && PointerHoverGate.active && windowFocused
     val tint = if (destructive) c.danger else c.accent
     val hoverWash = when {
-        focused -> 1f
+        activeFocus -> 1f
+        anchoredFocus -> 0.32f
         hovered -> 0.30f
         else -> 0f
     }
     val washTarget = maxOf(hoverWash, persistentLight)
-    val washMs = if (tier == AuraVisualTier.Lite || !motion || focused) 0 else 80
+    val washMs = if (tier == AuraVisualTier.Lite || !motion || activeFocus) 0 else 80
     val washEmphasis by animateFloatAsState(washTarget, tween(washMs, easing = FastOutSlowInEasing), label = "row wash")
     val shape = RoundedCornerShape(cornerRadius)
     return hoverable(interaction)
         .clip(shape)
         .drawWithContent {
-            val focusAmt = if (focused) 1f else 0f
-            val washAmt = if (tier == AuraVisualTier.Lite || focused || marqueeSuspended()) washTarget else washEmphasis
+            val focusAmt = if (activeFocus) 1f else 0f
+            val washAmt = if (tier == AuraVisualTier.Lite || activeFocus || marqueeSuspended()) washTarget else washEmphasis
             val radius = CornerRadius(cornerRadius.toPx())
             if (washAmt > 0.005f) {
                 if (tier == AuraVisualTier.Lite) {
@@ -825,6 +854,17 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
                 }
             }
             drawContent()
+            if (anchoredFocus) {
+                val anchorStroke = 1.dp.toPx()
+                drawRoundRect(
+                    color = tint.copy(alpha = .24f),
+                    topLeft = Offset(anchorStroke / 2f, anchorStroke / 2f),
+                    size = Size(size.width - anchorStroke, size.height - anchorStroke),
+                    cornerRadius = radius,
+                    style = Stroke(anchorStroke),
+                )
+                return@drawWithContent
+            }
             if (focusAmt <= 0.005f) return@drawWithContent
             /* The bar lives inside the row's left padding so focused text never shifts —
                focusable and read-only rows in one card must stay aligned. */

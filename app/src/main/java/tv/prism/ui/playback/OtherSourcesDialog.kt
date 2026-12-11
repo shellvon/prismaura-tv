@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,11 +24,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,6 +53,7 @@ import tv.prism.ui.widgets.PrismContentDialog
 import tv.prism.ui.widgets.PrismQueueRow
 import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.uniqueComposeKeys
+import tv.prism.ui.widgets.viewportScrollFade
 
 @OptIn(ExperimentalFoundationApi::class)
 @androidx.compose.runtime.Composable
@@ -88,15 +95,38 @@ internal fun OtherSourcesDialog(
     }
 
     val c = LocalPrismColors.current
-    val tapHint = if (LocalDeviceProfile.current.touchFirst) "点击" else "确定键"
+    val deviceProfile = LocalDeviceProfile.current
+    val inputMode = LocalInputModeManager.current
+    val tapHint = if (deviceProfile.touchFirst) "点击" else "确定键"
     val showRestoreOriginal = canRestoreOriginal && activeSourceKey != original.key
     val restoreList = remember(original, showRestoreOriginal) {
         if (showRestoreOriginal) listOf(AlternateSong(original, matchesRecording = true)) else emptyList()
     }
     val (matched, uncertain) = candidates.partition { it.matchesRecording }
     val hasAnyOption = restoreList.isNotEmpty() || candidates.isNotEmpty()
-    PrismContentDialog("其他音源", "${original.title} · ${original.artist}", onDismiss,
-        initialFocus = closeFocus, closeFocus = closeFocus) {
+    val firstOptionFocus = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    var autoHandedOff by remember(original.key, sources) { mutableStateOf(false) }
+
+    LaunchedEffect(hasAnyOption) {
+        if (!hasAnyOption || autoHandedOff) return@LaunchedEffect
+        if (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch) return@LaunchedEffect
+        repeat(4) {
+            withFrameNanos { }
+            if (runCatching { firstOptionFocus.requestFocus() }.getOrDefault(false)) {
+                autoHandedOff = true
+                return@LaunchedEffect
+            }
+        }
+    }
+
+    PrismContentDialog(
+        "其他音源",
+        "${original.title} · ${original.artist}",
+        onDismiss,
+        initialFocus = if (hasAnyOption) firstOptionFocus else closeFocus,
+        closeFocus = closeFocus,
+    ) {
         if (loading || hasAnyOption) {
             val status = when {
                 loading && hasAnyOption -> "可立即播放 · 仍在查找 $complete/${sources.size}"
@@ -118,12 +148,16 @@ internal fun OtherSourcesDialog(
                         LocalBringIntoViewSpec provides revealSpec,
                         LocalFocusRevealInScroll provides true,
                     ) {
-                        LazyColumn(Modifier.matchParentSize()) {
+                        LazyColumn(
+                            Modifier.matchParentSize().viewportScrollFade(listState, topFade = 14.dp, bottomFade = 14.dp),
+                            state = listState,
+                        ) {
                             if (restoreList.isNotEmpty()) {
                                 alternateSourceGroup(
                                     candidates = restoreList,
                                     heading = "原音源",
                                     startIndex = 0,
+                                    firstOptionFocus = firstOptionFocus,
                                     closeFocus = closeFocus,
                                     favoriteKeys = favoriteKeys,
                                     activeSourceKey = activeSourceKey,
@@ -135,6 +169,7 @@ internal fun OtherSourcesDialog(
                                 candidates = matched,
                                 heading = "相同版本".takeIf { matched.isNotEmpty() },
                                 startIndex = restoreList.size,
+                                firstOptionFocus = firstOptionFocus,
                                 closeFocus = closeFocus,
                                 favoriteKeys = favoriteKeys,
                                 activeSourceKey = activeSourceKey,
@@ -144,6 +179,7 @@ internal fun OtherSourcesDialog(
                                 candidates = uncertain,
                                 heading = "相似版本".takeIf { uncertain.isNotEmpty() },
                                 startIndex = restoreList.size + matched.size,
+                                firstOptionFocus = firstOptionFocus,
                                 closeFocus = closeFocus,
                                 favoriteKeys = favoriteKeys,
                                 activeSourceKey = activeSourceKey,
@@ -207,6 +243,7 @@ private fun LazyListScope.alternateSourceGroup(
     candidates: List<AlternateSong>,
     heading: String?,
     startIndex: Int,
+    firstOptionFocus: FocusRequester,
     closeFocus: FocusRequester,
     favoriteKeys: Set<String>,
     activeSourceKey: String,
@@ -223,7 +260,9 @@ private fun LazyListScope.alternateSourceGroup(
         val position = startIndex + index
         PrismQueueRow(
             song, position, current = song.key == activeSourceKey,
-            modifier = Modifier.focusProperties { if (position == 0) up = closeFocus },
+            modifier = Modifier
+                .then(if (position == 0) Modifier.focusRequester(firstOptionFocus) else Modifier)
+                .focusProperties { if (position == 0) up = closeFocus },
             favorite = song.key in favoriteKeys,
             subtitle = if (restoreOriginalRow) {
                 listOf("切回原曲并解除换源绑定", song.sourceLabel, song.artist)

@@ -40,6 +40,7 @@ export function renderSources(list: RemoteSource[]){
   }
   var batchBtn = $("sources-batch-btn");
   var batchBar = $("sources-batch-bar");
+  var manageBar = $("sources-manage-bar");
   var idSet: Record<string, boolean> = {};
   list.forEach(function(s){ idSet[s.id] = true; });
   Object.keys(sourcesState.batchSelected).forEach(function(id){
@@ -49,6 +50,7 @@ export function renderSources(list: RemoteSource[]){
     sourcesState.batchMode = false;
     sourcesState.batchSelected = {};
   }
+  if (manageBar) manageBar.hidden = sourcesState.batchMode;
   if (batchBtn){
     batchBtn.hidden = !list.length || sourcesState.batchMode;
   }

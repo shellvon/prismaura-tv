@@ -609,8 +609,9 @@ internal fun LibraryPlaylistDetailHeader(
                 fontSize = 11.sp,
             )
             if (manageTargetsCount > 0) {
+                val touchFirst = tv.prism.ui.LocalDeviceProfile.current.touchFirst
                 Spacer(Modifier.width(14.dp))
-                Text("长按确定键打开菜单", color = c.muted, fontSize = 11.sp)
+                Text(if (touchFirst) "点 ⋯ 或长按打开菜单" else "长按确定键打开菜单", color = c.muted, fontSize = 11.sp)
             }
         }
         Spacer(Modifier.weight(1f))

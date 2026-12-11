@@ -68,6 +68,7 @@ export function bindCloudEvents() {
         lastAppend: false,
         lastRefresh: false,
         tokenAutoRefreshed: false,
+        directSheet: true,
         sheet: null
       };
       openAccountFeedSheet(idx, false);

@@ -62,14 +62,37 @@ internal object Discovery {
             .distinctBy { it.key }
     }
 
+    private val MULTI_ARTIST_SPLIT_RE = Regex("\\s*(?:[,，、/&;；]|\\bfeat\\.?\\b|\\bft\\.?\\b)\\s*", RegexOption.IGNORE_CASE)
+
+    internal fun primaryArtistName(rawArtist: String): String {
+        val trimmed = rawArtist.trim()
+        if (trimmed.isEmpty()) return ""
+        val first = MULTI_ARTIST_SPLIT_RE.split(trimmed).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        return first.ifEmpty { trimmed }
+    }
+
+    internal fun primaryArtistSeedSong(song: Song): Song {
+        if (song.data.optString("artistId").isNotBlank()) return song
+        val primary = primaryArtistName(song.artist)
+        if (primary.isEmpty() || primary == song.artist) return song
+        val copy = JSONObject(song.data.toString()).put("artist", primary)
+        return Song(song.pluginId, copy)
+    }
+
     fun artists(library: LibraryState, plugins: List<Plugin>): List<Song> {
         val capable = plugins.filter { it.enabled && it.capabilities.artist }.associateBy { it.id }
-        return localSongs(library, plugins).filter { song ->
-            val plugin = capable[song.pluginId] ?: return@filter false
-            song.artist != "未知歌手" && song.artist.isNotBlank() &&
-                (song.data.optString("artistId").isNotBlank() ||
-                    plugin.capabilities.has("search") && plugin.supportsSearchType("artist"))
-        }.distinctBy { "${it.pluginId}:${it.data.optString("artistId").ifBlank { it.artist }}" }.take(12)
+        return localSongs(library, plugins).mapNotNull { song ->
+            val plugin = capable[song.pluginId] ?: return@mapNotNull null
+            if (song.artist == "未知歌手" || song.artist.isBlank()) return@mapNotNull null
+            val hasDirectId = song.data.optString("artistId").isNotBlank()
+            if (!hasDirectId && !(plugin.capabilities.has("search") && plugin.supportsSearchType("artist"))) {
+                return@mapNotNull null
+            }
+            val cleaned = primaryArtistSeedSong(song)
+            if (cleaned.artist.isBlank() || cleaned.artist == "未知歌手") null else cleaned
+        }.distinctBy {
+            "${it.pluginId}:${it.data.optString("artistId").ifBlank { it.artist.lowercase(Locale.ROOT) }}"
+        }.take(12)
     }
 
     private val UNKNOWN_RADIO_TITLES = setOf("未知歌曲", "unknown", "untitled")

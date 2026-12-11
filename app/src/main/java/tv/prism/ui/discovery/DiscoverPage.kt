@@ -1,6 +1,7 @@
 package tv.prism.ui.discovery
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -166,9 +167,9 @@ private fun MainActivity.BrowseSubjectDetailView(
 
     val sourceName = allPlugins.firstOrNull { it.id == browsePluginId }?.displayName.orEmpty()
     val eyebrow = when (browseKind) {
-        "artist" -> "ARTIST / 歌手"
-        "album" -> "ALBUM / 专辑"
-        else -> "PLAYLIST / 歌单"
+        "artist" -> "歌手"
+        "album" -> "专辑"
+        else -> "推荐歌单"
     }
     val artwork = browseInfo?.optString("artwork").orEmpty()
         .ifBlank { item.optString("artwork") }
@@ -365,6 +366,9 @@ private fun MainActivity.BrowseSubjectDetailView(
         )
         return
     }
+    val pageMaxWidth = LocalPageBodyWidth.current
+    val showBrowseDuration = pageMaxWidth >= 600.dp && songs.any { it.durationSeconds > 0 }
+    val browseBottomPad = maxOf(16.dp, LocalMiniPlayerClearance.current)
     CompositionLocalProvider(LocalBringIntoViewSpec provides detailReveal) {
         if (browseLoading && browseSongs.isEmpty()) {
             Box(
@@ -377,6 +381,7 @@ private fun MainActivity.BrowseSubjectDetailView(
         LazyColumn(
             state = shellFocus.browseSongListState,
             modifier = with(columnScope) { Modifier.weight(1f).viewportScrollFade(shellFocus.browseSongListState) },
+            contentPadding = PaddingValues(bottom = browseBottomPad),
         ) {
             item {
                 val heroArtworks = remember(artwork, browseSongs, browseKind) {
@@ -553,34 +558,41 @@ private fun MainActivity.BrowseSubjectDetailView(
                 }
             }
             item {
-                PrismShelfHeader(
-                    if (browseKind == "artist") "热门歌曲" else "歌曲",
-                    browseSongs.size.takeIf { it > 0 },
-                    if (browseKind == "artist" && browseSongs.isNotEmpty()) "播放全部" else "",
-                    { if (browseSongs.isNotEmpty()) playCollection(browseSongs.toList()) },
-                    actionIcon = "play",
-                    primaryAction = true,
-                    actionEdges = Modifier.focusAnchor(artistPlayAllFocus)
-                        .focusProperties {
-                            if (browseAlbums.isEmpty()) {
-                                up = if (shellFocus.detailHeaderFocus.attached) shellFocus.detailHeaderFocus.requester else navTabFocus
-                            }
-                        }
-                        .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                                focusSongSection(detailSongRowOffset(), firstSongFocus)
-                                true
-                            } else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                                if (browseAlbums.isNotEmpty()) focusAlbumShelf()
-                                else {
-                                    focusDetailHeroTop()
-                                    true
+                Column(Modifier.fillMaxWidth()) {
+                    PrismShelfHeader(
+                        if (browseKind == "artist") "热门歌曲" else "歌曲",
+                        browseSongs.size.takeIf { it > 0 },
+                        if (browseKind == "artist" && browseSongs.isNotEmpty()) "播放全部" else "",
+                        { if (browseSongs.isNotEmpty()) playCollection(browseSongs.toList()) },
+                        actionIcon = "play",
+                        primaryAction = true,
+                        actionEdges = Modifier.focusAnchor(artistPlayAllFocus)
+                            .focusProperties {
+                                if (browseAlbums.isEmpty()) {
+                                    up = if (shellFocus.detailHeaderFocus.attached) shellFocus.detailHeaderFocus.requester else navTabFocus
                                 }
-                            } else {
-                                false
                             }
-                        },
-                )
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                                    focusSongSection(detailSongRowOffset(), firstSongFocus)
+                                    true
+                                } else if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+                                    if (browseAlbums.isNotEmpty()) focusAlbumShelf()
+                                    else {
+                                        focusDetailHeroTop()
+                                        true
+                                    }
+                                } else {
+                                    false
+                                }
+                            },
+                    )
+                    if (songs.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        PrismTrackHeader(showAlbum = browseKind != "album", showDuration = showBrowseDuration)
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .45f)))
+                    }
+                }
             }
             if (songs.isEmpty() && browseStatus.isNotBlank()) {
                 item { LoadingStatus(browseStatus, 13) }
@@ -625,6 +637,7 @@ private fun MainActivity.BrowseSubjectDetailView(
                     qualityTag = qualityTagOf(song),
                     showMv = song.pluginId in mvCapableIds,
                     favorite = song.key in libraryFavoriteKeys,
+                    showDuration = showBrowseDuration,
                     onFocus = {
                         shellFocus.detailFocusMemory.value = rowFocus to (detailSongRowOffset() + index)
                         if (index == browseSongs.lastIndex && browseMore && !browseLoading) loadBrowse(true)
@@ -669,102 +682,6 @@ private fun MainActivity.BrowseSubjectDetailView(
                             }
                             .focusProperties { down = shellFocus.miniFocus },
                         enabled = true,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
-@Composable
-private fun ColumnScope.ChartDetailView(
-    selectedChart: JSONObject,
-    libraryState: LibraryState,
-    mvCapableIds: Set<String>,
-    headUp: Modifier,
-    navTabFocus: FocusRequester,
-    shellFocus: PrismShellFocusState,
-    overlays: PrismOverlayState,
-    onCloseChartDetail: () -> Unit,
-) {
-    val activity = androidx.compose.ui.platform.LocalContext.current as MainActivity
-    val isTv = LocalDeviceProfile.current.isTv
-    PrismPageHead(selectedChart.optString("title").ifBlank { "榜单" }) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (activity.discoverySession.chartSongs.isNotEmpty()) {
-                PrismAction(
-                    "播放全部",
-                    { activity.playCollection(activity.discoverySession.chartSongs) },
-                    Modifier.focusAnchor(shellFocus.detailHeaderFocus).then(headUp),
-                    primary = true,
-                    icon = "play",
-                )
-                PrismAction(
-                    "随机播放",
-                    { activity.playCollection(activity.discoverySession.chartSongs, shuffle = true) },
-                    headUp,
-                    icon = "shuffle",
-                )
-            }
-            if (!isTv) {
-                PrismAction(
-                    "返回",
-                    onCloseChartDetail,
-                    headUp,
-                    icon = "back",
-                )
-            }
-        }
-    }
-    if (activity.discoverySession.chartSongs.isEmpty()) {
-        Box(
-            Modifier.size(0.dp)
-                .focusAnchor(shellFocus.detailLoadingFocus)
-                .focusProperties { up = navTabFocus }
-                .focusable(),
-        )
-        LoadingStatus(activity.discoverySession.chartDetailStatus, 13)
-    } else {
-        val chartFavoriteKeys = remember(libraryState.favorites) {
-            libraryState.favorites.mapTo(HashSet()) { it.key }
-        }
-        val chartSongs = activity.discoverySession.chartSongs
-        val chartSongKeys = remember(chartSongs) { uniqueComposeKeys(chartSongs) { it.key } }
-        val revealSpec = rememberEdgeBringIntoViewSpec(12.dp)
-        CompositionLocalProvider(
-            LocalBringIntoViewSpec provides revealSpec,
-            LocalFocusRevealInScroll provides true,
-        ) {
-            LazyColumn(
-                state = shellFocus.chartSongListState,
-                modifier = Modifier.weight(1f).viewportScrollFade(shellFocus.chartSongListState),
-                contentPadding = PaddingValues(vertical = 6.dp),
-            ) {
-                itemsIndexed(chartSongs, key = { index, song -> chartSongKeys.getOrNull(index) ?: "${song.key}#$index" }) { index, song ->
-                    val rowKey = chartSongKeys.getOrNull(index) ?: "${song.key}#$index"
-                    val rowFocus = if (index == 0) shellFocus.discoverEntryFocus.requester else shellFocus.trackFocus(rowKey)
-                    shellFocus.detailCardFocus["song:$rowKey"] = rowFocus
-                    PrismTrackRow(
-                        song,
-                        index,
-                        { activity.playSingle(song) },
-                        modifier = if (index == 0) {
-                            Modifier.focusAnchor(shellFocus.discoverEntryFocus).focusProperties {
-                                if (shellFocus.detailHeaderFocus.attached) up = shellFocus.detailHeaderFocus.requester
-                            }
-                        } else {
-                            Modifier.focusRequester(rowFocus)
-                        },
-                        current = activity.queue.getOrNull(activity.queueIndex)?.key == song.key,
-                        qualityTag = qualityTagOf(song),
-                        showMv = song.pluginId in mvCapableIds,
-                        favorite = song.key in chartFavoriteKeys,
-                        onFocus = { shellFocus.detailFocusMemory.value = rowFocus to index },
-                        onLongPress = { overlays.trackMenu = TrackMenuTarget(song, originFocus = "song:$rowKey") },
                     )
                 }
             }
@@ -942,7 +859,7 @@ private fun ColumnScope.DiscoverShelvesView(
                 state = shellFocus.discoverListState,
                 modifier = Modifier.fillMaxSize().padding(bottom = 10.dp).viewportScrollFade(shellFocus.discoverListState),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = maxOf(20.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
             ) {
                 if (recommendationSource != null) {
                     item(key = "discover-recommendations") {
@@ -992,7 +909,7 @@ private fun ColumnScope.DiscoverShelvesView(
                                 itemsIndexed(artistSeeds) { index, seed ->
                                     PrismSheetCard(
                                         seed.artist,
-                                        seed.data.optString("artistArtwork"),
+                                        seed.data.optString("artistArtwork").ifBlank { seed.artwork },
                                         "歌手作品 · ${seed.sourceLabel}",
                                         portrait = true,
                                         modifier = Modifier.focusRequester(seedCards[index])

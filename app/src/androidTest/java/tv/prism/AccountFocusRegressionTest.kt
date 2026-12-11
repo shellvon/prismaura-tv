@@ -833,13 +833,12 @@ class AccountFocusRegressionTest {
 
             focusLabel("云端多源测试平台1")
             dpadUntilFocused(KeyEvent.KEYCODE_DPAD_RIGHT, "云端多源测试平台8", maxSteps = 8)
-            val eighthNode = label("云端多源测试平台8", focused = true)
-            val bounds = Rect().also { eighthNode.getBoundsInScreen(it) }
             val screenWidth = targetContext.resources.displayMetrics.widthPixels
-            assertTrue(
-                "Offscreen cloud pill must horizontally scroll into visible screen bounds ($bounds vs width=$screenWidth)",
-                bounds.left >= 0 && bounds.right <= screenWidth && bounds.width() > 0,
-            )
+            await("offscreen cloud pill scrolled into bounds") {
+                val eighthNode = findLabelNode("云端多源测试平台8", focused = true) ?: return@await null
+                val bounds = Rect().also { eighthNode.getBoundsInScreen(it) }
+                bounds.takeIf { it.left >= 0 && it.right <= screenWidth && it.width() > 0 }
+            }
             // D-pad hover must NOT switch active cloud source until DPAD_CENTER commits.
             label("多源歌单1")
 

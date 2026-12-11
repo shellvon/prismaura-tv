@@ -26,6 +26,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -100,14 +101,15 @@ internal fun PrismActionMenu(
         ApplyPrismDialogWindow()
         val tier = LocalAuraVisualTier.current
         val deviceProfile = LocalDeviceProfile.current
+        val view = LocalView.current
         val windowFocused = LocalWindowInfo.current.isWindowFocused
         val inputMode = LocalInputModeManager.current
         LaunchedEffect(replacement != null) {
             if (replacement != null) hadReplacement = true
             else if (hadReplacement) {
                 hadReplacement = false
-                inputMode.requestKeyboardModeIfRemote(deviceProfile)
-                if (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch) return@LaunchedEffect
+                inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
+                if (view.isInTouchMode || (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) return@LaunchedEffect
                 val target = focusedRow.takeIf { it in enabledRows }?.let { rowFocus[it] } ?: closeFocus
                 withFrameNanos { }
                 if (!target.requestAfterScroll { }) closeFocus.requestAfterScroll { }
@@ -118,16 +120,17 @@ internal fun PrismActionMenu(
             previousCount = orderedActions.size
             if (replacement == null && !closing && focusedRow >= 0 && (changed || focusedRow !in enabledRows)) {
                 repeat(2) { withFrameNanos { } }
-                if (!closing && !(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
+                if (!closing && !view.isInTouchMode && !(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
                     (first?.let { rowFocus.getOrNull(it) } ?: closeFocus).requestFocus()
                 }
             }
         }
         LaunchedEffect(windowFocused) {
             if (windowFocused && !closing && replacement == null) {
-                inputMode.requestKeyboardModeIfRemote(deviceProfile)
+                inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
+                if (view.isInTouchMode || (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) return@LaunchedEffect
                 withFrameNanos { }
-                if (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch) return@LaunchedEffect
+                if (view.isInTouchMode || (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) return@LaunchedEffect
                 if (focusedRow in enabledRows) rowFocus[focusedRow].requestAfterScroll { }
                 else runCatching { (first?.let { rowFocus[it] } ?: closeFocus).requestFocus() }
             }
@@ -138,7 +141,7 @@ internal fun PrismActionMenu(
             }
             repeat(2) { withFrameNanos {} }
             if (closing) return@LaunchedEffect
-            if (!(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch) && focusedRow !in enabledRows) {
+            if (!view.isInTouchMode && !(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch) && focusedRow !in enabledRows) {
                 runCatching { (first?.let { rowFocus[it] } ?: closeFocus).requestFocus() }
             }
         }
@@ -179,7 +182,6 @@ internal fun PrismActionMenu(
                         }
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .45f)))
-                    val edgeFade = c.panel.copy(alpha = if (tier == AuraVisualTier.Rich) .92f else 1f)
                     val revealSpec = rememberEdgeBringIntoViewSpec(
                         topMargin = if (showSections) 36.dp else 12.dp,
                         bottomMargin = 12.dp,
@@ -192,6 +194,7 @@ internal fun PrismActionMenu(
                         ) {
                             Column(
                                 Modifier.fillMaxWidth()
+                                    .viewportScrollFade(scroll, topFade = 16.dp, bottomFade = 16.dp)
                                     .verticalScroll(scroll)
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -222,22 +225,18 @@ internal fun PrismActionMenu(
                                 }
                             }
                         }
-                        if (scroll.canScrollBackward) {
-                            Box(
-                                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(12.dp)
-                                    .background(Brush.verticalGradient(listOf(edgeFade, Color.Transparent))),
-                            )
-                        }
-                        if (scroll.canScrollForward) {
-                            Box(
-                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(12.dp)
-                                    .background(Brush.verticalGradient(listOf(Color.Transparent, edgeFade))),
-                            )
-                        }
                     }
-                        Text(visibleNotice.ifBlank { "↑ ↓ 选择 · 确定执行 · 返回关闭" },
-                            color = if (visibleNotice.isBlank()) c.muted else c.foreground, fontSize = 12.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().heightIn(min = 16.dp))
+                        val inTouchMode = deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch
+                        if (!inTouchMode || visibleNotice.isNotBlank()) {
+                            Text(
+                                visibleNotice.ifBlank { "↑ ↓ 选择 · 确定执行 · 返回关闭" },
+                                color = if (visibleNotice.isBlank()) c.muted else c.foreground,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 16.dp),
+                            )
+                        }
                     }
                 }
             }

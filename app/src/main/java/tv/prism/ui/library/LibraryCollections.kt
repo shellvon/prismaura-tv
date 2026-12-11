@@ -141,7 +141,7 @@ internal fun ColumnScope.LibraryCollections(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(bottom = 10.dp).viewportScrollFade(listState),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = maxOf(24.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
                 ) {
                     itemsIndexed(subjectRows, key = { index, _ -> subjectRowKeys[index] }) {
                         rowIndex,
@@ -207,7 +207,7 @@ internal fun ColumnScope.LibraryCollections(
                     Modifier.fillMaxSize().padding(bottom = 10.dp).viewportScrollFade(listState),
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = maxOf(24.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
                 ) {
                     itemsIndexed(playlists.chunked(cols), key = { _, row -> "local:${row.first().id}" }) {
                         rowIndex,

@@ -54,8 +54,10 @@ interface RemoteControls {
   "search-retry": HTMLButtonElement;
   "sheet-close": HTMLButtonElement;
   "sheet-import-btn": HTMLButtonElement;
+  "sheet-import-foot": HTMLParagraphElement;
   "sheet-source-pick": HTMLButtonElement;
   "sources-fold": HTMLButtonElement;
+  "sources-manage-bar": HTMLDivElement;
   "sources-subs-btn": HTMLButtonElement;
   "sources-update": HTMLButtonElement;
   "tab-cloud": HTMLButtonElement;

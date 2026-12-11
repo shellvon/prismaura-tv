@@ -324,6 +324,7 @@ internal fun MainActivity.SearchTabHost(
         mvCapableIds,
         focus,
         actions,
+        searchNotice = status,
     )
 }
 

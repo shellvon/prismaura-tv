@@ -655,7 +655,12 @@ internal fun AccountFeedPage(
                 Spacer(Modifier.weight(1f))
                 if (hasItems) {
                     Text(
-                        if (type.isPlaylistFeed) "长按确定键：收藏歌单" else "长按确定键：收藏 / 队列 / 找歌手",
+                        when {
+                            deviceProfile.touchFirst && type.isPlaylistFeed -> "长按或点 ⋯：收藏歌单"
+                            deviceProfile.touchFirst -> "点 ⋯ 或长按：收藏 / 队列 / 找歌手"
+                            type.isPlaylistFeed -> "长按确定键：收藏歌单"
+                            else -> "长按确定键：收藏 / 队列 / 找歌手"
+                        },
                         color = c.muted,
                         fontSize = 12.sp,
                     )
@@ -786,7 +791,7 @@ internal fun AccountFeedPage(
                             Modifier.weight(1f).padding(bottom = 10.dp).viewportScrollFade(listState),
                             state = listState,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = maxOf(24.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
                         ) {
                             itemsIndexed(playlistRows, key = { rowIndex, _ -> playlistRowKeys[rowIndex] }) { rowIndex, row ->
                                 Row(
@@ -878,7 +883,7 @@ internal fun AccountFeedPage(
                     LazyColumn(
                         Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).viewportScrollFade(listState),
                         state = listState,
-                        contentPadding = PaddingValues(vertical = 10.dp),
+                        contentPadding = PaddingValues(top = 10.dp, bottom = maxOf(10.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
                     ) {
                         itemsIndexed(songs, key = { index, _ -> songKeys[index] }) { index, song ->
                             val rowFocus = trackFocus(song.key)

@@ -87,6 +87,17 @@ export function bindControlsEvents() {
       nowCoverImg.hidden = true;
     });
   }
+  document.addEventListener("keydown", function(event){
+    if (event.key === "Tab" || event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight"){
+      document.body.setAttribute("data-kbd", "true");
+    }
+  }, true);
+  document.addEventListener("pointerdown", function(){
+    document.body.removeAttribute("data-kbd");
+  }, true);
+  document.addEventListener("touchstart", function(){
+    document.body.removeAttribute("data-kbd");
+  }, true);
   document.addEventListener("load", function(event){
     var img = event.target as HTMLElement | null;
     if (img && img.tagName === "IMG" && img.parentElement && (img.parentElement.classList.contains("result-cover") || img.parentElement.classList.contains("feed-playlist-mono"))){

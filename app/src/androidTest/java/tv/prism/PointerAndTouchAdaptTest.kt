@@ -51,6 +51,8 @@ import tv.prism.library.SavedSubject
 import tv.prism.library.Song
 import tv.prism.lyrics.LyricLine
 import tv.prism.lyrics.LyricStatus
+import tv.prism.playback.ActiveQueue
+import tv.prism.playback.PlaybackOrder
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.ResumeStore
 import tv.prism.sources.Plugin
@@ -253,10 +255,22 @@ class PointerAndTouchAdaptTest {
                 activity.lyricJob?.cancel()
                 activity.lyricToken++
                 activity.resetStream(activity.controller)
-                activity.queue = emptyList()
-                activity.queueIndex = 0
+                ActiveQueue.songs = emptyList()
+                ActiveQueue.order = PlaybackOrder()
+                ActiveQueue.index = -1
+                ActiveQueue.phase = PlaybackPhase.Connecting
+                ActiveQueue.source = null
+                ActiveQueue.failureDetail = ""
                 activity.playing = false
                 activity.playerOpen = false
+            }
+            await("player stream cleared") {
+                var cleared = false
+                instrumentation.runOnMainSync {
+                    val c = activity.controller
+                    cleared = c == null || (c.mediaItemCount == 0 && !activity.streamSeekable)
+                }
+                true.takeIf { cleared }
             }
             instrumentation.setInTouchMode(false)
             await("initial keyboard mode ready") {
@@ -469,6 +483,7 @@ class PointerAndTouchAdaptTest {
     private fun injectTouchTap(x: Float, y: Float) {
         val downAt = SystemClock.uptimeMillis()
         injectTouchEvent(downAt, downAt, MotionEvent.ACTION_DOWN, x, y)
+        SystemClock.sleep(25)
         val upAt = SystemClock.uptimeMillis()
         injectTouchEvent(downAt, upAt, MotionEvent.ACTION_UP, x, y)
     }
@@ -1255,12 +1270,15 @@ class PointerAndTouchAdaptTest {
             label("测试专辑5", focused = true)
 
             sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
-            label("ALBUM / 专辑")
+            label("专辑")
             label("播放全部", focused = true)
             sendKey(KeyEvent.KEYCODE_BACK)
             label("测试专辑5", focused = true)
 
             // Local playlists grid (3 columns): row 2 item #5 detail -> Back restores focus onto #5.
+            focusLabel("歌单")
+            sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("测试歌单1")
             focusLabel("歌单")
             sendKey(KeyEvent.KEYCODE_DPAD_DOWN)
             label("测试歌单1", focused = true)
@@ -1953,17 +1971,17 @@ class PointerAndTouchAdaptTest {
             }
             val phoneBtnBounds = Rect().also { phoneBtn.getBoundsInScreen(it) }
             injectTouchTap(phoneBtnBounds.exactCenterX(), phoneBtnBounds.exactCenterY())
-            for (expected in listOf("聚会点歌模式", "隐藏二维码", "结束遥控")) {
+            for (expected in listOf("聚会点歌模式", "后台运行", "结束遥控")) {
                 val b = Rect().also { label(expected).getBoundsInScreen(it) }
                 assertTrue(
                     "PhoneConnectionDialog '$expected' clipped in 540x960: $b",
                     b.width() > 0 && b.height() > 0 && b.left >= 0 && b.right <= 540 && b.top >= 0 && b.bottom <= 960,
                 )
             }
-            val hideQrBounds = Rect().also { label("隐藏二维码").getBoundsInScreen(it) }
+            val hideQrBounds = Rect().also { label("后台运行").getBoundsInScreen(it) }
             injectTouchTap(hideQrBounds.exactCenterX(), hideQrBounds.exactCenterY())
             await("PhoneConnectionDialog closed") {
-                true.takeIf { findLabelNode("隐藏二维码", focused = false) == null }
+                true.takeIf { findLabelNode("后台运行", focused = false) == null }
             }
 
             // Switch to Library -> enter Manage Mode -> verify 退出管理 stays strictly inside 540px width.
@@ -2167,7 +2185,7 @@ class PointerAndTouchAdaptTest {
             }
             label("首选音质")
             focusLabel("首选音质")
-            repeat(3) {
+            repeat(2) {
                 sendKey(KeyEvent.KEYCODE_DPAD_DOWN)
                 instrumentation.waitForIdleSync()
             }
@@ -2347,7 +2365,9 @@ class PointerAndTouchAdaptTest {
             label("播放进度", focused = true)
 
             // 1) Standard mode: tap a non-active visible lyric line -> seeks with calibration (+500ms).
-            val line4Bounds = Rect().also { label("歌词第 04 句").getBoundsInScreen(it) }
+            var line4Bounds = Rect().also { label("歌词第 04 句").getBoundsInScreen(it) }
+            delay(150)
+            line4Bounds = Rect().also { label("歌词第 04 句").getBoundsInScreen(it) }
             injectTouchTap(line4Bounds.exactCenterX(), line4Bounds.exactCenterY())
             await("Standard tap line 04 seeks to 24500ms") {
                 true.takeIf { host.activity.positionMs == 24_500L }

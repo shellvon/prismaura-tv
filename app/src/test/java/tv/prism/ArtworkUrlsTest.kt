@@ -159,5 +159,9 @@ class ArtworkUrlsTest {
             colors,
         )
         assertEquals("路径匹配（src/**/*.kt）：示例 https://example.com/sub.json 保留", globAndUrlInCode.text)
+
+        assertEquals("弋川", Discovery.primaryArtistName("弋川, 陈奕楠, 张三"))
+        assertEquals("周杰伦", Discovery.primaryArtistName("周杰伦 / 费玉清"))
+        assertEquals("Taylor Swift", Discovery.primaryArtistName("Taylor Swift feat. Bon Iver"))
     }
 }

@@ -669,9 +669,7 @@ internal fun LibraryPage(
                             style = LibraryActionStyle.Quiet,
                         )
                     } else if (!showingCloud) {
-                        // Only the actions this category supports are shown;
-                        // in empty lists they stay in place, disabled.
-                        if (!showingSubjects && !showingPlaylists) {
+                        if (!showingSubjects && !showingPlaylists && canPlayAll) {
                             LibraryToolbarAction(
                                 "播放全部",
                                 { actions.playAll(songs) },
@@ -684,8 +682,8 @@ internal fun LibraryPage(
                                             }
                                         else Modifier
                                     ),
-                                style = if (canPlayAll) LibraryActionStyle.Primary else LibraryActionStyle.Standard,
-                                enabled = canPlayAll,
+                                style = LibraryActionStyle.Primary,
+                                enabled = true,
                                 icon = "play",
                             )
                         }
@@ -724,26 +722,28 @@ internal fun LibraryPage(
                                 icon = "import",
                             )
                         }
-                        LibraryToolbarAction(
-                            "管理",
-                            { actions.enterManage() },
-                            Modifier.focusAnchor(focus.header)
-                                .then(headerEdges)
-                                .focusProperties {
-                                    right = FocusRequester.Cancel
-                                    when {
-                                        showingPlaylists && focus.importPlaylist.attached ->
-                                            left = focus.importPlaylist.requester
-                                        canFind && filterButton.attached ->
-                                            left = filterButton.requester
-                                        firstAction === focus.header ->
-                                            left = focus.tabs.getValue(libraryTabKey).requester
-                                    }
-                                },
-                            style = LibraryActionStyle.Quiet,
-                            enabled = canManage,
-                            icon = "checklist",
-                        )
+                        if (canManage) {
+                            LibraryToolbarAction(
+                                "管理",
+                                { actions.enterManage() },
+                                Modifier.focusAnchor(focus.header)
+                                    .then(headerEdges)
+                                    .focusProperties {
+                                        right = FocusRequester.Cancel
+                                        when {
+                                            showingPlaylists && focus.importPlaylist.attached ->
+                                                left = focus.importPlaylist.requester
+                                            canFind && filterButton.attached ->
+                                                left = filterButton.requester
+                                            firstAction === focus.header ->
+                                                left = focus.tabs.getValue(libraryTabKey).requester
+                                        }
+                                    },
+                                style = LibraryActionStyle.Quiet,
+                                enabled = true,
+                                icon = "checklist",
+                            )
+                        }
                     }
                 }
                 @OptIn(ExperimentalLayoutApi::class)
@@ -752,12 +752,14 @@ internal fun LibraryPage(
                     actions = renderActions,
                     onTabsFocusCleared = { pendingKeyTabId = null },
                 )
+                val emptyNoToolbarActions = !showingCloud && firstAction == null && !canManage
                 Text(
                     when {
-                        libraryManage -> "确定键选择条目 · 返回键退出管理"
-                        showingCloud && cloudNeedsLoginOnly -> "左右切换分类 · 确定键或下键前往登录同步云端"
-                        showingCloud -> "左右切换分类 · 确定键进入推荐或打开歌单 · 长按收藏歌单"
-                        else -> "左右切换分类 · 确定键进入右侧操作 · 长按打开菜单"
+                        libraryManage -> if (deviceProfile.touchFirst) "点击勾选条目 · 点完成退出管理" else "确定键选择条目 · 返回键退出管理"
+                        showingCloud && cloudNeedsLoginOnly -> if (deviceProfile.touchFirst) "轻点下方按钮前往登录并同步云端曲库" else "左右切换分类 · 确定键或下键前往登录同步云端"
+                        showingCloud -> if (deviceProfile.touchFirst) "轻点进入推荐或打开歌单 · 长按或点 ⋯ 收藏歌单" else "左右切换分类 · 确定键进入推荐或打开歌单 · 长按收藏歌单"
+                        emptyNoToolbarActions -> if (deviceProfile.touchFirst) "轻点下方按钮前往发现页挑选" else "左右切换分类 · 确定键或下键前往发现页挑选"
+                        else -> if (deviceProfile.touchFirst) "轻点播放或打开详情 · 点 ⋯ 或长按打开更多操作" else "左右切换分类 · 确定键进入右侧操作 · 长按打开菜单"
                     },
                     color = c.muted,
                     fontSize = 11.sp,
@@ -966,8 +968,13 @@ internal fun ColumnScope.LibraryTrackList(
     val c = LocalPrismColors.current
     val selectAllAnchor = remember { FocusAnchor() }
     Spacer(Modifier.height(8.dp))
+    val pageMaxWidth = tv.prism.ui.widgets.LocalPageBodyWidth.current
+    val showLibraryDuration = remember(pageMaxWidth, songs) {
+        pageMaxWidth >= 600.dp && songs.any { it.durationSeconds > 0 }
+    }
     PrismTrackHeader(
         managing = managing,
+        showDuration = showLibraryDuration,
         allSelected = allSelected,
         onToggleSelectAll = if (managing && songs.isNotEmpty()) onToggleSelectAll else null,
         selectAllModifier = Modifier
@@ -1003,7 +1010,7 @@ internal fun ColumnScope.LibraryTrackList(
             LazyColumn(
                 Modifier.weight(1f).padding(top = 4.dp, bottom = 10.dp).viewportScrollFade(listState),
                 state = listState,
-                contentPadding = PaddingValues(vertical = 6.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = maxOf(6.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)),
             ) {
                 itemsIndexed(songs, key = { index, _ -> rowKeys[index] }) { index, song ->
                 val rowFocus = if (index == 0) entry.requester else trackFocus(song.key)
@@ -1029,6 +1036,7 @@ internal fun ColumnScope.LibraryTrackList(
                     current = currentSongKey == song.key,
                     showMv = song.pluginId in mvCapableIds,
                     favorite = song.key in favoriteKeys,
+                    showDuration = showLibraryDuration,
                     onLongPress = rowMenu,
                     selected = if (managing) song.key in selectedKeys else null,
                     highlight = highlight,

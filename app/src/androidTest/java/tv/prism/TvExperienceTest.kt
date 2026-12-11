@@ -440,15 +440,18 @@ class TvExperienceTest {
             }
             val pausedHud = label("播放")
             val pausedBounds = Rect().also { pausedHud.getBoundsInScreen(it) }
-            assertEquals("Paused HUD should be a square circular emblem", pausedBounds.width(), pausedBounds.height())
-            assertTrue(nodes().none { it.text?.toString()?.contains("已暂停") == true })
+            assertTrue(
+                "Paused HUD should be a top-right capsule pill (bounds=$pausedBounds)",
+                pausedBounds.width() > pausedBounds.height() &&
+                    pausedBounds.top < context.resources.displayMetrics.heightPixels / 4,
+            )
+            label("已暂停 · 按确定继续")
 
             instrumentation.runOnMainSync { activity.playing = true }
             val resumedHud = label("暂停")
             val resumedBounds = Rect().also { resumedHud.getBoundsInScreen(it) }
             assertEquals("Resumed HUD should be a square circular emblem", resumedBounds.width(), resumedBounds.height())
-            assertEquals("Pause and play emblems must stay horizontally centered", pausedBounds.centerX(), resumedBounds.centerX())
-            assertEquals("Pause and play emblems must stay vertically centered", pausedBounds.centerY(), resumedBounds.centerY())
+            assertTrue(nodes().none { it.text?.toString()?.contains("已暂停") == true })
             assertTrue(nodes().none { it.text?.toString() == "继续播放" })
 
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -512,7 +515,7 @@ class TvExperienceTest {
             assertTrue(generateSequence(remote) { it.parent }.first { it.isClickable }
                 .performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            label("隐藏二维码", focused = true)
+            label("后台运行", focused = true)
             assertTrue(instrumentation.uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
             label("手机遥控", focused = true)
@@ -661,25 +664,38 @@ class TvExperienceTest {
                 await("rename field") { nodes().firstOrNull { it.className == "android.widget.EditText" && it.isFocused } }
                 label("手机代填歌单名称")
             }
+            suspend fun awaitDialogClosedToMenu() {
+                await("action menu regained window focus") {
+                    val windowsFocused = instrumentation.uiAutomation.windows?.any {
+                        it.isFocused && it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                            it.root?.packageName == context.packageName
+                    } == true
+                    true.takeIf { windowsFocused && nodes().none { it.text?.toString() == "取消" } }
+                }
+            }
             openRename()
             val cancel = label("取消")
             assertTrue(generateSequence(cancel) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            awaitDialogClosedToMenu()
             label("重命名歌单", focused = true)
             openRename()
             instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            awaitDialogClosedToMenu()
             label("重命名歌单", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             label("删除歌单", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             label("取消", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitDialogClosedToMenu()
             label("删除歌单", focused = true)
             assertEquals(1, library.state.value.playlists.size)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             label("取消", focused = true)
             assertTrue(instrumentation.uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+            awaitDialogClosedToMenu()
             label("删除歌单", focused = true)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
@@ -713,6 +729,9 @@ class TvExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             assertTrue(instrumentation.uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+            await("choice popup closed after back") {
+                true.takeIf { activity.hasWindowFocus() && nodes().none { it.text?.toString() == "无损优先" } }
+            }
             label("首选音质", focused = true)
             assertEquals(before, activity.quality)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -721,6 +740,9 @@ class TvExperienceTest {
             val option = generateSequence(label(names.getValue(next))) { it.parent }.first { it.isClickable }
             assertTrue(option.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("choice popup closed after select") {
+                true.takeIf { activity.hasWindowFocus() && nodes().none { it.text?.toString() == "无损优先" } }
+            }
             label("首选音质", focused = true)
             assertEquals(next, activity.quality)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -847,10 +869,26 @@ class TvExperienceTest {
             assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             label("推荐歌单", focused = true)
             instrumentation.setInTouchMode(false)
+            var inTouch = false
+            instrumentation.runOnMainSync { inTouch = activity.window.decorView.isInTouchMode }
+            if (inTouch) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                await("exited touch mode") {
+                    var leftTouch = false
+                    instrumentation.runOnMainSync { leftTouch = !activity.window.decorView.isInTouchMode }
+                    true.takeIf { leftTouch }
+                }
+            }
             instrumentation.waitForIdleSync()
+            suspend fun awaitPickerClosed() {
+                await("recommendation picker closed") {
+                    true.takeIf { activity.hasWindowFocus() && nodes().none { it.text?.toString() == sources[0].displayName } }
+                }
+            }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             label(sources[1].displayName, focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            awaitPickerClosed()
             label("推荐歌单", focused = true)
             assertEquals(sources[1].id, activity.recommendationPluginId)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -858,11 +896,13 @@ class TvExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             label(sources[2].displayName, focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            awaitPickerClosed()
             label("推荐歌单", focused = true)
             assertEquals(sources[2].id, activity.recommendationPluginId)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             label(sources[2].displayName, focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitPickerClosed()
             label("推荐歌单", focused = true)
             assertEquals(sources[2].id, activity.recommendationPluginId)
         } finally {
@@ -929,7 +969,7 @@ class TvExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             label("查看歌手")
             fun headerTop() = Rect().also { labelBounds ->
-                nodes().first { it.text?.toString() == song.artist }.getBoundsInScreen(labelBounds)
+                nodes().first { it.text?.toString() == song.title }.getBoundsInScreen(labelBounds)
             }.top
             delay(450)
             var top = headerTop()
@@ -1165,18 +1205,24 @@ class TvExperienceTest {
                 assertNotNull("$name should expose its current state", originalState)
                 repeat(2) { index ->
                     val bounds = Rect().also { label(name).getBoundsInScreen(it) }
-                    val now = android.os.SystemClock.uptimeMillis()
-                    for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
-                        val event = android.view.MotionEvent.obtain(now, now + if (action == android.view.MotionEvent.ACTION_UP) 60 else 0,
-                            action, bounds.exactCenterX(), bounds.exactCenterY(), 0).apply {
-                            this.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                        }
-                        try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) }
-                        finally { event.recycle() }
+                    val downAt = android.os.SystemClock.uptimeMillis()
+                    val downEvent = android.view.MotionEvent.obtain(downAt, downAt, android.view.MotionEvent.ACTION_DOWN,
+                        bounds.exactCenterX(), bounds.exactCenterY(), 0).apply {
+                        this.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
                     }
+                    try { assertTrue(instrumentation.uiAutomation.injectInputEvent(downEvent, true)) }
+                    finally { downEvent.recycle() }
+                    delay(45)
+                    val upEvent = android.view.MotionEvent.obtain(downAt, android.os.SystemClock.uptimeMillis(), android.view.MotionEvent.ACTION_UP,
+                        bounds.exactCenterX(), bounds.exactCenterY(), 0).apply {
+                        this.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    }
+                    try { assertTrue(instrumentation.uiAutomation.injectInputEvent(upEvent, true)) }
+                    finally { upEvent.recycle() }
                     await<Boolean>("$name touch ${index + 1} updates its value") {
                         true.takeIf { state()?.let { if (index == 0) it != originalState else it == originalState } == true }
                     }
+                    delay(40)
                 }
             }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
@@ -2592,6 +2638,14 @@ class TvExperienceTest {
                 activity.playerOpen = true
             }
             label("播放进度", focused = true)
+            await("player ready for long-press key") {
+                var ready = false
+                instrumentation.runOnMainSync {
+                    ready = activity.hasWindowFocus() && !activity.window.decorView.isInTouchMode
+                }
+                if (!ready) instrumentation.setInTouchMode(false)
+                true.takeIf { ready }
+            }
 
             // Long-press OK on the player to open TrackActionsMenu (PrismActionMenu).
             val downAt = android.os.SystemClock.uptimeMillis()
@@ -3336,13 +3390,14 @@ class TvExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            label("音源档位")
+            label("添加到歌单 / 更多")
 
             // Walk up to row 0 (音源档位 on Level 1), press DPAD_UP to focus 关闭菜单, and press OK to close PlayerMenu!
             repeat(6) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP) }
+            label("音源档位")
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            await("PlayerMenu closed via D-pad on 关闭菜单") { true.takeIf { nodes().none { it.text?.toString() == "音源档位" } } }
+            await("PlayerMenu closed via D-pad on 关闭菜单") { true.takeIf { nodes().none { it.text?.toString() == "极光电台" } } }
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

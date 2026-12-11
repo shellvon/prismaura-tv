@@ -128,6 +128,7 @@ function applyHostLabels(s: RemoteSnapshot){
   navigationState.appliedHostLabel = host;
   if ($("open-tv-search-text")) $("open-tv-search-text").textContent = "打开" + host + "搜索页";
   if ($("sheet-import-btn")) $("sheet-import-btn").textContent = "导入到" + host + "歌单";
+  if ($("sheet-import-foot")) $("sheet-import-foot").textContent = "链接交给对应音源解析；私有歌单需先配置对应音源的 Cookie。导入成功后将保存在" + host + "「我的 → 歌单」中。";
   if ($("settings-page-eyebrow")) $("settings-page-eyebrow").textContent = host + "页面";
   if ($("settings-quick-hint")) $("settings-quick-hint").textContent = "切页与配色会实时同步到" + host + "，播放不会中断";
   var shelvesBtnSmall = $("home-shelves") && $("home-shelves").querySelector("small");
