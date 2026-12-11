@@ -292,4 +292,39 @@ class CencMp4DataSourceUnitTest {
         val plan = CencMp4Parser.parseMoov(moov, 0L) as CencMp4Plan.Decrypted
         assertArrayEquals(concat(s0, s1, s2), decryptSampleSpan(plan, file, moov.size + 8, encryptedSamples.size))
     }
+
+    @Test
+    fun parseMoovRejectsTruncatedOrIncompleteSencWithoutPatchingTrackHeaders() {
+        val stsd = fullBox("stsd", 0, 0, concat(byteArrayOf(0, 0, 0, 1), buildEncryptedAudioEntry("mp4a", ByteArray(0), ivSize = 8)))
+        val stsz = fullBox("stsz", 0, 0, ByteArray(16).apply {
+            writeBe32(this, 0, 0); writeBe32(this, 4, 2); writeBe32(this, 8, 16); writeBe32(this, 12, 16)
+        })
+        val stsc = fullBox("stsc", 0, 0, ByteArray(16).apply {
+            writeBe32(this, 0, 1); writeBe32(this, 4, 1); writeBe32(this, 8, 2); writeBe32(this, 12, 1)
+        })
+        val stco = fullBox("stco", 0, 0, ByteArray(8).apply { writeBe32(this, 0, 1); writeBe32(this, 4, 512) })
+        val iv0 = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+
+        fun moovWithSenc(flags: Int, sencBody: ByteArray): ByteArray {
+            val senc = fullBox("senc", 0, flags, sencBody)
+            return box("moov", box("trak", box("mdia", box("minf", box("stbl", concat(stsd, stsz, stsc, stco, senc))))))
+        }
+
+        // 1. Sample IV truncated (declares 2 samples with 8-byte IV each, only 1 IV + 3 bytes provided)
+        assertEquals(
+            CencMp4Plan.Passthrough,
+            CencMp4Parser.parseMoov(moovWithSenc(0, concat(byteArrayOf(0, 0, 0, 2), iv0, byteArrayOf(1, 2, 3))), 0L),
+        )
+        // 2. Subsample table truncated mid-entry
+        val truncatedSub = ByteArray(2 + 4).apply { writeBe16(this, 0, 1); writeBe16(this, 2, 4) } // missing 2 bytes of encBytes
+        assertEquals(
+            CencMp4Plan.Passthrough,
+            CencMp4Parser.parseMoov(moovWithSenc(0x02, concat(byteArrayOf(0, 0, 0, 1), iv0, truncatedSub)), 0L),
+        )
+        // 3. senc declares fewer entries than encrypted sampleCount
+        assertEquals(
+            CencMp4Plan.Passthrough,
+            CencMp4Parser.parseMoov(moovWithSenc(0, concat(byteArrayOf(0, 0, 0, 1), iv0)), 0L),
+        )
+    }
 }

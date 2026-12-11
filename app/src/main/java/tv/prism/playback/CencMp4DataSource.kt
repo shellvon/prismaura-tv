@@ -168,14 +168,19 @@ internal object CencMp4Parser {
         ) ?: return false
 
         val senc = findDirectChild(src, stblPayload, stblEnd, BOX_SENC)
+        val savedRunCount = runs.size()
         if (senc != null) {
-            parseSenc(src, senc.payloadOff, senc.end, encEntries, sampleOffsets, sampleSizes, sampleSdis, runs)
+            if (!parseSenc(src, senc.payloadOff, senc.end, encEntries, sampleOffsets, sampleSizes, sampleSdis, runs)) {
+                runs.truncate(savedRunCount)
+                return false
+            }
         } else {
             // Handle constant-IV CENC tracks where senc is omitted.
             for (i in 0 until sampleCount) {
                 val entry = encEntries[sampleSdis[i]] ?: continue
                 if (entry.defaultIsEncrypted == 0) continue
                 if (entry.defaultIvSize != 0 || entry.defaultConstantIv == null) {
+                    runs.truncate(savedRunCount)
                     throw UnsupportedAudioEncryptionException("当前 CENC 音频缺少样本加密表")
                 }
                 val size = sampleSizes[i]
@@ -291,16 +296,18 @@ internal object CencMp4Parser {
         sampleSizes: IntArray,
         sampleSdis: IntArray,
         runs: RunCollector,
-    ) {
-        if (payloadOff + 8 > end) return
+    ): Boolean {
+        if (payloadOff + 8 > end) return false
         val flags = u32(src, payloadOff).toInt() and 0x00FFFFFF
         val hasSubsamples = (flags and 0x02) != 0
-        val sencCount = minOf(u32(src, payloadOff + 4), sampleSizes.size.toLong()).toInt()
+        val rawSencCount = u32(src, payloadOff + 4)
+        if (rawSencCount > sampleSizes.size.toLong()) return false
+        val sencCount = rawSencCount.toInt()
         var cursor = payloadOff + 8
         for (i in 0 until sencCount) {
             val entry = encEntries[sampleSdis[i]] ?: continue
             val ivBytes = if (entry.defaultIvSize > 0) {
-                if (cursor + entry.defaultIvSize > end) break
+                if (cursor + entry.defaultIvSize > end) return false
                 src.copyOfRange(cursor, cursor + entry.defaultIvSize).also { cursor += entry.defaultIvSize }
             } else {
                 entry.defaultConstantIv ?: ByteArray(16)
@@ -310,15 +317,17 @@ internal object CencMp4Parser {
             val sampleSize = sampleSizes[i]
 
             if (hasSubsamples) {
-                if (cursor + 2 > end) break
+                if (cursor + 2 > end) return false
                 val subCount = u16(src, cursor)
                 cursor += 2
                 var pos = sampleStart
                 var ctrOffset = 0
                 for (s in 0 until subCount) {
-                    if (cursor + 6 > end) break
+                    if (cursor + 6 > end) return false
                     val clearBytes = u16(src, cursor)
-                    val encBytes = u32(src, cursor + 2).toInt()
+                    val encBytesLong = u32(src, cursor + 2)
+                    if (encBytesLong > Int.MAX_VALUE) return false
+                    val encBytes = encBytesLong.toInt()
                     cursor += 6
                     pos += clearBytes
                     if (entry.defaultIsEncrypted != 0 && encBytes > 0) {
@@ -331,6 +340,11 @@ internal object CencMp4Parser {
                 runs.add(sampleStart, sampleStart + sampleSize.toLong(), iv16, 0)
             }
         }
+        for (i in sencCount until sampleSizes.size) {
+            val entry = encEntries[sampleSdis[i]]
+            if (entry != null && entry.defaultIsEncrypted != 0) return false
+        }
+        return true
     }
 
     private fun parseStsz(src: ByteArray, payloadOff: Int, end: Int): IntArray? {
@@ -528,6 +542,12 @@ internal object CencMp4Parser {
         private var ends = LongArray(64)
         private var ivs = ByteArray(64 * 16)
         private var ctrOffsets = IntArray(64)
+
+        fun size(): Int = count
+
+        fun truncate(newCount: Int) {
+            if (newCount < count) count = newCount
+        }
 
         fun add(start: Long, end: Long, iv16: ByteArray, ctrOffset: Int) {
             if (end <= start) return
