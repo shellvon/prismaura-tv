@@ -207,8 +207,12 @@ internal fun computeFullVisualStageMetrics(
     }
     val bottomDeckPad = if (compact) 14.dp else 24.dp
     val railHitH = if (touchFirst) 32.dp else 20.dp
-    val metaTextH = 20.dp * effFont
-    val bottomReserve = insetBottom + bottomDeckPad + railHitH + 4.dp + metaTextH + 10.dp
+    val metaTextH = if (touchFirst) {
+        if (compact) 38.dp else 46.dp
+    } else {
+        20.dp * effFont
+    }
+    val bottomReserve = insetBottom + bottomDeckPad + railHitH + 6.dp + metaTextH + 10.dp
     val usable = (stageHeight - topReserve - bottomReserve).coerceAtLeast(110.dp)
     return FullVisualStageMetrics(
         compactStage = compact,
@@ -226,26 +230,45 @@ private fun ImmersionTouchDeckButton(
     icon: String,
     label: String,
     primary: Boolean = false,
+    compact: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val c = LocalPrismColors.current
     val currentOnClick by rememberUpdatedState(onClick)
-    val size = if (primary) 38.dp else 34.dp
+    val size = when {
+        compact && primary -> 38.dp
+        compact -> 34.dp
+        primary -> 46.dp
+        else -> 40.dp
+    }
+    val iconSize = when {
+        compact && primary -> 15.dp
+        compact -> 14.dp
+        primary -> 18.dp
+        else -> 16.dp
+    }
     Box(
         Modifier.size(size)
             .focusProperties { canFocus = false }
             .clip(CircleShape)
-            .background(if (primary) c.accent.copy(alpha = .16f) else c.panel.copy(alpha = .58f))
-            .border(1.dp, c.accent.copy(alpha = if (primary) .52f else .22f), CircleShape)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .semantics(mergeDescendants = true) {
-                contentDescription = label
-                onClick(label = label) { currentOnClick(); true }
-            }
-            .pointerTapWithPress { currentOnClick() },
+            .background(if (primary) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .62f))
+            .border(1.dp, c.accent.copy(alpha = if (primary) .55f else .24f), CircleShape)
+            .then(
+                if (enabled) {
+                    Modifier.pointerHoverIcon(PointerIcon.Hand)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = label
+                            onClick(label = label) { currentOnClick(); true }
+                        }
+                        .pointerTapWithPress { currentOnClick() }
+                } else {
+                    Modifier
+                }
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(icon, Modifier.size(if (primary) 15.dp else 14.dp), if (primary) c.accent else c.foreground.copy(alpha = .86f))
+        Glyph(icon, Modifier.size(iconSize), if (primary) c.accent else c.foreground.copy(alpha = .88f))
     }
 }
 
@@ -254,57 +277,18 @@ internal fun ImmersionTopRightControls(
     paused: Boolean,
     resuming: Boolean,
     touchFirst: Boolean,
-    barVisible: Boolean,
-    barAlpha: Float,
     motion: Boolean,
     onPlay: () -> Unit,
-    onPrevious: (() -> Unit)?,
-    onNext: (() -> Unit)?,
-    onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val currentOnInteraction by rememberUpdatedState(onInteraction)
-    Row(
-        modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ImmersionPausedBadge(
-            paused = paused,
-            resuming = resuming && !(touchFirst && barVisible),
-            touchFirst = touchFirst,
-            motion = motion,
-            onPlay = onPlay,
-        )
-        if (touchFirst && barVisible) {
-            Row(
-                Modifier.graphicsLayer { alpha = barAlpha },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onPrevious != null) {
-                    ImmersionTouchDeckButton("prev", "上一首") {
-                        currentOnInteraction()
-                        onPrevious()
-                    }
-                }
-                ImmersionTouchDeckButton(
-                    icon = if (paused) "play" else "pause",
-                    label = if (paused) "播放" else "暂停",
-                    primary = true,
-                ) {
-                    currentOnInteraction()
-                    onPlay()
-                }
-                if (onNext != null) {
-                    ImmersionTouchDeckButton("next", "下一首") {
-                        currentOnInteraction()
-                        onNext()
-                    }
-                }
-            }
-        }
-    }
+    ImmersionPausedBadge(
+        paused = paused,
+        resuming = resuming,
+        touchFirst = touchFirst,
+        motion = motion,
+        onPlay = onPlay,
+        modifier = modifier,
+    )
 }
 @Composable
 internal fun BoxScope.ImmersionBottomDeck(
@@ -355,12 +339,31 @@ internal fun BoxScope.ImmersionBottomDeck(
     val currentOnInteraction by rememberUpdatedState(onInteraction)
     val currentOnScrubPreview by rememberUpdatedState(onScrubPreview)
     val currentOnScrubDragging by rememberUpdatedState(onScrubDragging)
+    val showTouchDeck = touchFirst && onPlay != null
+    val compactDeck = bottomPadding < 20.dp
+    val deckButtonsAlpha by animateFloatAsState(
+        if (barVisible && level == 0) 1f else 0f,
+        tween(if (motion) 260 else 0, easing = FastOutSlowInEasing),
+        label = "$labelPrefix touch deck alpha",
+    )
     Column(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .then(bottomChromeInsets)
             .padding(start = horizontalPadding, end = horizontalPadding, bottom = bottomPadding)
             .graphicsLayer { alpha = railAlpha * enterAlpha() },
     ) {
+        if (showTouchDeck && barVisible && bottomHint.isNotBlank()) {
+            Text(
+                bottomHint,
+                color = if (hasBarMessage) c.accent else c.muted.copy(alpha = .78f),
+                fontSize = 11.sp,
+                letterSpacing = 1.1.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).graphicsLayer { alpha = metaAlpha },
+            )
+        }
         Box(
             Modifier.fillMaxWidth().height(if (touchFirst) 32.dp else 20.dp)
                 .then(if (barVisible && canSeek) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
@@ -382,28 +385,80 @@ internal fun BoxScope.ImmersionBottomDeck(
                 height = barHeight,
             )
         }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp).graphicsLayer { alpha = metaAlpha },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (showTouchDeck) {
+            Box(
+                Modifier.fillMaxWidth().padding(top = if (compactDeck) 4.dp else 6.dp).graphicsLayer { alpha = metaAlpha },
             ) {
-                Glyph(if (paused) "pause" else "play", Modifier.size(11.dp), c.accent.copy(alpha = .85f))
-                ClockText(clock, duration, forward = true)
+                Box(Modifier.align(Alignment.CenterStart)) {
+                    ClockText(clock, duration, forward = true)
+                }
+                Row(
+                    Modifier.align(Alignment.Center).graphicsLayer { alpha = deckButtonsAlpha },
+                    horizontalArrangement = Arrangement.spacedBy(if (compactDeck) 12.dp else 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val buttonsInteractive = barVisible && level == 0
+                    if (onPrevious != null) {
+                        ImmersionTouchDeckButton(
+                            icon = "prev",
+                            label = "上一首",
+                            compact = compactDeck,
+                            enabled = buttonsInteractive,
+                        ) {
+                            currentOnInteraction()
+                            onPrevious()
+                        }
+                    }
+                    ImmersionTouchDeckButton(
+                        icon = if (paused) "play" else "pause",
+                        label = if (paused) "播放" else "暂停",
+                        primary = true,
+                        compact = compactDeck,
+                        enabled = buttonsInteractive,
+                    ) {
+                        currentOnInteraction()
+                        onPlay?.invoke()
+                    }
+                    if (onNext != null) {
+                        ImmersionTouchDeckButton(
+                            icon = "next",
+                            label = "下一首",
+                            compact = compactDeck,
+                            enabled = buttonsInteractive,
+                        ) {
+                            currentOnInteraction()
+                            onNext()
+                        }
+                    }
+                }
+                Box(Modifier.align(Alignment.CenterEnd)) {
+                    ClockText(clock, duration, forward = false)
+                }
             }
-            Text(
-                if (barVisible) bottomHint else "",
-                color = if (hasBarMessage) c.accent else c.muted.copy(alpha = .75f),
-                fontSize = 11.sp,
-                letterSpacing = 1.1.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            )
-            ClockText(clock, duration, forward = false)
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp).graphicsLayer { alpha = metaAlpha },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Glyph(if (paused) "pause" else "play", Modifier.size(11.dp), c.accent.copy(alpha = .85f))
+                    ClockText(clock, duration, forward = true)
+                }
+                Text(
+                    if (barVisible) bottomHint else "",
+                    color = if (hasBarMessage) c.accent else c.muted.copy(alpha = .75f),
+                    fontSize = 11.sp,
+                    letterSpacing = 1.1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                )
+                ClockText(clock, duration, forward = false)
+            }
         }
     }
 }
@@ -571,6 +626,7 @@ internal fun Immersion(
         ((enter.value - from) / (to - from)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
     val (paused, stateHud) = rememberDebouncedPauseHud(song?.key, playing, phase)
+    val transportPaused = paused || (!playing && phase.holdControls)
 
     /* The light *is* the cover: three clamped radials plus a vignette, on from the first frame
        whether or not the lyrics have landed. Nothing about the room waits for the text. */
@@ -699,44 +755,6 @@ internal fun Immersion(
             translationY = shiftY.toPx()
         }) {
             val edgePadX = if (stageW < 460.dp) 16.dp else 32.dp
-            Row(
-                Modifier.align(Alignment.TopStart)
-                    .then(topChromeInsets)
-                    .padding(start = edgePadX, top = stageMetrics.topChromePadding)
-                    .fillMaxWidth(.72f)
-                    .graphicsLayer { alpha = identityAlpha * beat(.55f, 1f) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val backHitSize = if (deviceProfile.touchFirst) 48.dp else 44.dp
-                if (isTv || showQuietBack) {
-                    Box(Modifier.size(backHitSize)) {
-                        if (showQuietBack) {
-                            PlayerQuietBackButton(
-                                onClick = onExit,
-                                enabled = barVisible,
-                                modifier = Modifier.graphicsLayer { alpha = barAlpha },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                Row(
-                    Modifier.graphicsLayer { alpha = (1f - lamp.value).coerceIn(0f, 1f) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        song?.title.orEmpty(), color = c.foreground.copy(alpha = .84f), fontSize = 14.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (meta.isNotBlank()) {
-                        Spacer(Modifier.width(12.dp))
-                        Box(Modifier.size(3.dp).clip(CircleShape).background(c.foreground.copy(alpha = .28f)))
-                        Spacer(Modifier.width(12.dp))
-                        Text(meta, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-
             if (showLyricNote) {
                 val quietCaption = remember(song?.title, lyricStatus) { resolveQuietLyricCaption(song, lyricStatus) }
                 Box(
@@ -845,13 +863,13 @@ internal fun Immersion(
                 touchFirst = touchFirst,
                 canSeek = canSeek,
                 hasLyrics = lyrics.isNotEmpty(),
-                paused = paused,
+                paused = transportPaused,
             )
             ImmersionBottomDeck(
                 songKey = song?.key,
                 clock = clock,
                 duration = duration,
-                paused = paused,
+                paused = transportPaused,
                 level = level,
                 barVisible = barVisible,
                 motion = motion,
@@ -872,21 +890,56 @@ internal fun Immersion(
                 enterAlpha = { beat(.34f, 1f) },
                 labelPrefix = "immersion",
             )
-            ImmersionTopRightControls(
-                paused = paused,
-                resuming = stateHud != null && !paused,
-                touchFirst = touchFirst,
-                barVisible = barVisible,
-                barAlpha = barAlpha,
-                motion = motion,
-                onPlay = onPlay,
-                onPrevious = onPrevious,
-                onNext = onNext,
-                onInteraction = onInteraction,
-                modifier = Modifier.align(Alignment.TopEnd)
+            Row(
+                Modifier.align(Alignment.TopStart)
+                    .fillMaxWidth()
                     .then(topChromeInsets)
-                    .padding(end = edgePadX, top = stageMetrics.topChromePadding),
-            )
+                    .padding(start = edgePadX, end = edgePadX, top = stageMetrics.topChromePadding),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Row(
+                    Modifier.weight(1f)
+                        .graphicsLayer { alpha = identityAlpha * beat(.55f, 1f) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val backHitSize = if (deviceProfile.touchFirst) 48.dp else 44.dp
+                    if (isTv || showQuietBack) {
+                        Box(Modifier.size(backHitSize)) {
+                            if (showQuietBack) {
+                                PlayerQuietBackButton(
+                                    onClick = onExit,
+                                    enabled = barVisible,
+                                    modifier = Modifier.graphicsLayer { alpha = barAlpha },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Row(
+                        Modifier.weight(1f).graphicsLayer { alpha = (1f - lamp.value).coerceIn(0f, 1f) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            song?.title.orEmpty(), color = c.foreground.copy(alpha = .84f), fontSize = 14.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (meta.isNotBlank()) {
+                            Spacer(Modifier.width(12.dp))
+                            Box(Modifier.size(3.dp).clip(CircleShape).background(c.foreground.copy(alpha = .28f)))
+                            Spacer(Modifier.width(12.dp))
+                            Text(meta, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                ImmersionTopRightControls(
+                    paused = paused,
+                    resuming = stateHud != null && !paused,
+                    touchFirst = touchFirst,
+                    motion = motion,
+                    onPlay = onPlay,
+                )
+            }
             ImmersionCenterHudOverlay(
                 skipHud = skipHud,
                 paused = paused,

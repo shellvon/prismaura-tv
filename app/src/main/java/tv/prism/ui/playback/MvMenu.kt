@@ -224,9 +224,12 @@ internal fun MvMenu(
                     kind = MvMenuRowKind.Step,
                     canDown = qualitySwitching.isBlank() && previewQualityIdx > 0,
                     canUp = qualitySwitching.isBlank() && previewQualityIdx < qualities.lastIndex,
-                    note = if (hasPendingQuality) {
-                        if (mvMenuInTouch) "点击应用切换（无缝续接）" else "按确定切换（按当前位置无缝续接）"
-                    } else "← → 预选 · 按确定切换",
+                    note = when {
+                        hasPendingQuality && mvMenuInTouch -> "点击应用切换（无缝续接）"
+                        hasPendingQuality -> "按确定切换（按当前位置无缝续接）"
+                        mvMenuInTouch -> "轻点 ‹ › 预选清晰度"
+                        else -> "← → 预选 · 按确定切换"
+                    },
                     pendingConfirm = hasPendingQuality,
                 ),
             )
@@ -240,7 +243,7 @@ internal fun MvMenu(
                 kind = MvMenuRowKind.Step,
                 canDown = speedIndex > 0,
                 canUp = speedIndex < mvSpeedOptions.lastIndex,
-                note = "← → 调整",
+                note = if (mvMenuInTouch) "轻点 ‹ › 调整" else "← → 调整",
             ),
         )
         add(
@@ -629,10 +632,12 @@ private fun MvMenuRowItem(
                 Text(
                     entry.value,
                     color = if (entry.pendingConfirm || focused) c.accent else c.muted,
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = if (entry.pendingConfirm) FontWeight.Medium else FontWeight.Normal,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 128.dp),
                 )
                 Spacer(Modifier.width(2.dp))
                 PlaybackMenuStepArrow(

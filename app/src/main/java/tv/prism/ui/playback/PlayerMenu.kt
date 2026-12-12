@@ -268,7 +268,9 @@ internal fun PlayerMenu(
             kind = RowKind.Toggle,
             on = previewRadio,
             icon = "radio",
-            note = if (hasPendingRadio) "按确定确认" else "",
+            note = if (hasPendingRadio) {
+                if (menuInTouchMode || menuProfile.touchFirst) "点击应用确认" else "按确定确认"
+            } else "",
             group = 2,
         ))
     }
@@ -350,7 +352,9 @@ internal fun PlayerMenu(
                 else -> "不支持歌词"
             }, state == LyricProbeState.EMPTY || state == LyricProbeState.UNSUPPORTED,
                 RowKind.Select, icon = "layers",
-                note = if (state == LyricProbeState.FAILED) "按确定重试" else ""))
+                note = if (state == LyricProbeState.FAILED) {
+                    if (menuInTouchMode || menuProfile.touchFirst) "轻点重试" else "按确定重试"
+                } else ""))
         }
         addSource(LyricSources.PLUGIN, "音源插件")
         enabledSources.forEach { (id, name) -> addSource(id, name) }
@@ -849,10 +853,19 @@ private fun PlayerMenuRow(
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 entry.label, color = if (entry.dim) c.muted.copy(alpha = .4f) else c.foreground,
-                fontSize = 15.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                fontSize = 15.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (entry.id == "heading") {
                 Text(LYRIC_HEADING_HINT, color = c.muted, fontSize = 11.5.sp, lineHeight = 15.sp)
+            } else if (entry.kind == RowKind.Step && entry.note.isNotEmpty()) {
+                Text(
+                    entry.note,
+                    color = if (entry.pendingConfirm) c.accent.copy(alpha = .85f) else c.muted.copy(alpha = .65f),
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         val settle = when {
@@ -862,8 +875,15 @@ private fun PlayerMenuRow(
         }
         if (entry.kind == RowKind.Toggle) {
             if (entry.value.isNotEmpty()) {
-                Text(entry.value, color = settle, fontSize = 14.sp, maxLines = 1)
-                Spacer(Modifier.width(12.dp))
+                Text(
+                    entry.value,
+                    color = settle,
+                    fontSize = 13.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 128.dp),
+                )
+                Spacer(Modifier.width(10.dp))
             }
             PrismCapsule(entry.on)
         } else if (entry.kind == RowKind.Step) {
@@ -881,19 +901,12 @@ private fun PlayerMenuRow(
                     Text(
                         entry.value,
                         color = settle,
-                        fontSize = 14.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = if (entry.pendingConfirm) FontWeight.Medium else FontWeight.Normal,
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         maxLines = 1,
-                    )
-                }
-                if (entry.note.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        entry.note,
-                        color = if (entry.pendingConfirm) c.accent.copy(alpha = .82f) else c.muted.copy(alpha = .55f),
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 132.dp),
                     )
                 }
                 Spacer(Modifier.width(2.dp))

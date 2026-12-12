@@ -231,11 +231,12 @@ internal fun QueueDialog(
                     AuraMark(Modifier.size(34.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("接下来播放", color = c.foreground, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                            Text("接下来播放", color = c.foreground, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             if (personalRadarActive || radio) {
                                 Row(
                                     Modifier.clip(RoundedCornerShape(999.dp))

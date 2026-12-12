@@ -94,6 +94,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -671,7 +672,7 @@ internal fun PlayButton(
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(52.dp)
+            Modifier.size((size - 6.dp).coerceAtLeast(32.dp))
                 .graphicsLayer {
                     scaleX = anim.press.value
                     scaleY = anim.press.value
@@ -919,8 +920,11 @@ fun PrismMiniPlayer(
     val lyric = lyrics.getOrNull(line)?.text.orEmpty()
     val c = LocalPrismColors.current
     val motion = LocalAuraMotion.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
     var focused by remember { mutableStateOf(false) }
-    val light by animateFloatAsState(if (focused) 1f else 0f, tween(if (motion) 180 else 0), label = "capsule light")
+    val activeFocused = focused && windowFocused
+    val quietAnchor = focused && !windowFocused
+    val light by animateFloatAsState(if (activeFocused) 1f else 0f, tween(if (motion) 180 else 0), label = "capsule light")
     val shape = RoundedCornerShape(50)
     val toPageEntry = Modifier.focusProperties { upTarget()?.takeIf { it.attached }?.let { up = it.requester } }
     val upMemoryRoute = Modifier.onPreviewKeyEvent { event ->
@@ -937,6 +941,17 @@ fun PrismMiniPlayer(
                 .graphicsLayer { translationY = -2.dp.toPx() * light }
                 .drawWithContent {
                     drawContent()
+                    if (quietAnchor) {
+                        val stroke = 1.dp.toPx()
+                        drawRoundRect(
+                            c.accent.copy(alpha = .24f),
+                            topLeft = Offset(stroke / 2f, stroke / 2f),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            cornerRadius = CornerRadius(size.height / 2f),
+                            style = Stroke(stroke),
+                        )
+                        return@drawWithContent
+                    }
                     if (light <= 0f) return@drawWithContent
                     val stroke = 1.dp.toPx()
                     drawRoundRect(
@@ -979,7 +994,7 @@ fun PrismMiniPlayer(
                 } else if (playbackMessage.isEmpty() && showLyric && lyric.isNotBlank()) {
                     Text(
                         lyric, color = c.foreground.copy(alpha = .92f), fontSize = 14.sp, maxLines = 1,
-                        modifier = Modifier.weight(1f).focusedMarquee(focused),
+                        modifier = Modifier.weight(1f).focusedMarquee(activeFocused),
                     )
                 } else {
                     Column(Modifier.weight(1f)) {

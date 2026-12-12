@@ -630,14 +630,18 @@ internal fun PrismPlayer(
         val compactIdentity = stageH < 215.dp
         val identityGap = if (compactHeight) 8.dp else 14.dp
         val sleeveBig = when {
-            portraitStack -> minOf(innerW * .64f, (stageH - if (canTogglePortraitCover) 168.dp else 128.dp).coerceAtLeast(80.dp)).coerceIn(80.dp, 248.dp)
+            portraitStack -> {
+                val reserveBelowCover = if (canTogglePortraitCover) 186.dp else 160.dp
+                val maxPortraitArt = if (stageH < 410.dp) 224.dp else 248.dp
+                minOf(innerW * .64f, (stageH - reserveBelowCover).coerceAtLeast(76.dp)).coerceIn(76.dp, maxPortraitArt)
+            }
             compactHeight -> minOf(innerW * .29f, (stageH - 12.dp).coerceAtLeast(96.dp))
             else -> minOf(innerW * .29f, innerH * .50f)
         }
         val sleeveSmall = if (compactHeight) {
             minOf(innerW * .292f, (stageH - 74.dp - identityGap).coerceAtLeast(96.dp))
         } else {
-            minOf(innerW * .292f, innerH * .49f)
+            minOf(innerW * .292f, innerH * .49f, (stageH - 68.dp - identityGap).coerceAtLeast(96.dp))
         }
         // Reserve measured title height without changing the column width.
         val columnWidth = if (compactHeight) {
@@ -645,7 +649,7 @@ internal fun PrismPlayer(
         } else {
             minOf(innerW * .30f, innerH * .52f)
         }
-        val identityTop = if (compactHeight) stageTop else insetTop + innerH * .12f
+        val identityTop = if (compactHeight) stageTop else (insetTop + innerH * .12f).coerceAtLeast(stageTop)
         val artSize by animateDpAsState(
             if (centeredCover) sleeveBig else sleeveSmall,
             tween(if (motion) 460 else 0, easing = FastOutSlowInEasing), label = "sleeve",
@@ -659,7 +663,7 @@ internal fun PrismPlayer(
             lineHeight = if (compactIdentity) 26.sp else 34.sp,
             fontWeight = FontWeight.Medium,
         )
-        val lockupText = remember(measurer, density, title, artistName, qualityText, sourceSong?.platform != null, textMax, compactIdentity) {
+        val lockupText = remember(measurer, density, title, artistName, qualityText, sourceSong?.platform != null, textMax, compactIdentity, centeredCover) {
             with(density) {
                 val constraints = Constraints(maxWidth = textMax.roundToPx())
                 val titleWidth = measurer.measure(title, centeredTitleStyle, maxLines = if (compactIdentity) 1 else 2, constraints = constraints).size.width
@@ -667,8 +671,9 @@ internal fun PrismPlayer(
                     measurer.measure(it, TextStyle(fontSize = if (compactIdentity) 12.sp else 13.sp), maxLines = 1, constraints = constraints).size.width
                 } ?: 0
                 val pillWidth = if (qualityText.isNotBlank()) {
-                    measurer.measure(qualityText, TextStyle(fontSize = 11.sp), maxLines = 1, constraints = constraints).size.width +
+                    val basePill = measurer.measure(qualityText, TextStyle(fontSize = 11.sp), maxLines = 1, constraints = constraints).size.width +
                         (if (sourceSong?.platform != null) 44.dp else 26.dp).roundToPx()
+                    if (compactIdentity && centeredCover) basePill + 108.dp.roundToPx() else basePill
                 } else 0
                 maxOf(titleWidth.toDp(), artistWidth.toDp(), pillWidth.toDp(), 148.dp).coerceAtMost(textMax)
             }

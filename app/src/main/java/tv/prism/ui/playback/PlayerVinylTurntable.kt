@@ -89,12 +89,17 @@ internal fun VinylTurntableStage(
 ) {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
-    val compact = stageWidth < 760.dp || usableHeight < 300.dp
+    val portraitVinyl = stageWidth < 500.dp && usableHeight >= 280.dp
+    val compact = stageWidth < 760.dp || usableHeight < 300.dp || portraitVinyl
     val scale = minOf(
-        if (stageWidth >= 760.dp) 1f else (stageWidth / 760.dp),
+        if (portraitVinyl) 0.72f else if (stageWidth >= 760.dp) 1f else (stageWidth / 760.dp),
         if (usableHeight >= 300.dp) 1f else (usableHeight / 300.dp),
     ).coerceIn(0.50f, 1f)
-    val deckHeight = minOf(stageWidth * .335f, stageHeight * .62f, (usableHeight - 8.dp).coerceAtLeast(136.dp)).coerceIn(136.dp, 336.dp)
+    val deckHeight = if (portraitVinyl) {
+        minOf(stageWidth * .44f, (usableHeight * .40f).coerceAtLeast(118.dp)).coerceIn(118.dp, 180.dp)
+    } else {
+        minOf(stageWidth * .335f, stageHeight * .62f, (usableHeight - 8.dp).coerceAtLeast(136.dp)).coerceIn(136.dp, 336.dp)
+    }
     val deckWidth = deckHeight * 1.16f
     val animatePlatter = motion && tier != AuraVisualTier.Lite
 
@@ -143,19 +148,11 @@ internal fun VinylTurntableStage(
         label = "tonearm angle",
     )
 
-    Box(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.align(Alignment.Center)
-                .then(horizontalChromeInsets)
-                .fillMaxWidth(.85f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (!compact) 52.dp else (52.dp * scale).coerceAtLeast(22.dp)),
+    val turntableDeck = @Composable {
+        Box(
+            Modifier.size(deckWidth, deckHeight),
+            contentAlignment = Alignment.Center,
         ) {
-            // Left column: architectural precision 1.16:1 turntable assembly with dedicated tonearm bay.
-            Box(
-                Modifier.size(deckWidth, deckHeight),
-                contentAlignment = Alignment.Center,
-            ) {
                 QuietBreathingAura(
                     song = song,
                     active = playing && !paused,
@@ -508,93 +505,118 @@ internal fun VinylTurntableStage(
                     }
                 }
             }
-
-            // Right column: balanced Hi-Fi track typography + inline architectural clock.
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center,
+    }
+    val vinylInfoBlock = @Composable { colMod: Modifier, centerAlign: Boolean ->
+        Column(
+            colMod,
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = if (centerAlign) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                Text(
+                    timeText,
+                    color = c.foreground.copy(alpha = if (isLight) .84f else .88f),
+                    fontSize = if (!compact) 52.sp else (52f * scale).coerceAtLeast(30f).sp,
+                    lineHeight = if (!compact) 54.sp else (54f * scale).coerceAtLeast(32f).sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = 2.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                )
+                Text(
+                    dateText,
+                    color = c.muted.copy(alpha = .78f),
+                    fontSize = if (!compact) 14.sp else 12.sp,
+                    letterSpacing = 1.2.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = if (!compact) 7.dp else 4.dp),
+                )
+            }
+            Spacer(Modifier.height(if (!compact) 22.dp else 10.dp))
+            Box(Modifier.width(38.dp).height(1.dp).background(c.accent.copy(alpha = .36f)))
+            Spacer(Modifier.height(if (!compact) 18.dp else 8.dp))
+            Text(
+                song?.title.orEmpty().ifBlank { "等待播放" },
+                color = c.foreground.copy(alpha = .92f),
+                fontSize = if (!compact) 26.sp else (26f * scale).coerceAtLeast(18f).sp,
+                lineHeight = if (!compact) 34.sp else (34f * scale).coerceAtLeast(24f).sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = if (centerAlign) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subMeta = listOf(artistName, albumName).filter(String::isNotBlank).joinToString(" · ")
+            if (subMeta.isNotBlank()) {
+                Spacer(Modifier.height(if (centerAlign) 6.dp else 8.dp))
                 Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Text(
-                        timeText,
-                        color = c.foreground.copy(alpha = if (isLight) .84f else .88f),
-                        fontSize = if (!compact) 52.sp else (52f * scale).coerceAtLeast(30f).sp,
-                        lineHeight = if (!compact) 54.sp else (54f * scale).coerceAtLeast(32f).sp,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = 2.sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
+                    NowPlayingBars(
+                        color = c.accent.copy(alpha = .82f),
+                        height = 11.dp,
+                        barWidth = 2.2.dp,
+                        active = playing && !paused,
                     )
                     Text(
-                        dateText,
-                        color = c.muted.copy(alpha = .78f),
-                        fontSize = if (!compact) 14.sp else 12.sp,
-                        letterSpacing = 1.2.sp,
+                        subMeta,
+                        color = c.muted.copy(alpha = .84f),
+                        fontSize = 14.sp,
+                        letterSpacing = .4.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = if (!compact) 7.dp else 4.dp),
                     )
                 }
-                Spacer(Modifier.height(if (!compact) 22.dp else 12.dp))
-                Box(Modifier.width(38.dp).height(1.dp).background(c.accent.copy(alpha = .36f)))
-                Spacer(Modifier.height(if (!compact) 18.dp else 10.dp))
-                Text(
-                    song?.title.orEmpty().ifBlank { "等待播放" },
-                    color = c.foreground.copy(alpha = .92f),
-                    fontSize = if (!compact) 26.sp else (26f * scale).coerceAtLeast(18f).sp,
-                    lineHeight = if (!compact) 34.sp else (34f * scale).coerceAtLeast(24f).sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val subMeta = listOf(artistName, albumName).filter(String::isNotBlank).joinToString(" · ")
-                if (subMeta.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    ) {
-                        NowPlayingBars(
-                            color = c.accent.copy(alpha = .82f),
-                            height = 11.dp,
-                            barWidth = 2.2.dp,
-                            active = playing && !paused,
-                        )
+            }
+            Box(
+                Modifier.fillMaxWidth().padding(top = if (!compact) 18.dp else 8.dp).heightIn(min = if (centerAlign) 28.dp else 42.dp),
+                contentAlignment = if (centerAlign) Alignment.Center else Alignment.CenterStart,
+            ) {
+                Crossfade(
+                    targetState = currentLyric,
+                    animationSpec = tween(if (motion) 380 else 0, easing = FastOutSlowInEasing),
+                    label = "vinyl lyric whisper",
+                ) { line ->
+                    if (line.isNotBlank()) {
                         Text(
-                            subMeta,
-                            color = c.muted.copy(alpha = .84f),
-                            fontSize = 14.sp,
-                            letterSpacing = .4.sp,
-                            maxLines = 1,
+                            line,
+                            color = lerp(c.muted, c.accent, .28f).copy(alpha = if (playing) .82f else .52f),
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
+                            letterSpacing = .6.sp,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Box(
-                    Modifier.fillMaxWidth().padding(top = if (!compact) 18.dp else 10.dp).heightIn(min = 42.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Crossfade(
-                        targetState = currentLyric,
-                        animationSpec = tween(if (motion) 380 else 0, easing = FastOutSlowInEasing),
-                        label = "vinyl lyric whisper",
-                    ) { line ->
-                        if (line.isNotBlank()) {
-                            Text(
-                                line,
-                                color = lerp(c.muted, c.accent, .28f).copy(alpha = if (playing) .82f else .52f),
-                                fontSize = 15.sp,
-                                lineHeight = 22.sp,
-                                letterSpacing = .6.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (portraitVinyl) {
+            Column(
+                Modifier.align(Alignment.Center)
+                    .then(horizontalChromeInsets)
+                    .fillMaxWidth(.88f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                turntableDeck()
+                vinylInfoBlock(Modifier.fillMaxWidth(), true)
+            }
+        } else {
+            Row(
+                Modifier.align(Alignment.Center)
+                    .then(horizontalChromeInsets)
+                    .fillMaxWidth(.85f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (!compact) 52.dp else (52.dp * scale).coerceAtLeast(22.dp)),
+            ) {
+                turntableDeck()
+                vinylInfoBlock(Modifier.weight(1f), false)
             }
         }
     }

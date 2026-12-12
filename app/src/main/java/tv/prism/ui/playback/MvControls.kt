@@ -307,42 +307,51 @@ internal fun BoxScope.MvTopHeaderBar(
         exit = fadeOut(tween(if (motion) 180 else 0)),
         modifier = Modifier.align(Alignment.TopCenter),
     ) {
-        Box(
+        BoxWithConstraints(
             Modifier.fillMaxWidth().heightIn(min = 124.dp)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .82f), Color.Black.copy(alpha = .32f), Color.Transparent))),
         ) {
+            val narrowHeader = maxWidth < 520.dp
+            val headerPadX = when {
+                maxWidth < 460.dp -> 16.dp
+                maxWidth < 600.dp -> 20.dp
+                else -> PrismPagePadding
+            }
             Row(
                 Modifier.fillMaxWidth()
                     .then(topHudInsets)
                     .padding(
-                        start = PrismPagePadding,
-                        end = PrismPagePadding,
-                        top = 20.dp,
-                        bottom = 20.dp,
+                        start = headerPadX,
+                        end = headerPadX,
+                        top = if (narrowHeader) 14.dp else 20.dp,
+                        bottom = if (narrowHeader) 14.dp else 20.dp,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (narrowHeader) 8.dp else 12.dp),
             ) {
-                AuraBrand(compact = true)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "MV",
-                    color = c.accent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(50))
-                        .background(c.accent.copy(alpha = .12f))
-                        .border(1.dp, c.accent.copy(alpha = .32f), RoundedCornerShape(50))
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AuraBrand(compact = true)
+                    Text(
+                        "MV",
+                        color = c.accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(c.accent.copy(alpha = .12f))
+                            .border(1.dp, c.accent.copy(alpha = .32f), RoundedCornerShape(50))
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 Row(
+                    Modifier.weight(1f, fill = false),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (narrowHeader) 6.dp else 10.dp),
                 ) {
-                    if (loopOne) MvHeaderPill("单曲循环", c.accent)
+                    if (!narrowHeader && loopOne) MvHeaderPill("单曲循环", c.accent)
                     if (speed != 1.0f) MvHeaderPill(mvSpeedLabel(speed), c.accent)
-                    if (fillScreen) MvHeaderPill("铺满", c.foreground.copy(alpha = .85f))
+                    if (!narrowHeader && fillScreen) MvHeaderPill("铺满", c.foreground.copy(alpha = .85f))
                     val statusLabel = when {
                         ended -> "播放结束"
                         buffering -> "缓冲中"
@@ -354,9 +363,9 @@ internal fun BoxScope.MvTopHeaderBar(
                         Modifier.clip(RoundedCornerShape(8.dp))
                             .background(Color.White.copy(alpha = .09f))
                             .border(1.dp, Color.White.copy(alpha = .15f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(horizontal = if (narrowHeader) 8.dp else 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Box(
                             Modifier.size(6.dp).clip(CircleShape)
@@ -365,12 +374,16 @@ internal fun BoxScope.MvTopHeaderBar(
                         Text(
                             statusSummary,
                             color = c.foreground.copy(alpha = .9f),
-                            fontSize = 12.sp,
+                            fontSize = if (narrowHeader) 11.sp else 12.sp,
                             fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Box(Modifier.width(1.dp).height(10.dp).background(Color.White.copy(alpha = .16f)))
-                    AuraClock()
+                    if (!narrowHeader) {
+                        Box(Modifier.width(1.dp).height(10.dp).background(Color.White.copy(alpha = .16f)))
+                        AuraClock()
+                    }
                 }
             }
         }
@@ -506,23 +519,29 @@ internal fun BoxScope.MvBottomControlDeck(
         exit = fadeOut(tween(if (motion) 180 else 0)),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        .22f to Color.Black.copy(alpha = .68f),
-                        1f to Color.Black.copy(alpha = .94f),
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val deckPadX = when {
+                maxWidth < 460.dp -> 16.dp
+                maxWidth < 600.dp -> 20.dp
+                else -> PrismPagePadding
+            }
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            .22f to Color.Black.copy(alpha = .68f),
+                            1f to Color.Black.copy(alpha = .94f),
+                        ),
+                    )
+                    .then(bottomHudInsets)
+                    .padding(
+                        start = deckPadX,
+                        end = deckPadX,
+                        top = 52.dp,
+                        bottom = 20.dp,
                     ),
-                )
-                .then(bottomHudInsets)
-                .padding(
-                    start = PrismPagePadding,
-                    end = PrismPagePadding,
-                    top = 52.dp,
-                    bottom = 20.dp,
-                ),
-        ) {
+            ) {
             // Song identity row
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -594,7 +613,8 @@ internal fun BoxScope.MvBottomControlDeck(
                     when {
                         seekNotice -> "当前 MV 暂不支持跳转"
                         repeatingSeek || dragging -> "松开即可跳转"
-                        ended -> "播放结束 · 按确定重新播放"
+                        ended -> if (deviceProfile.touchFirst) "播放结束 · 轻点播放重播" else "播放结束 · 按确定重新播放"
+                        deviceProfile.touchFirst -> ""
                         railFocused -> if (canSeek) "← → 快进快退 · 长按连续拖动 · 确定播放／暂停" else "确定播放／暂停 · ↓ 更多控制"
                         focusedHint.isNotBlank() -> focusedHint
                         else -> "↑ 返回进度条 · 返回键回音乐"
@@ -630,8 +650,20 @@ internal fun BoxScope.MvBottomControlDeck(
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                val ultraNarrowDeck = maxWidth < 400.dp
                 val narrowDeck = maxWidth < 660.dp
-                val deckButtonSize = if (narrowDeck) 40.dp else if (deviceProfile.touchFirst) 48.dp else 44.dp
+                val deckButtonSize = when {
+                    ultraNarrowDeck -> 34.dp
+                    narrowDeck -> 38.dp
+                    deviceProfile.touchFirst -> 48.dp
+                    else -> 44.dp
+                }
+                val playButtonSize = when {
+                    ultraNarrowDeck -> 44.dp
+                    narrowDeck -> 48.dp
+                    else -> 58.dp
+                }
+                val narrowGap = if (ultraNarrowDeck) 4.dp else 6.dp
                 val backCluster = @Composable {
                     MvCircleButton(
                         icon = "back",
@@ -682,6 +714,7 @@ internal fun BoxScope.MvBottomControlDeck(
                             onClick = onTogglePlayback,
                             enabled = controlsEnabled,
                             cinemaSurface = true,
+                            size = playButtonSize,
                             modifier = Modifier.focusRequester(focusTargets.playFocus)
                                 .then(rowFocusProps(focusTargets.playFocus))
                                 .onFocusChanged {
@@ -759,8 +792,8 @@ internal fun BoxScope.MvBottomControlDeck(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         backCluster()
-                        transportCluster(6.dp)
-                        rightCluster(Modifier, 6.dp)
+                        transportCluster(narrowGap)
+                        rightCluster(Modifier, narrowGap)
                     }
                 } else {
                     Row(
@@ -774,6 +807,7 @@ internal fun BoxScope.MvBottomControlDeck(
                         rightCluster(Modifier.weight(1f), 10.dp)
                     }
                 }
+            }
             }
         }
     }

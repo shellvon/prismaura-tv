@@ -293,11 +293,14 @@ internal fun BoxScope.PlayerTransportDeck(
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ClockText(transportClock, duration, forward = true)
+            val inTouchMode = androidx.compose.ui.platform.LocalView.current.isInTouchMode ||
+                (touchFirst && androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Touch)
             val centerHint = transportMessage.ifBlank {
                 when {
                     draggingRail || seekHint.isNotEmpty() -> seekHint
-                    touchUi -> ""
+                    inTouchMode -> ""
                     !progressFocused -> hint
+                    touchUi -> ""
                     supportsSeek -> "← → 调进度 · 确定$playAction"
                     else -> "确定$playAction"
                 }

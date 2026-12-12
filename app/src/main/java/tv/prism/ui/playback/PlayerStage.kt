@@ -36,6 +36,8 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,7 +145,11 @@ internal fun PlayerCoverAndIdentityStage(
                 .then(
                     if (onTogglePortraitCover != null) {
                         Modifier.clip(RoundedCornerShape(12.dp))
-                            .semantics(mergeDescendants = true) { contentDescription = "封面" }
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "封面"
+                                onClick { currentToggleCover?.invoke(); true }
+                            }
                             .pointerTapWithPress { currentToggleCover?.invoke() }
                     } else Modifier
                 )
@@ -228,7 +234,11 @@ internal fun PlayerCoverAndIdentityStage(
                         Modifier.clip(RoundedCornerShape(999.dp))
                             .background(c.panel.copy(alpha = .78f))
                             .border(0.75.dp, c.accent.copy(alpha = .38f), RoundedCornerShape(999.dp))
-                            .semantics(mergeDescendants = true) { contentDescription = "查看歌词" }
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "查看歌词"
+                                onClick { currentToggleCover?.invoke(); true }
+                            }
                             .pointerTapWithPress { currentToggleCover?.invoke() }
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
