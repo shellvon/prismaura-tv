@@ -13,14 +13,33 @@ import android.graphics.Rect
 import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.tv.material3.MaterialTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -32,6 +51,7 @@ import okio.Buffer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -43,9 +63,16 @@ import tv.prism.lyrics.LyricStatus
 import tv.prism.playback.ActiveQueue
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.ResumeStore
+import tv.prism.ui.playback.AmbientGallery
+import tv.prism.ui.playback.GalleryStyle
+import tv.prism.ui.playback.Immersion
+import tv.prism.ui.playback.lyricSizes
+import tv.prism.ui.widgets.LocalPrismColors
+import tv.prism.ui.widgets.prismColors
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -75,6 +102,7 @@ class GalleryAndBreathingExperienceTest {
 
     @After
     fun tearDown() {
+        instrumentation.setInTouchMode(false)
         instrumentation.waitForIdleSync()
         val deadline = SystemClock.uptimeMillis() + 1_500L
         for (activity in startedActivities) {
@@ -202,7 +230,7 @@ class GalleryAndBreathingExperienceTest {
         }
     }
 
-    private suspend fun label(name: String, focused: Boolean = false) = await(name) {
+    private suspend fun label(name: String, focused: Boolean = false): AccessibilityNodeInfo = await(name) {
         val all = nodes()
         val matches = all.filter { it.text?.toString() == name || it.contentDescription?.toString() == name }
         if (!focused) matches.firstOrNull() else matches.firstOrNull { labelNode ->
@@ -220,6 +248,28 @@ class GalleryAndBreathingExperienceTest {
                         abs(actual.bottom - bounds.bottom) <= tolerance
                 }
             }
+        }
+    }
+
+    private fun injectTouch(downTime: Long, eventTime: Long, action: Int, x: Float, y: Float) {
+        val props = arrayOf(MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        })
+        val coords = arrayOf(MotionEvent.PointerCoords().apply {
+            this.x = x
+            this.y = y
+            pressure = if (action == MotionEvent.ACTION_UP) 0f else 1f
+            size = 1f
+        })
+        val ev = MotionEvent.obtain(
+            downTime, eventTime, action, 1, props, coords,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+        )
+        try {
+            instrumentation.uiAutomation.injectInputEvent(ev, false)
+        } finally {
+            ev.recycle()
         }
     }
 
@@ -263,7 +313,7 @@ class GalleryAndBreathingExperienceTest {
     }
 
     @Test
-    fun galleryStylesSettingsNavigationPlayerSwitchAndQuietBreathingState() = runBlocking {
+    fun galleryStylesSettingsNavigationPlayerSwitchFastScrubAndQuietBreathingState() = runBlocking<Unit> {
         val coverA = buildAlbumArtPngBytes(warmAmber = true)
         val coverB = buildAlbumArtPngBytes(warmAmber = false)
         val server = MockWebServer()
@@ -283,7 +333,7 @@ class GalleryAndBreathingExperienceTest {
             val activity = startIsolated()
             await("appReady") { true.takeIf { activity.appReady } }
 
-            // 1) Navigate to Settings -> 外观 and verify peer SettingsCard("氛围画框") D-pad navigation.
+            // 1) Settings -> 外观: verify Left/Right traversal across ALL 3 gallery preview cards -> rail.
             instrumentation.runOnMainSync {
                 activity.updatePreference("theme", "gold")
                 activity.updatePreference("galleryStyle", "architect")
@@ -298,16 +348,22 @@ class GalleryAndBreathingExperienceTest {
             }
             assertTrue(firstThemeCard.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             label("极夜暖金", focused = true)
-            label("建筑画框")
-            label("黑胶唱机")
-            label("静夜画报")
 
-            // Move focus down into 氛围画框: 极夜暖金 -> Down -> 建筑画框 -> Left -> 外观 -> Right -> 极夜暖金 -> Down -> 建筑画框 -> Right -> 黑胶唱机 -> OK
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             label("建筑画框", focused = true)
-            // Left from leftmost gallery card must return directly to left Settings rail ("外观")!
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("黑胶唱机", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("静夜画报", focused = true)
+            // Step left through all 3 cards back to left Settings rail ("外观")!
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            label("黑胶唱机", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+            label("建筑画框", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             label("外观", focused = true)
+
+            // Re-enter and select "黑胶唱机"
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             label("极夜暖金", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -317,7 +373,7 @@ class GalleryAndBreathingExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("galleryStyle persisted to vinyl") { true.takeIf { activity.galleryStyle == "vinyl" } }
 
-            // 2) Open Player with a lyrical track and verify 画框 button directly enters 黑胶唱机!
+            // 2) Open Player: verify fast 25ms progress-rail flick accuracy (P1) AND live hint sync (#6)!
             val vocalSong = Song(
                 "demo",
                 JSONObject()
@@ -326,14 +382,14 @@ class GalleryAndBreathingExperienceTest {
                     .put("artist", "周杰伦")
                     .put("album", "依然范特西")
                     .put("artwork", server.url("/cover-a.png").toString())
-                    .put("duration", 228),
+                    .put("duration", 180),
                 "无损音源",
             )
             instrumentation.runOnMainSync {
                 activity.queue = listOf(vocalSong)
                 activity.queueIndex = 0
-                activity.durationMs = 228_000L
-                activity.positionMs = 96_000L
+                activity.durationMs = 180_000L
+                activity.positionMs = 30_000L
                 activity.streamSeekable = true
                 activity.streamFormat = "FLAC 24-bit / 96kHz"
                 activity.playbackPhase = PlaybackPhase.Ready
@@ -341,48 +397,123 @@ class GalleryAndBreathingExperienceTest {
                 activity.lyrics = listOf(
                     LyricLine(88_000L, "1983年小巷 12月晴朗"),
                     LyricLine(94_000L, "如果邪恶 是华丽残酷的乐章"),
-                    LyricLine(102_000L, "它的终场 我会亲手写上"),
+                    LyricLine(150_000L, "它的终场 我会亲手写上"),
                 )
                 activity.lyricStatus = LyricStatus.Ready
                 activity.playing = true
                 activity.playerOpen = true
             }
-            label("播放进度", focused = true)
-            // Move Up to top chrome: immersive -> Right -> gallery ("画框")
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-            label("沉浸", focused = true)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            val railNode = label("播放进度", focused = true)
+            val railBounds = Rect().also(railNode::getBoundsInScreen)
+            assertTrue("Rail must have valid width: $railBounds", railBounds.width() > 200)
+
+            // Inject a sub-30ms fast horizontal swipe from 18% -> 52% -> 78% of rail width.
+            val startX = railBounds.left + railBounds.width() * 0.18f
+            val midX = railBounds.left + railBounds.width() * 0.52f
+            val endX = railBounds.left + railBounds.width() * 0.78f
+            val railY = railBounds.exactCenterY()
+            val downAt = SystemClock.uptimeMillis()
+            injectTouch(downAt, downAt, MotionEvent.ACTION_DOWN, startX, railY)
+            injectTouch(downAt, downAt + 8L, MotionEvent.ACTION_MOVE, midX, railY)
+            injectTouch(downAt, downAt + 16L, MotionEvent.ACTION_MOVE, endX, railY)
+            injectTouch(downAt, downAt + 24L, MotionEvent.ACTION_UP, endX, railY)
+
+            val expectedSeekMs = (180_000L * 0.78).toLong() // 140_400ms
+            await("fast 24ms drag commits target ~78% ($expectedSeekMs ms)") {
+                true.takeIf { abs(activity.positionMs - expectedSeekMs) <= 6_500L }
+            }
+            instrumentation.setInTouchMode(false)
+            instrumentation.waitForIdleSync()
+
+            // Restore D-pad focus to 画框 and verify live hint sync when Phone H5 changes galleryStyle!
+            val galleryBtn = await("gallery button focusable") {
+                nodes().firstOrNull { it.contentDescription?.toString() == "画框" && it.isFocusable }
+            }
+            assertTrue(galleryBtn.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             label("画框", focused = true)
             label("氛围画框 · 黑胶唱机")
-            // Press OK to enter Vinyl Turntable gallery directly!
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            label("周杰伦 · 依然范特西")
-            label("如果邪恶 是华丽残酷的乐章")
 
-            // Pause playback to verify paused badge & tonearm lift state!
+            // Simulate Phone H5 changing galleryStyle while TV focus remains on 画框!
             instrumentation.runOnMainSync {
-                activity.playing = false
-            }
-            label("已暂停 · 按确定继续")
-
-            // Live-switch galleryStyle to Poster ("静夜画报") & Architect ("建筑画框")!
-            instrumentation.runOnMainSync {
-                activity.playing = true
                 activity.updatePreference("galleryStyle", "poster")
             }
-            label("周杰伦 · 依然范特西")
-
+            label("氛围画框 · 静夜画报")
             instrumentation.runOnMainSync {
+                activity.updatePreference("galleryStyle", "vinyl")
+            }
+            label("氛围画框 · 黑胶唱机")
+
+            // 3) Enter Vinyl gallery, then verify Poster (no clock/date + lyricStatus differentiation) & Architect (long orchestral artist)!
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("周杰伦 · 依然范特西")
+            await("Vinyl clock date visible") {
+                nodes().firstOrNull {
+                    val t = it.text?.toString().orEmpty()
+                    t.contains("月") && t.contains("日")
+                }
+            }
+
+            // Switch to Poster ("静夜画报") and verify Crossfade settles with NO clock/date node!
+            instrumentation.runOnMainSync {
+                activity.updatePreference("galleryStyle", "poster")
+            }
+            await("Poster unmounts clock/date after Crossfade") {
+                true.takeIf {
+                    nodes().none {
+                        val t = it.text?.toString().orEmpty()
+                        t.contains("月") && t.contains("日")
+                    }
+                }
+            }
+            // Verify Poster distinguishes LyricStatus.Loading vs Error vs Empty (#7)!
+            instrumentation.runOnMainSync {
+                activity.lyrics = emptyList()
+                activity.lyricStatus = LyricStatus.Loading
+            }
+            await("Poster loading hides premature 静听此刻") {
+                true.takeIf { nodes().none { it.text?.toString() == "静听此刻" } }
+            }
+            instrumentation.runOnMainSync {
+                activity.lyricStatus = LyricStatus.Error
+            }
+            label(LyricStatus.Error.message)
+            instrumentation.runOnMainSync {
+                activity.lyricStatus = LyricStatus.Empty("暂无歌词")
+            }
+            label("静听此刻")
+
+            // Switch to Architect ("建筑画框") with a very long orchestral artist (#5) and verify song title stays wide & visible!
+            val orchestralSong = Song(
+                "demo",
+                JSONObject()
+                    .put("id", "track-orch")
+                    .put("title", "第九交响曲")
+                    .put("artist", "柏林爱乐乐团 / 赫伯特·冯·卡拉扬 / 维也纳歌唱协会合唱团 / 欧洲音乐节联合交响乐团")
+                    .put("artwork", server.url("/cover-a.png").toString())
+                    .put("duration", 420),
+                "古典音源",
+            )
+            instrumentation.runOnMainSync {
+                activity.queue = listOf(orchestralSong)
+                activity.queueIndex = 0
                 activity.updatePreference("galleryStyle", "architect")
             }
-            label("周杰伦")
+            await("Architect clock date restored") {
+                nodes().firstOrNull {
+                    val t = it.text?.toString().orEmpty()
+                    t.contains("月") && t.contains("日")
+                }
+            }
+            val titleNode = label("第九交响曲")
+            val titleRect = Rect().also(titleNode::getBoundsInScreen)
+            val minTitlePx = (60 * context.resources.displayMetrics.density).roundToInt()
+            assertTrue("Song title must remain clearly visible alongside long artist: $titleRect", titleRect.width() >= minTitlePx)
 
             // Exit gallery back to Standard Player with Back key!
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             label("画框", focused = true)
-            label("氛围画框 · 建筑画框")
 
-            // 3) Verify Instrumental / No-Lyric Quiet Breathing State in Standard & Immersion!
+            // 4) Verify Instrumental Quiet Breathing State & occluded semantics isolation in Immersion!
             val instSong = Song(
                 "demo",
                 JSONObject()
@@ -403,21 +534,170 @@ class GalleryAndBreathingExperienceTest {
                 activity.lyricStatus = LyricStatus.Empty("纯音乐 · 暂无歌词")
                 activity.playing = true
             }
-            // Both visual quiet caption AND legacy accessibility contentDescription must resolve!
             label("纯音乐 · 静听此刻")
             label("纯音乐 · 暂无歌词")
 
-            // Enter Immersion to verify Immersion Quiet Breathing State!
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             label("沉浸", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-            label("纯音乐 · 静听此刻")
+            await("Immersion foreground owns sole quiet-breathing accessibility node") {
+                val matches = nodes().filter { it.text?.toString() == "纯音乐 · 静听此刻" }
+                true.takeIf { matches.size == 1 }
+            }
             label("纯音乐 · 暂无歌词")
-
-            assertEquals("architect", activity.galleryStyle)
-            assertTrue(activity.playerOpen)
         } finally {
             runCatching { server.shutdown() }
         }
+    }
+
+    @Test
+    fun compact640x360AndScaledFont115NeverOverlapProgressRail() = runBlocking<Unit> {
+        val activity = startIsolated()
+        await("appReady") { true.takeIf { activity.appReady } }
+
+        val song = Song(
+            "local",
+            JSONObject()
+                .put("id", "compact-track")
+                .put("title", "Merry Christmas Mr. Lawrence")
+                .put("artist", "坂本龙一")
+                .put("album", "1996")
+                .put("duration", 276),
+            "本地音乐",
+        )
+        val showPoster = mutableStateOf(false)
+        val lyricState = mutableStateOf<LyricStatus>(LyricStatus.Empty("本地文件暂无歌词", local = true))
+        val clockState = mutableLongStateOf(92_000L)
+
+        instrumentation.runOnMainSync {
+            activity.setContent {
+                val base = LocalDensity.current
+                val compactScaledDensity = Density(density = base.density, fontScale = 1.15f)
+                CompositionLocalProvider(
+                    LocalDensity provides compactScaledDensity,
+                    LocalPrismColors provides prismColors("gold"),
+                ) {
+                    MaterialTheme {
+                        Box(Modifier.size(640.dp, 360.dp), contentAlignment = Alignment.Center) {
+                            val focus = remember { FocusRequester() }
+                            if (!showPoster.value) {
+                                Immersion(
+                                    song = song,
+                                    lyrics = emptyList(),
+                                    lyricStatus = lyricState.value,
+                                    showLyricPane = false,
+                                    clock = clockState,
+                                    lyricClock = clockState,
+                                    duration = 276_000L,
+                                    active = -1,
+                                    sizes = lyricSizes("标准", immersion = true),
+                                    subLyrics = true,
+                                    playing = true,
+                                    phase = PlaybackPhase.Ready,
+                                    level = 0,
+                                    barVisible = true,
+                                    motion = false,
+                                    focus = focus,
+                                    onPlay = {},
+                                    onInteraction = {},
+                                    seekHint = "",
+                                    message = "",
+                                    canSeek = true,
+                                    oledPixelShift = false,
+                                )
+                            } else {
+                                AmbientGallery(
+                                    song = song,
+                                    lyrics = emptyList(),
+                                    lyricStatus = lyricState.value,
+                                    active = -1,
+                                    clock = clockState,
+                                    duration = 276_000L,
+                                    playing = true,
+                                    phase = PlaybackPhase.Ready,
+                                    level = 0,
+                                    barVisible = true,
+                                    motion = false,
+                                    focus = focus,
+                                    onPlay = {},
+                                    onInteraction = {},
+                                    seekHint = "",
+                                    message = "",
+                                    canSeek = true,
+                                    oledPixelShift = false,
+                                    galleryStyle = GalleryStyle.Poster.id,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1) Compact 640x360 @ 1.15x fontScale in Immersion ("本地文件暂无歌词"): must sit strictly above bottom deck!
+        val immersionCaption = label("本地文件暂无歌词")
+        val immersionClock = label("01:32")
+        val immCapRect = Rect().also(immersionCaption::getBoundsInScreen)
+        val immClockRect = Rect().also(immersionClock::getBoundsInScreen)
+        val railClearancePx = (16 * context.resources.displayMetrics.density).roundToInt()
+        assertTrue(
+            "Immersion caption ($immCapRect) must sit cleanly above progress rail & clock ($immClockRect)",
+            immCapRect.bottom <= immClockRect.top - railClearancePx,
+        )
+
+        // 2) Compact 640x360 @ 1.15x fontScale in Poster gallery ("静听此刻"): must also sit strictly above bottom deck!
+        instrumentation.runOnMainSync {
+            lyricState.value = LyricStatus.Empty("暂无歌词")
+            showPoster.value = true
+        }
+        val posterCaption = label("静听此刻")
+        val posterClock = label("01:32")
+        val posterCapRect = Rect().also(posterCaption::getBoundsInScreen)
+        val posterClockRect = Rect().also(posterClock::getBoundsInScreen)
+        assertTrue(
+            "Poster quiet caption ($posterCapRect) must sit cleanly above progress rail & clock ($posterClockRect)",
+            posterCapRect.bottom <= posterClockRect.top - railClearancePx,
+        )
+    }
+
+    @Test
+    fun consecutiveFocusLossBackKeysDoNotStickSwallowedFlag() = runBlocking<Unit> {
+        val activity = startIsolated()
+        await("appReady") { true.takeIf { activity.appReady } }
+
+        val backCount = AtomicInteger(0)
+        instrumentation.runOnMainSync {
+            activity.onBackPressedDispatcher.addCallback(
+                activity,
+                object : OnBackPressedCallback(true) {
+                    override fun handleOnBackPressed() {
+                        backCount.incrementAndGet()
+                    }
+                },
+            )
+        }
+
+        val throwNoFocus: (KeyEvent) -> Boolean = {
+            throw IllegalStateException("Event can't be processed because we do not have an active focus target.")
+        }
+
+        // First focus-loss BACK press (DOWN throws -> wakeKeys records BACK -> UP consumed by wakeKeys)
+        instrumentation.runOnMainSync {
+            val t1 = SystemClock.uptimeMillis()
+            assertTrue(activity.handleActivityKeyEvent(KeyEvent(t1, t1, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0), throwNoFocus))
+            assertTrue(activity.handleActivityKeyEvent(KeyEvent(t1, t1 + 20L, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0), throwNoFocus))
+            assertFalse("swallowedBackDown must reset after wakeKeys absorbs ACTION_UP", activity.swallowedBackDown)
+            assertFalse("observedBackDown must reset after wakeKeys absorbs ACTION_UP", activity.observedBackDown)
+        }
+        assertEquals(1, backCount.get())
+
+        // Second consecutive focus-loss BACK press in the same window must still fire onBackPressed!
+        instrumentation.runOnMainSync {
+            val t2 = SystemClock.uptimeMillis()
+            assertTrue(activity.handleActivityKeyEvent(KeyEvent(t2, t2, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0), throwNoFocus))
+            assertTrue(activity.handleActivityKeyEvent(KeyEvent(t2, t2 + 20L, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0), throwNoFocus))
+            assertFalse(activity.swallowedBackDown)
+        }
+        assertEquals("Second focus-loss BACK must not be eaten", 2, backCount.get())
     }
 }

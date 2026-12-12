@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -48,6 +49,7 @@ internal fun PlayerCoverAndIdentityStage(
     centeredCover: Boolean,
     playing: Boolean,
     motion: Boolean,
+    occluded: Boolean = false,
     stageWidth: Dp,
     stageHeight: Dp,
     identityX: Dp,
@@ -141,13 +143,14 @@ internal fun PlayerCoverAndIdentityStage(
         )
     }
 
-    Box(Modifier.offset { IntOffset(identityX.roundToPx(), identityY.roundToPx()) }.size(artSize).then(sleeveMotion)) {
+    val occludedSemantics = if (occluded) Modifier.clearAndSetSemantics {} else Modifier
+    Box(Modifier.offset { IntOffset(identityX.roundToPx(), identityY.roundToPx()) }.size(artSize).then(sleeveMotion).then(occludedSemantics)) {
         CoverPlate(song, Modifier.fillMaxSize())
     }
     if (centeredCover) {
         Box(
             Modifier.offset { IntOffset((identityX + artSize + 40.dp).roundToPx(), identityY.roundToPx()) }
-                .width(lockupText).height(artSize).then(identityTextMotion),
+                .width(lockupText).height(artSize).then(identityTextMotion).then(occludedSemantics),
             contentAlignment = Alignment.CenterStart,
         ) {
             IdentityText(
@@ -165,7 +168,8 @@ internal fun PlayerCoverAndIdentityStage(
             platform = platform, status = "", stacked = false, textAlpha = textAlpha,
             modifier = Modifier.offset { IntOffset(identityX.roundToPx(), (identityY + artSize + identityGap).roundToPx()) }
                 .width(columnWidth)
-                .then(identityTextMotion),
+                .then(identityTextMotion)
+                .then(occludedSemantics),
         )
     }
 }

@@ -84,13 +84,17 @@ internal fun VinylTurntableStage(
     isLight: Boolean,
     stageWidth: Dp,
     stageHeight: Dp,
+    usableHeight: Dp,
     horizontalChromeInsets: Modifier,
 ) {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
-    val compact = stageWidth < 760.dp
-    val scale = if (!compact) 1f else (stageWidth / 760.dp).coerceIn(0.50f, 1f)
-    val deckHeight = minOf(stageWidth * .335f, stageHeight * .62f).coerceIn(168.dp, 336.dp)
+    val compact = stageWidth < 760.dp || usableHeight < 300.dp
+    val scale = minOf(
+        if (stageWidth >= 760.dp) 1f else (stageWidth / 760.dp),
+        if (usableHeight >= 300.dp) 1f else (usableHeight / 300.dp),
+    ).coerceIn(0.50f, 1f)
+    val deckHeight = minOf(stageWidth * .335f, stageHeight * .62f, (usableHeight - 8.dp).coerceAtLeast(136.dp)).coerceIn(136.dp, 336.dp)
     val deckWidth = deckHeight * 1.16f
     val animatePlatter = motion && tier != AuraVisualTier.Lite
 
@@ -143,8 +147,7 @@ internal fun VinylTurntableStage(
         Row(
             Modifier.align(Alignment.Center)
                 .then(horizontalChromeInsets)
-                .fillMaxWidth(.85f)
-                .offset(y = (-14).dp),
+                .fillMaxWidth(.85f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (!compact) 52.dp else (52.dp * scale).coerceAtLeast(22.dp)),
         ) {

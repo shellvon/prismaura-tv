@@ -698,6 +698,13 @@ internal fun PrismPlayer(
             onHint = { hint = it },
         )
 
+        // Once Immersion or AmbientGallery finishes its enter transition, pause occluded
+        // underlying animations and unmount the standard RollingLyrics offscreen FBO.
+        var fullVisualSettled by remember { mutableStateOf(false) }
+        if (!fullVisual && fullVisualSettled) {
+            fullVisualSettled = false
+        }
+
         PlayerCoverAndIdentityStage(
             song = song,
             title = title,
@@ -707,8 +714,9 @@ internal fun PrismPlayer(
             lyricPending = lyricPending,
             lyricStatus = lyricStatus,
             centeredCover = centeredCover,
-            playing = playing,
+            playing = playing && !fullVisualSettled,
             motion = motion,
+            occluded = fullVisual,
             stageWidth = w,
             stageHeight = h,
             identityX = identityX,
@@ -744,7 +752,7 @@ internal fun PrismPlayer(
             progressFocused = progressFocused,
             onProgressFocusedChange = { progressFocused = it },
             onPlayFocusedChange = { playFocused = it },
-            playing = playing,
+            playing = playing && !fullVisualSettled,
             visible = visible,
             controlsVisible = controlsVisible,
             favorite = favorite,
@@ -784,13 +792,6 @@ internal fun PrismPlayer(
             Box(Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures { controlsVisible = true; interaction++ }
             })
-        }
-
-        // Once Immersion or AmbientGallery finishes its enter transition, unmount the occluded
-        // standard RollingLyrics offscreen FBO so low-end TV GPUs never composite two lyric FBOs.
-        var fullVisualSettled by remember { mutableStateOf(false) }
-        if (!fullVisual && fullVisualSettled) {
-            fullVisualSettled = false
         }
 
         // Render above the hidden-chrome wake catcher so touch/pointer drag and tap-to-seek
@@ -885,7 +886,7 @@ internal fun PrismPlayer(
                 scaleOut(tween(if (motion) 280 else 0, easing = FastOutSlowInEasing), targetScale = 1.018f),
         ) {
             AmbientGallery(
-                song = song, lyrics = lyrics, active = active,
+                song = song, lyrics = lyrics, lyricStatus = lyricStatus, active = active,
                 clock = transportClock, duration = duration,
                 playing = playing, phase = phase,
                 level = l2Level, barVisible = l2Bar, motion = motion, focus = l2Focus,

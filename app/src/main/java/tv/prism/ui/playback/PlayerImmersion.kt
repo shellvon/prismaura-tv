@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -176,6 +178,48 @@ internal fun rememberDebouncedPauseHud(
     return paused to stateHud
 }
 
+internal data class FullVisualStageMetrics(
+    val compactStage: Boolean,
+    val fontScale: Float,
+    val topChromePadding: Dp,
+    val topReserve: Dp,
+    val bottomDeckPadding: Dp,
+    val bottomReserve: Dp,
+    val usableHeight: Dp,
+)
+
+internal fun computeFullVisualStageMetrics(
+    stageHeight: Dp,
+    insetTop: Dp,
+    insetBottom: Dp,
+    touchFirst: Boolean,
+    fontScale: Float,
+    reserveTopHeader: Boolean,
+): FullVisualStageMetrics {
+    val compact = stageHeight < 440.dp
+    val effFont = fontScale.coerceAtLeast(1f)
+    val topPad = if (compact) 14.dp else 24.dp
+    val topReserve = insetTop + when {
+        reserveTopHeader -> topPad + (if (touchFirst) 44.dp else 36.dp)
+        compact -> 18.dp
+        else -> 32.dp
+    }
+    val bottomDeckPad = if (compact) 14.dp else 24.dp
+    val railHitH = if (touchFirst) 32.dp else 20.dp
+    val metaTextH = 20.dp * effFont
+    val bottomReserve = insetBottom + bottomDeckPad + railHitH + 4.dp + metaTextH + 10.dp
+    val usable = (stageHeight - topReserve - bottomReserve).coerceAtLeast(110.dp)
+    return FullVisualStageMetrics(
+        compactStage = compact,
+        fontScale = effFont,
+        topChromePadding = topPad,
+        topReserve = topReserve,
+        bottomDeckPadding = bottomDeckPad,
+        bottomReserve = bottomReserve,
+        usableHeight = usable,
+    )
+}
+
 /**
  * Shared bottom progress deck for [Immersion] and [AmbientGallery]:
  * renders the scrubbable [AuraProgress] rail, play/pause indicator, forward/remaining [ClockText],
@@ -199,6 +243,7 @@ internal fun BoxScope.ImmersionBottomDeck(
     onInteraction: () -> Unit,
     onScrubPreview: (Long?) -> Unit,
     onScrubDragging: (Boolean) -> Unit,
+    bottomPadding: Dp = 24.dp,
     enterAlpha: () -> Float = { 1f },
     labelPrefix: String = "immersion",
 ) {
@@ -228,7 +273,7 @@ internal fun BoxScope.ImmersionBottomDeck(
     Column(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .then(bottomChromeInsets)
-            .padding(start = 32.dp, end = 32.dp, bottom = 24.dp)
+            .padding(start = 32.dp, end = 32.dp, bottom = bottomPadding)
             .graphicsLayer { alpha = railAlpha * enterAlpha() },
     ) {
         Box(
@@ -514,6 +559,10 @@ internal fun Immersion(
         }
     }
 
+    val density = LocalDensity.current
+    val safePad = safeInsets?.asPaddingValues()
+    val insetTop = safePad?.calculateTopPadding() ?: 0.dp
+    val insetBottom = safePad?.calculateBottomPadding() ?: 0.dp
     val currentOnInteraction by rememberUpdatedState(onInteraction)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(c.background)
@@ -522,7 +571,25 @@ internal fun Immersion(
     ) {
         val stageW = maxWidth
         val stageH = maxHeight
-        val quietArtSize = minOf(stageW * .27f, stageH * .42f).coerceIn(136.dp, 260.dp)
+        val stageMetrics = computeFullVisualStageMetrics(
+            stageHeight = stageH,
+            insetTop = insetTop,
+            insetBottom = insetBottom,
+            touchFirst = touchFirst,
+            fontScale = density.fontScale,
+            reserveTopHeader = !showLyricNote,
+        )
+        val compactStage = stageMetrics.compactStage
+        val orbitPad = if (compactStage) 18.dp else 36.dp
+        val quietGap = if (compactStage) 8.dp else 14.dp
+        val hasTitleBlock = song != null && song.title.isNotBlank()
+        val hasArtistLine = hasTitleBlock && song?.artist.orEmpty().let { it.isNotBlank() && it != "未知歌手" }
+        val nonArtBudget = orbitPad + quietGap +
+            (if (hasTitleBlock) (26.dp * stageMetrics.fontScale) + quietGap else 0.dp) +
+            (if (hasArtistLine) 5.dp + (18.dp * stageMetrics.fontScale) else 0.dp) +
+            (28.dp * stageMetrics.fontScale) + 10.dp
+        val maxArtByHeight = (stageMetrics.usableHeight - nonArtBudget).coerceAtLeast(64.dp)
+        val quietArtSize = minOf(stageW * .27f, stageH * .42f, maxArtByHeight).coerceIn(64.dp, 260.dp)
 
         // Cache the static ambient backdrop shaders so they aren't re-allocated on frame redraws.
         Spacer(Modifier.fillMaxSize().drawWithCache {
@@ -581,7 +648,7 @@ internal fun Immersion(
             Row(
                 Modifier.align(Alignment.TopStart)
                     .then(topChromeInsets)
-                    .padding(start = 32.dp, top = 24.dp)
+                    .padding(start = 32.dp, top = stageMetrics.topChromePadding)
                     .fillMaxWidth(.72f)
                     .graphicsLayer { alpha = identityAlpha * beat(.55f, 1f) },
                 verticalAlignment = Alignment.CenterVertically,
@@ -619,8 +686,8 @@ internal fun Immersion(
             if (showLyricNote) {
                 val quietCaption = remember(song?.title, lyricStatus) { resolveQuietLyricCaption(song, lyricStatus) }
                 Box(
-                    Modifier.align(Alignment.Center)
-                        .offset(y = (-14).dp)
+                    Modifier.fillMaxSize()
+                        .padding(top = stageMetrics.topReserve, bottom = stageMetrics.bottomReserve)
                         .graphicsLayer { alpha = lamp.value * identityAlpha },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -634,7 +701,7 @@ internal fun Immersion(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.size(quietArtSize + 36.dp),
+                            Modifier.size(quietArtSize + orbitPad),
                             contentAlignment = Alignment.Center,
                         ) {
                             AuraOrbit(
@@ -655,12 +722,12 @@ internal fun Immersion(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(quietGap))
                         if (song != null && song.title.isNotBlank()) {
                             Text(
                                 song.title,
                                 color = c.foreground.copy(alpha = .92f),
-                                fontSize = 21.sp,
+                                fontSize = if (compactStage) 18.sp else 21.sp,
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = .3.sp,
                                 maxLines = 1,
@@ -669,7 +736,7 @@ internal fun Immersion(
                                 modifier = Modifier.fillMaxWidth(.68f),
                             )
                             if (meta.isNotBlank()) {
-                                Spacer(Modifier.height(5.dp))
+                                Spacer(Modifier.height(if (compactStage) 3.dp else 5.dp))
                                 Text(
                                     meta,
                                     color = c.muted.copy(alpha = .84f),
@@ -681,7 +748,7 @@ internal fun Immersion(
                                     modifier = Modifier.fillMaxWidth(.56f),
                                 )
                             }
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(quietGap))
                         }
                         QuietListeningPill(
                             caption = quietCaption,
@@ -741,6 +808,7 @@ internal fun Immersion(
                 onInteraction = onInteraction,
                 onScrubPreview = onScrubPreview,
                 onScrubDragging = onScrubDragging,
+                bottomPadding = stageMetrics.bottomDeckPadding,
                 enterAlpha = { beat(.34f, 1f) },
                 labelPrefix = "immersion",
             )
@@ -751,7 +819,7 @@ internal fun Immersion(
                 onPlay = onPlay,
                 modifier = Modifier.align(Alignment.TopEnd)
                     .then(topChromeInsets)
-                    .padding(end = 32.dp, top = 22.dp),
+                    .padding(end = 32.dp, top = stageMetrics.topChromePadding),
             )
             ImmersionCenterHudOverlay(
                 skipHud = skipHud,

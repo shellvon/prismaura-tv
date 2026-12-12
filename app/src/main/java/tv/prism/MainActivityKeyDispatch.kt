@@ -22,9 +22,21 @@ internal fun MainActivity.handleActivityKeyEvent(
     if (event.action == KeyEvent.ACTION_DOWN) PointerHoverGate.recordKeyDown()
     if (!isPluginsInitialized) return callSuper(event)
     // Consume the whole wake press; a fresh down also recovers from a missing key-up.
-    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) wakeKeys.remove(event.keyCode)
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        wakeKeys.remove(event.keyCode)
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            swallowedBackDown = false
+            observedBackDown = false
+        }
+    }
     if (event.keyCode in wakeKeys) {
-        if (event.action == KeyEvent.ACTION_UP) wakeKeys.remove(event.keyCode)
+        if (event.action == KeyEvent.ACTION_UP) {
+            wakeKeys.remove(event.keyCode)
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                swallowedBackDown = false
+                observedBackDown = false
+            }
+        }
         return true
     }
     val wakeKey = when (event.keyCode) {
@@ -67,7 +79,7 @@ internal fun MainActivity.handleActivityKeyEvent(
             KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
         )) {
-        dispatchWithFocusRecovery(event)
+        recoverDispatchWithFocus(event, callSuper)
         return true
     }
     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -81,13 +93,13 @@ internal fun MainActivity.handleActivityKeyEvent(
             /* Remotes have a MENU key that long-press does not cover. The queue is the
                thing with no other one-press door on the home page. */
             KeyEvent.KEYCODE_MENU -> {
-                dispatchWithFocusRecovery(event)
+                recoverDispatchWithFocus(event, callSuper)
                 return true
             }
         }
     }
     if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP) {
-        if (dispatchWithFocusRecovery(event)) return true
+        if (recoverDispatchWithFocus(event, callSuper)) return true
         if (activeMv == null && queue.isNotEmpty()) queueOpen = true
         return true
     }
@@ -102,7 +114,7 @@ internal fun MainActivity.handleActivityKeyEvent(
             if (imm?.isAcceptingText == true) imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
         }
     }
-    val dispatched = dispatchWithFocusRecovery(event)
+    val dispatched = recoverDispatchWithFocus(event, callSuper)
     // Some TV keyboards leave BACK's release unhandled by the platform back bridge.
     // Child players/dialogs keep their handled events; only an unhandled release whose
     // matching DOWN was seen by this window falls back.

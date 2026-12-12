@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -135,10 +137,16 @@ internal fun resolveQuietLyricCaption(song: Song?, status: LyricStatus): QuietLy
     return QuietLyricCaption(displayText = display, accessibilityText = raw, isQuietBreathing = true)
 }
 
+private val QUIET_GAUSSIAN_11 = FloatArray(11) { idx ->
+    val t = idx / 10f
+    val tail = exp(-4.8f)
+    ((exp(-4.8f * t * t) - tail) / (1f - tail)).coerceIn(0f, 1f)
+}
+
 /**
  * Cover-tinted Gaussian radial breathing halo for instrumental / lyric-less playback.
- * Phase updates are throttled to 24fps and read strictly in the draw phase so zero recomposition occurs;
- * on [AuraVisualTier.Lite] or when motion is disabled, renders a serene static ambient bloom.
+ * Radial gradient shaders are cached once per size/palette in [drawWithCache]; 24fps phase updates
+ * modulate only canvas scale and alpha in the draw phase with zero per-frame heap allocations.
  */
 @Composable
 internal fun QuietBreathingAura(
@@ -179,6 +187,8 @@ internal fun QuietBreathingAura(
         label = "quiet aura secondary",
     )
     val breathing = active && motion && tier != AuraVisualTier.Lite && intensity > 0.01f
+    val currentBreathing = rememberUpdatedState(breathing)
+    val currentIntensity = rememberUpdatedState(intensity)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(breathing, lifecycle) {
@@ -198,28 +208,34 @@ internal fun QuietBreathingAura(
             }
         }
     }
-    Canvas(modifier) {
-        if (intensity <= 0.005f) return@Canvas
-        val pulse = if (breathing) sin(phase.floatValue) else 0f
-        val baseRadius = size.minDimension * .48f
-        val rOuter = baseRadius * (1f + .045f * pulse)
-        val rInner = baseRadius * .68f * (1f - .025f * pulse)
-        val tail = exp(-4.8f)
-        val peakOuter = (if (isLight) .20f else .40f) * intensity * (1f + .10f * pulse)
-        val peakInner = (if (isLight) .16f else .30f) * intensity * (1f + .08f * pulse)
+    Spacer(modifier.drawWithCache {
+        val baseRadius = (size.minDimension * .48f).coerceAtLeast(1f)
+        val innerRadius = (baseRadius * .68f).coerceAtLeast(1f)
+        val peakOuter = if (isLight) .20f else .40f
+        val peakInner = if (isLight) .16f else .30f
         val outerStops = List(11) { idx ->
-            val t = idx / 10f
-            val g = (exp(-4.8f * t * t) - tail) / (1f - tail)
-            secondaryColor.copy(alpha = (g * peakOuter).coerceIn(0f, 1f))
+            secondaryColor.copy(alpha = (QUIET_GAUSSIAN_11[idx] * peakOuter).coerceIn(0f, 1f))
         }
         val innerStops = List(11) { idx ->
-            val t = idx / 10f
-            val g = (exp(-4.8f * t * t) - tail) / (1f - tail)
-            primaryColor.copy(alpha = (g * peakInner).coerceIn(0f, 1f))
+            primaryColor.copy(alpha = (QUIET_GAUSSIAN_11[idx] * peakInner).coerceIn(0f, 1f))
         }
-        drawCircle(Brush.radialGradient(outerStops, center = center, radius = rOuter), radius = rOuter, center = center)
-        drawCircle(Brush.radialGradient(innerStops, center = center, radius = rInner), radius = rInner, center = center)
-    }
+        val mid = Offset(size.width * .5f, size.height * .5f)
+        val outerBrush = Brush.radialGradient(outerStops, center = mid, radius = baseRadius)
+        val innerBrush = Brush.radialGradient(innerStops, center = mid, radius = innerRadius)
+        onDrawBehind {
+            val curIntensity = currentIntensity.value
+            if (curIntensity <= 0.005f) return@onDrawBehind
+            val pulse = if (currentBreathing.value) sin(phase.floatValue) else 0f
+            val outerAlpha = (curIntensity * (1f + .10f * pulse)).coerceIn(0f, 1f)
+            val innerAlpha = (curIntensity * (1f + .08f * pulse)).coerceIn(0f, 1f)
+            scale(1f + .045f * pulse, pivot = center) {
+                drawCircle(outerBrush, radius = baseRadius, center = center, alpha = outerAlpha)
+            }
+            scale(1f - .025f * pulse, pivot = center) {
+                drawCircle(innerBrush, radius = innerRadius, center = center, alpha = innerAlpha)
+            }
+        }
+    })
 }
 
 @Composable

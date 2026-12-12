@@ -19,7 +19,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -81,6 +84,10 @@ internal fun PlayerTopChrome(
 ) {
     val c = LocalPrismColors.current
     val galleryHint = galleryStyleOf(galleryStyle).focusHint
+    var galleryFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(galleryFocused, galleryHint) {
+        if (galleryFocused) onHint(galleryHint)
+    }
     Row(
         Modifier.fillMaxWidth()
             .then(topChromeInsets)
@@ -134,6 +141,7 @@ internal fun PlayerTopChrome(
         Spacer(Modifier.width(if (narrowChrome) 6.dp else 10.dp))
         PlayerIcon("gallery", "画框", onOpenGallery,
             Modifier.focusRequester(galleryFocus).then(rememberControl(galleryFocus)).then(controlFocus)
+                .onFocusChanged { galleryFocused = it.isFocused }
                 .focusProperties { down = railFocus; left = immersiveFocus; right = FocusRequester.Cancel },
             onFocused = { onTopControl("gallery"); onHint(galleryHint) })
     }
@@ -203,7 +211,10 @@ internal fun BoxScope.PlayerTransportDeck(
     val currentDuration by rememberUpdatedState(duration)
     val currentChromeEnabled by rememberUpdatedState(chromeEnabled)
     val currentSupportsSeek by rememberUpdatedState(supportsSeek)
-    val currentDraggingRail by rememberUpdatedState(draggingRail)
+    val currentSeekKey by rememberUpdatedState(seekKey)
+    val currentCommitSeek by rememberUpdatedState(commitSeek)
+    val currentOnDraggingRailChange by rememberUpdatedState(onDraggingRailChange)
+    val currentOnInteraction by rememberUpdatedState(onInteraction)
     LaunchedEffect(chromeEnabled, supportsSeek) {
         if ((!chromeEnabled || !supportsSeek) && draggingRail) {
             onDraggingRailChange(false)
@@ -225,61 +236,70 @@ internal fun BoxScope.PlayerTransportDeck(
                 }
                 .pointerInput(duration, chromeEnabled, supportsSeek) {
                     detectTapGestures {
-                        if (chromeEnabled && supportsSeek && duration > 0 && seekKey == null && size.width > 0) {
-                            onInteraction()
-                            commitSeek((duration * (it.x / size.width).coerceIn(0f, 1f)).toLong())
+                        if (chromeEnabled && supportsSeek && duration > 0 && currentSeekKey == null && size.width > 0) {
+                            currentOnInteraction()
+                            currentCommitSeek((duration * (it.x / size.width).coerceIn(0f, 1f)).toLong())
                         }
                     }
                 }
                 .pointerInput(songKey, visualModeKey) {
+                    // Track drag state synchronously inside this coroutine scope so sub-frame
+                    // flicks (start -> move -> end before recomposition) never drop move/commit.
+                    var scrubTarget: Long? = null
                     try {
                         detectHorizontalDragGestures(
                             onDragStart = { startOffset ->
                                 val dur = currentDuration
-                                if (currentChromeEnabled && currentSupportsSeek && dur > 0L && seekKey == null && size.width > 0) {
-                                    onDraggingRailChange(true)
-                                    onInteraction()
-                                    val fraction = (startOffset.x / size.width).coerceIn(0f, 1f)
-                                    preview.value = (dur * fraction).toLong()
+                                if (currentChromeEnabled && currentSupportsSeek && dur > 0L && currentSeekKey == null && size.width > 0) {
+                                    val target = (dur * (startOffset.x / size.width).coerceIn(0f, 1f)).toLong()
+                                    scrubTarget = target
+                                    preview.value = target
+                                    currentOnDraggingRailChange(true)
+                                    currentOnInteraction()
                                 }
                             },
                             onHorizontalDrag = { change, _ ->
-                                if (currentDraggingRail) {
+                                if (scrubTarget != null) {
                                     val dur = currentDuration
-                                    if (!currentChromeEnabled || !currentSupportsSeek || dur <= 0L || seekKey != null || size.width <= 0) {
-                                        onDraggingRailChange(false)
+                                    if (!currentChromeEnabled || !currentSupportsSeek || dur <= 0L || currentSeekKey != null || size.width <= 0) {
+                                        scrubTarget = null
                                         preview.value = null
+                                        currentOnDraggingRailChange(false)
                                     } else {
                                         change.consume()
-                                        val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                        preview.value = (dur * fraction).toLong()
+                                        val target = (dur * (change.position.x / size.width).coerceIn(0f, 1f)).toLong()
+                                        scrubTarget = target
+                                        preview.value = target
                                     }
                                 }
                             },
                             onDragEnd = {
-                                if (currentDraggingRail) {
-                                    val target = preview.value
+                                val target = scrubTarget
+                                if (target != null) {
+                                    scrubTarget = null
                                     val dur = currentDuration
-                                    if (target != null && currentChromeEnabled && currentSupportsSeek && dur > 0L && seekKey == null) {
-                                        commitSeek(target.coerceIn(0L, dur))
+                                    if (currentChromeEnabled && currentSupportsSeek && dur > 0L && currentSeekKey == null) {
+                                        currentCommitSeek(target.coerceIn(0L, dur))
                                     }
-                                    onDraggingRailChange(false)
                                     preview.value = null
-                                    onInteraction()
+                                    currentOnDraggingRailChange(false)
+                                    currentOnInteraction()
                                 }
                             },
                             onDragCancel = {
-                                if (currentDraggingRail) {
-                                    onDraggingRailChange(false)
+                                if (scrubTarget != null) {
+                                    scrubTarget = null
                                     preview.value = null
-                                    onInteraction()
+                                    currentOnDraggingRailChange(false)
+                                    currentOnInteraction()
                                 }
                             },
                         )
                     } finally {
-                        if (currentDraggingRail) {
-                            onDraggingRailChange(false)
+                        if (scrubTarget != null) {
+                            scrubTarget = null
                             preview.value = null
+                            currentOnDraggingRailChange(false)
                         }
                     }
                 }
