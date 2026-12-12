@@ -192,6 +192,7 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
     val localLoad = if (isLibraryInitialized) null else lifecycleScope.async(Dispatchers.IO) {
         AppLibrary.get(applicationContext) to if (restoreQueue) resumeStore.read() else null
     }
+    resumeRestoreDone = localLoad == null || !restoreQueue
     AppPreferences.purgeLegacyDisplayPreferences(this)
     applyAppPreferences(AppPreferences.load(this), onPartyChanged = false)
     val initialProfile = resolveDeviceProfile(this).also { activeDeviceProfile = it }
@@ -242,25 +243,29 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
     }
     lifecycleScope.launch {
         var pendingRadarRestore: PersonalRadarSession? = null
-        localLoad?.await()?.let { (loadedLibrary, saved) ->
-            library = loadedLibrary
-            // The service may already own the queue when the activity is recreated.
-            if (queue.isEmpty() && saved != null) {
-                queue = saved.songs
-                queueIndex = saved.index
-                ActiveQueue.radio = saved.radio
-                ActiveQueue.radioRecent = saved.radioRecent
-                pendingRadarRestore = if (saved.radio) null else saved.personalRadar
-                ActiveQueue.order = ActiveQueue.order.restored(
-                    saved.shuffleOrder, saved.index,
-                    playMode == PlaybackMode.SHUFFLE && !saved.radio,
-                )
-                positionMs = saved.position
-                if (saved.finished) {
-                    durationMs = saved.position
-                    playbackPhase = PlaybackPhase.Finished
-                } else resumePending = saved.position
+        try {
+            localLoad?.await()?.let { (loadedLibrary, saved) ->
+                library = loadedLibrary
+                // The service may already own the queue when the activity is recreated.
+                if (queue.isEmpty() && saved != null) {
+                    queue = saved.songs
+                    queueIndex = saved.index
+                    ActiveQueue.radio = saved.radio
+                    ActiveQueue.radioRecent = saved.radioRecent
+                    pendingRadarRestore = if (saved.radio) null else saved.personalRadar
+                    ActiveQueue.order = ActiveQueue.order.restored(
+                        saved.shuffleOrder, saved.index,
+                        playMode == PlaybackMode.SHUFFLE && !saved.radio,
+                    )
+                    positionMs = saved.position
+                    if (saved.finished) {
+                        durationMs = saved.position
+                        playbackPhase = PlaybackPhase.Finished
+                    } else resumePending = saved.position
+                }
             }
+        } finally {
+            resumeRestoreDone = true
         }
         pluginLoad?.await()?.let { loadedPlugins ->
             plugins = loadedPlugins
@@ -425,7 +430,12 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
             playbackActive = player.isPlaying
             playbackState = player.playbackState
             applySuppressionReason(player.playbackSuppressionReason)
-            if (ActiveQueue.attempt.accepts(player.currentMediaItem?.mediaId)) {
+            val pendingPreloaded = preloadedNext
+            if (pendingPreloaded != null && player.currentMediaItem?.mediaId == pendingPreloaded.item.mediaId && ActiveQueue.isActiveHost(hostId)) {
+                adoptPreloadedTransition(pendingPreloaded, player.duration.coerceAtLeast(0L))
+                listener.onTracksChanged(player.currentTracks)
+                if (playbackState == Player.STATE_ENDED) finishCurrentTrack()
+            } else if (ActiveQueue.attempt.accepts(player.currentMediaItem?.mediaId)) {
                 loadedKey = queue.getOrNull(queueIndex)?.key.orEmpty()
                 listener.onTracksChanged(player.currentTracks)
                 if (playbackPhase == PlaybackPhase.Connecting) {
@@ -462,7 +472,7 @@ internal fun MainActivity.pauseSessionOnStop() {
     playerScreenOff = false
     screenOffSettled = true
     wakeKeys.clear()
-    if (isResumeStoreInitialized && !exitingAfterResumeSave && ActiveQueue.isActiveHost(hostId)) saveResume()
+    if (isResumeStoreInitialized && resumeRestoreDone && !exitingAfterResumeSave && ActiveQueue.isActiveHost(hostId)) saveResume()
     if (!phoneSessions.keepAliveForLocalBrowser) closePhoneSessions()
 }
 

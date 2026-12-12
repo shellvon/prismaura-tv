@@ -961,7 +961,14 @@ internal fun MainActivity.saveResumeImpl() {
 internal fun MainActivity.stepImpl(direction: Int) {
     if (queue.isEmpty()) return
     if (ActiveQueue.radio) {
-        if (direction < 0) { playAt((queueIndex - 1).coerceAtLeast(0), openPlayer = false); return }
+        if (direction < 0) {
+            if (queueIndex <= 0) {
+                reportPlayback("已是第一首曲目")
+                return
+            }
+            playAt(queueIndex - 1, openPlayer = false)
+            return
+        }
         if (queueIndex < queue.lastIndex) { playAt(queueIndex + 1, openPlayer = false); return }
         if (radioAdvanceJob?.isActive == true) return
         val current = queue.getOrNull(queueIndex)?.key
@@ -1012,6 +1019,10 @@ internal fun MainActivity.stepImpl(direction: Int) {
             }
             return
         }
+    }
+    if (queue.size <= 1) {
+        reportPlayback("当前队列仅有一首曲目")
+        return
     }
     playAt(nextIndex(direction), openPlayer = false)
 }

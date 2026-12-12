@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -916,19 +918,63 @@ internal fun Immersion(
                         }
                         Spacer(Modifier.width(8.dp))
                     }
-                    Row(
-                        Modifier.weight(1f).graphicsLayer { alpha = (1f - lamp.value).coerceIn(0f, 1f) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            song?.title.orEmpty(), color = c.foreground.copy(alpha = .84f), fontSize = 14.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    val titleText = song?.title.orEmpty()
+                    Layout(
+                        content = {
+                            Text(
+                                titleText,
+                                color = c.foreground.copy(alpha = .84f),
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (meta.isNotBlank()) {
+                                Box(Modifier.size(3.dp).clip(CircleShape).background(c.foreground.copy(alpha = .28f)))
+                                Text(meta, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).graphicsLayer { alpha = (1f - lamp.value).coerceIn(0f, 1f) },
+                    ) { measurables, constraints ->
+                        val availW = constraints.maxWidth.coerceAtLeast(0)
+                        val gapPx = 10.dp.roundToPx()
+                        val minMetaPx = 56.dp.roundToPx()
+                        val minFoldThresholdPx = 185.dp.roundToPx()
+                        val hasMeta = measurables.size >= 3 && availW >= minFoldThresholdPx
+                        val titleMaxW = if (!hasMeta) {
+                            availW
+                        } else {
+                            maxOf((availW * 0.62f).toInt(), minOf(availW, 128.dp.roundToPx()))
+                        }
+                        val firstTitle = measurables[0].measure(Constraints(minWidth = 0, maxWidth = titleMaxW))
+                        val dotPlaceable = if (hasMeta) measurables[1].measure(Constraints()) else null
+                        val remainingForMeta = if (hasMeta && dotPlaceable != null) {
+                            availW - firstTitle.width - gapPx * 2 - dotPlaceable.width
+                        } else {
+                            0
+                        }
+                        val showMeta = hasMeta && dotPlaceable != null && remainingForMeta >= minMetaPx
+                        val finalTitle = if (!showMeta && titleMaxW < availW) {
+                            measurables[0].measure(Constraints(minWidth = 0, maxWidth = availW))
+                        } else {
+                            firstTitle
+                        }
+                        val metaPlaceable = if (showMeta) {
+                            measurables[2].measure(Constraints(minWidth = 0, maxWidth = remainingForMeta))
+                        } else {
+                            null
+                        }
+                        val rowH = maxOf(
+                            finalTitle.height,
+                            dotPlaceable?.takeIf { showMeta }?.height ?: 0,
+                            metaPlaceable?.height ?: 0,
                         )
-                        if (meta.isNotBlank()) {
-                            Spacer(Modifier.width(12.dp))
-                            Box(Modifier.size(3.dp).clip(CircleShape).background(c.foreground.copy(alpha = .28f)))
-                            Spacer(Modifier.width(12.dp))
-                            Text(meta, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        layout(availW, rowH) {
+                            finalTitle.placeRelative(0, (rowH - finalTitle.height) / 2)
+                            if (metaPlaceable != null && dotPlaceable != null) {
+                                val dotX = finalTitle.width + gapPx
+                                dotPlaceable.placeRelative(dotX, (rowH - dotPlaceable.height) / 2)
+                                metaPlaceable.placeRelative(dotX + dotPlaceable.width + gapPx, (rowH - metaPlaceable.height) / 2)
+                            }
                         }
                     }
                 }

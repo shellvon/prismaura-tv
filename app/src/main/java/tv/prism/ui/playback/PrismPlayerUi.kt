@@ -437,6 +437,28 @@ internal fun PrismPlayer(
         confirmKey = null
         onSongMenu(song, songControl)
     }
+    val fullVisualPrevious = {
+        l2Bar = true
+        l2Level = 0
+        l2Tick++
+        if (if (radioActive) queueIndex > 0 else queueSize > 1) {
+            onPrevious()
+            skipNotice = Triple(++skipToken, "prev", "上一首")
+        } else {
+            skipNotice = Triple(++skipToken, "prev", if (radioActive) "已是第一首曲目" else "当前队列仅有一首曲目")
+        }
+    }
+    val fullVisualNext = {
+        l2Bar = true
+        l2Level = 0
+        l2Tick++
+        if (queueSize > 1 || radioActive || personalRadarActive) {
+            onNext()
+            skipNotice = Triple(++skipToken, "next", "下一首")
+        } else {
+            skipNotice = Triple(++skipToken, "next", "当前队列仅有一首曲目")
+        }
+    }
     val playAction = when {
         phase == PlaybackPhase.Failed -> "重试"
         playing -> "暂停"
@@ -508,23 +530,7 @@ internal fun PrismPlayer(
                 if (fullVisual && visible && !mvOpen && !popupOpen && !menuOpen &&
                     (event.key == Key.DirectionUp || event.key == Key.DirectionDown)) {
                     if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                        l2Bar = true
-                        l2Tick++
-                        if (event.key == Key.DirectionUp) {
-                            if (queueSize > 1) {
-                                onPrevious()
-                                skipNotice = Triple(++skipToken, "prev", "上一首")
-                            } else {
-                                skipNotice = Triple(++skipToken, "prev", "当前队列仅有一首曲目")
-                            }
-                        } else {
-                            if (queueSize > 1 || radioActive || personalRadarActive) {
-                                onNext()
-                                skipNotice = Triple(++skipToken, "next", "下一首")
-                            } else {
-                                skipNotice = Triple(++skipToken, "next", "当前队列仅有一首曲目")
-                            }
-                        }
+                        if (event.key == Key.DirectionUp) fullVisualPrevious() else fullVisualNext()
                     }
                     return@onPreviewKeyEvent true
                 }
@@ -933,7 +939,7 @@ internal fun PrismPlayer(
                 onScrubPreview = { preview.value = it },
                 onScrubDragging = { draggingRail = it },
                 externalSeekVersion = externalSeekVersion + seekRevision,
-                onPlay = onPlay, onPrevious = onPrevious, onNext = onNext,
+                onPlay = onPlay, onPrevious = fullVisualPrevious, onNext = fullVisualNext,
                 touchUi = effectiveTouchUi,
                 onInteraction = { l2Bar = true; l2Level = 0; l2Tick++ }, seekHint = seekHint,
                 message = transportMessage,
@@ -968,7 +974,7 @@ internal fun PrismPlayer(
                 canSeek = supportsSeek, onSeek = commitSeek,
                 onScrubPreview = { preview.value = it },
                 onScrubDragging = { draggingRail = it },
-                onPlay = onPlay, onPrevious = onPrevious, onNext = onNext,
+                onPlay = onPlay, onPrevious = fullVisualPrevious, onNext = fullVisualNext,
                 touchUi = effectiveTouchUi,
                 onInteraction = { l2Bar = true; l2Level = 0; l2Tick++ }, seekHint = seekHint,
                 message = transportMessage,

@@ -226,6 +226,8 @@ internal fun BoxScope.PlayerTransportDeck(
     onOpenMoreMenu: () -> Unit,
 ) {
     val c = LocalPrismColors.current
+    var favBtnFocused by remember { mutableStateOf(false) }
+    var playBtnFocused by remember { mutableStateOf(false) }
     val currentDuration by rememberUpdatedState(duration)
     val currentChromeEnabled by rememberUpdatedState(chromeEnabled)
     val currentSupportsSeek by rememberUpdatedState(supportsSeek)
@@ -295,11 +297,16 @@ internal fun BoxScope.PlayerTransportDeck(
             ClockText(transportClock, duration, forward = true)
             val inTouchMode = androidx.compose.ui.platform.LocalView.current.isInTouchMode ||
                 (touchFirst && androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Touch)
+            val liveControlHint = when {
+                playBtnFocused -> playAction
+                favBtnFocused -> if (favorite) "取消收藏" else "收藏"
+                else -> hint
+            }
             val centerHint = transportMessage.ifBlank {
                 when {
                     draggingRail || seekHint.isNotEmpty() -> seekHint
                     inTouchMode -> ""
-                    !progressFocused -> hint
+                    !progressFocused -> liveControlHint
                     touchUi -> ""
                     supportsSeek -> "← → 调进度 · 确定$playAction"
                     else -> "确定$playAction"
@@ -352,6 +359,7 @@ internal fun BoxScope.PlayerTransportDeck(
                 onFavorite,
                 active = favorite,
                 modifier = Modifier.focusRequester(favFocus).then(rememberControl(favFocus)).then(controlFocus)
+                    .onFocusChanged { favBtnFocused = it.isFocused }
                     .focusProperties { right = prevFocus; up = railFocus },
                 onFocused = { onHint(if (favorite) "取消收藏" else "收藏") },
                 size = iconBtnSize,
@@ -366,9 +374,12 @@ internal fun BoxScope.PlayerTransportDeck(
                     size = iconBtnSize)
                 PlayButton(playing, onPlay,
                     Modifier.focusRequester(playFocus).then(rememberControl(playFocus)).then(controlFocus)
-                        .onFocusChanged { onPlayFocusedChange(it.isFocused) }
+                        .onFocusChanged {
+                            playBtnFocused = it.isFocused
+                            onPlayFocusedChange(it.isFocused)
+                        }
                         .focusProperties { left = prevFocus; right = nextFocus; up = railFocus },
-                    onFocused = { onHint(if (playing) "暂停" else "播放") },
+                    onFocused = { onHint(playAction) },
                     size = playBtnSize)
                 PlayerIcon("next", "下一首", onNext,
                     modifier = Modifier.focusRequester(nextFocus).then(rememberControl(nextFocus)).then(controlFocus)

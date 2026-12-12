@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import tv.prism.PreloadedTrack
 import tv.prism.library.Song
 
 internal data class PlayingSource(
@@ -50,6 +51,7 @@ internal object ActiveQueue {
     var songs: List<Song>
         get() = entries
         set(value) {
+            if (value.isEmpty()) preloadedNext = null
             val nextIds = deriveEntryIds(value)
             entryIds = nextIds
             order = order.updated(value.map { it.key }, nextIds)
@@ -57,6 +59,7 @@ internal object ActiveQueue {
         }
     var order by mutableStateOf(PlaybackOrder())
     val attempt = PlaybackAttempt()
+    var preloadedNext: PreloadedTrack? = null
     var phase by mutableStateOf(PlaybackPhase.Connecting)
     var failureDetail by mutableStateOf("")
     var index by mutableIntStateOf(-1)
@@ -91,6 +94,7 @@ internal object ActiveQueue {
         shuffle: Boolean,
         radarSession: PersonalRadarSession? = null,
     ) {
+        preloadedNext = null
         radio = radioMode
         personalRadar = if (radioMode) null else radarSession
         val nextIds = List(items.size) { newEntryId() }

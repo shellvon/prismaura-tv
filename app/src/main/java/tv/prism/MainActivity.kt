@@ -329,7 +329,12 @@ class MainActivity : ComponentActivity() {
     internal var playlistToShow by mutableStateOf<String?>(null)
     internal val phoneSessions = PhoneSessions(this, themeProvider = { theme }) { status = it }
     internal var preloadLyricTimeoutMs: Long = 8_000L
-    internal var preloadedNext: PreloadedTrack? = null
+    internal var preloadedNext: PreloadedTrack?
+        get() = ActiveQueue.preloadedNext
+        set(value) {
+            ActiveQueue.preloadedNext = value
+        }
+    internal var resumeRestoreDone: Boolean = true
     internal var preloadJob: Job? = null
     internal var preloadAttemptedKey = ""
     internal var prefetchedArtKey = ""

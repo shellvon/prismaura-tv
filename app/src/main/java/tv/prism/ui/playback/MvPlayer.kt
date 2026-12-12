@@ -604,9 +604,6 @@ private fun MvPlayback(
             switcher(qualities[nextIdx].key)
         }
     }
-    fun previewAt(x: Float, width: Int) {
-        if (width > 0 && canSeek) preview = (duration * (x / width).coerceIn(0f, 1f)).toLong()
-    }
     fun retryPlayback() {
         error = ""
         buffering = true
@@ -1083,10 +1080,9 @@ private fun MvPlayback(
                 focusedHint = hint
             },
             onSeekTo = { target -> seekTo(target) },
-            onDragStart = { x, width -> dragging = true; previewAt(x, width) },
-            onDragMove = { x, width -> previewAt(x, width) },
-            onDragEnd = { if (dragging) preview?.let { seekTo(it) }; dragging = false; preview = null },
-            onDragCancel = { dragging = false; preview = null },
+            onScrubPreview = { preview = it },
+            onScrubDragging = { dragging = it },
+            onInteraction = { interaction++ },
             onTogglePlayback = { togglePlayback() },
             onStepBy = ::stepBy,
             onPrevMv = { interaction++; saveProgress(); onPrevMv?.invoke() },

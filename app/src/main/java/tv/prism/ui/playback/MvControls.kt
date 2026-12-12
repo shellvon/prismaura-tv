@@ -491,10 +491,9 @@ internal fun BoxScope.MvBottomControlDeck(
     onRailFocusChanged: (Boolean) -> Unit,
     onControlFocused: (FocusRequester, String) -> Unit,
     onSeekTo: (Long) -> Unit,
-    onDragStart: (Float, Int) -> Unit,
-    onDragMove: (Float, Int) -> Unit,
-    onDragEnd: () -> Unit,
-    onDragCancel: () -> Unit,
+    onScrubPreview: (Long?) -> Unit,
+    onScrubDragging: (Boolean) -> Unit,
+    onInteraction: () -> Unit,
     onTogglePlayback: () -> Unit,
     onStepBy: (Long) -> Unit,
     onPrevMv: () -> Unit,
@@ -507,12 +506,13 @@ internal fun BoxScope.MvBottomControlDeck(
     val motion = LocalAuraMotion.current
     val deviceProfile = LocalDeviceProfile.current
     val controlsEnabled = chrome && !closing && !menuOpen
-    val currentDragging by rememberUpdatedState(dragging)
+    var playBtnFocused by remember { mutableStateOf(false) }
+    val currentCanSeek by rememberUpdatedState(canSeek && controlsEnabled)
+    val currentDuration by rememberUpdatedState(duration)
     val currentOnSeekTo by rememberUpdatedState(onSeekTo)
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
-    val currentOnDragMove by rememberUpdatedState(onDragMove)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+    val currentOnScrubPreview by rememberUpdatedState(onScrubPreview)
+    val currentOnScrubDragging by rememberUpdatedState(onScrubDragging)
+    val currentOnInteraction by rememberUpdatedState(onInteraction)
     AnimatedVisibility(
         visible,
         enter = fadeIn(tween(if (motion) 180 else 0)),
@@ -574,17 +574,17 @@ internal fun BoxScope.MvBottomControlDeck(
                     .focusProperties { canFocus = chrome && !closing; down = focusTargets.playFocus }
                     .onFocusChanged { onRailFocusChanged(it.isFocused) }
                     .then(if (canSeek) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-                    .pointerInput(duration, canSeek) {
-                        detectTapGestures { if (canSeek) currentOnSeekTo((duration * (it.x / size.width).coerceIn(0f, 1f)).toLong()) }
-                    }
-                    .pointerInput(duration, canSeek) {
-                        detectDragGestures(
-                            onDragStart = { if (canSeek) currentOnDragStart(it.x, size.width) },
-                            onDragEnd = { currentOnDragEnd() },
-                            onDragCancel = { currentOnDragCancel() },
-                            onDrag = { change, _ -> if (currentDragging) { change.consume(); currentOnDragMove(change.position.x, size.width) } },
-                        )
-                    }
+                    .seekRailPointerInput(
+                        key1 = duration,
+                        key2 = canSeek,
+                        canScrub = { currentCanSeek },
+                        durationMs = { currentDuration },
+                        onTapWhenDisabled = { currentOnInteraction() },
+                        onPreview = { currentOnScrubPreview(it) },
+                        onDraggingChange = { currentOnScrubDragging(it) },
+                        onInteraction = { currentOnInteraction() },
+                        onCommitSeek = { currentOnSeekTo(it) },
+                    )
                     .semantics {
                         contentDescription = "MV 播放进度"
                         if (duration > 0) stateDescription = "${mvTime(displayPosition())} / ${mvTime(duration)}"
@@ -604,6 +604,9 @@ internal fun BoxScope.MvBottomControlDeck(
             }
 
             // Timestamps + contextual center hint
+            val inTouchMode = androidx.compose.ui.platform.LocalView.current.isInTouchMode ||
+                (deviceProfile.touchFirst && androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Touch)
+            val livePlayLabel = if (ended) "重新播放" else if (playIntent) "暂停" else "播放"
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -613,9 +616,10 @@ internal fun BoxScope.MvBottomControlDeck(
                     when {
                         seekNotice -> "当前 MV 暂不支持跳转"
                         repeatingSeek || dragging -> "松开即可跳转"
-                        ended -> if (deviceProfile.touchFirst) "播放结束 · 轻点播放重播" else "播放结束 · 按确定重新播放"
-                        deviceProfile.touchFirst -> ""
-                        railFocused -> if (canSeek) "← → 快进快退 · 长按连续拖动 · 确定播放／暂停" else "确定播放／暂停 · ↓ 更多控制"
+                        ended -> if (inTouchMode) "播放结束 · 轻点播放重播" else "播放结束 · 按确定重新播放"
+                        inTouchMode -> ""
+                        railFocused -> if (canSeek) "← → 快进快退 · 长按连续拖动 · 确定$livePlayLabel" else "确定$livePlayLabel · ↓ 更多控制"
+                        playBtnFocused -> livePlayLabel
                         focusedHint.isNotBlank() -> focusedHint
                         else -> "↑ 返回进度条 · 返回键回音乐"
                     },
@@ -718,6 +722,7 @@ internal fun BoxScope.MvBottomControlDeck(
                             modifier = Modifier.focusRequester(focusTargets.playFocus)
                                 .then(rowFocusProps(focusTargets.playFocus))
                                 .onFocusChanged {
+                                    playBtnFocused = it.isFocused
                                     if (it.isFocused) {
                                         onControlFocused(
                                             focusTargets.playFocus,
