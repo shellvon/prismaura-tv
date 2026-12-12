@@ -121,7 +121,7 @@ internal fun PluginConfig(
     var accountRefreshToken by remember(plugin.id) { mutableIntStateOf(0) }
     var clockTick by remember(plugin.id) { mutableLongStateOf(System.currentTimeMillis()) }
     val hasFields = entries.isNotEmpty()
-    val canLoginQr = plugin.metadata.optBoolean("loginQr") && (!deviceProfile.isHandset || !hasFields)
+    val canLoginQr = plugin.metadata.optBoolean("loginQr")
     val loginOpen = remember(plugin.id) { mutableStateOf(false) }
     var manualOpen by remember(plugin.id) { mutableStateOf(false) }
     var infoOpen by remember(plugin.id) { mutableStateOf(false) }
@@ -509,7 +509,11 @@ internal fun PluginConfig(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 PrismAction(
                     "音源信息",
                     {

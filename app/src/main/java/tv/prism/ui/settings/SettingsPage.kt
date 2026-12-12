@@ -103,7 +103,7 @@ internal fun SettingsPage(
     }
     Column(Modifier.fillMaxSize()) {
         val maxWidth = LocalPageBodyWidth.current
-        val topSectionStrip = maxWidth < 460.dp
+        val topSectionStrip = maxWidth < 540.dp
         /* The rail and the panel are separate focus spaces, so a
         geometric Left from the content falls back to whichever
         rail row is nearest and swaps the section under the
@@ -275,31 +275,61 @@ internal fun SettingsPage(
             }
             if (topSectionStrip) {
                 val stripScroll = rememberScrollState()
-                Column(
-                    Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                @OptIn(ExperimentalFoundationApi::class)
+                CompositionLocalProvider(
+                    LocalBringIntoViewSpec provides revealSpec,
+                    LocalFocusRevealInScroll provides true,
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .horizontalScroll(stripScroll)
-                            .onFocusChanged { if (!it.hasFocus) pendingKeySection = null },
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        renderSectionItems(true)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .horizontalScroll(stripScroll)
+                                .onFocusChanged { if (!it.hasFocus) pendingKeySection = null },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            renderSectionItems(true)
+                        }
+                        settingsPanel(Modifier.weight(1f).fillMaxWidth())
                     }
-                    settingsPanel(Modifier.weight(1f).fillMaxWidth())
                 }
             } else {
+                val railScroll = rememberScrollState()
+                val railBottomPad = maxOf(16.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)
                 Row(
                     Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(railGap),
                 ) {
-                    Column(
-                        Modifier.width(railWidth)
-                            .onFocusChanged { if (!it.hasFocus) pendingKeySection = null },
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        renderSectionItems(false)
+                    BoxWithConstraints(Modifier.width(railWidth).fillMaxHeight()) {
+                        val needsRailScroll = maxHeight < (sections.size * 52).dp + railBottomPad
+                        if (needsRailScroll) {
+                            @OptIn(ExperimentalFoundationApi::class)
+                            CompositionLocalProvider(
+                                LocalBringIntoViewSpec provides revealSpec,
+                                LocalFocusRevealInScroll provides true,
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .onFocusChanged { if (!it.hasFocus) pendingKeySection = null }
+                                        .viewportScrollFade(railScroll)
+                                        .verticalScroll(railScroll)
+                                        .padding(bottom = railBottomPad),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    renderSectionItems(false)
+                                }
+                            }
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .onFocusChanged { if (!it.hasFocus) pendingKeySection = null },
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                renderSectionItems(false)
+                            }
+                        }
                     }
                     settingsPanel(Modifier.weight(1f))
                 }

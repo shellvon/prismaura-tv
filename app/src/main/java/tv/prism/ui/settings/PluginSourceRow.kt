@@ -334,8 +334,9 @@ internal fun MainActivity.PluginSourceRow(
                     )
                 }
             }
-            PlatformIcon(plugin.platform, Modifier.size(30.dp))
-            Column(Modifier.weight(1f)) {
+            val compactSourceRow = tv.prism.ui.widgets.LocalPageBodyWidth.current < 440.dp
+            PlatformIcon(plugin.platform, Modifier.size(if (compactSourceRow) 26.dp else 30.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compactSourceRow) 3.dp else 1.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -358,6 +359,19 @@ internal fun MainActivity.PluginSourceRow(
                     plugin.metadata.optString("author").takeIf { it.isNotBlank() },
                 ).joinToString(" · ")
                 if (details.isNotBlank()) Text(details, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (compactSourceRow && !(!touchFirst && reorder.isReordering) &&
+                    (account != null || health?.status == PluginHealthStatus.FAILING || !plugin.capabilities.has("search"))
+                ) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (account != null) PluginAccountStatusPill(account)
+                        if (health?.status == PluginHealthStatus.FAILING) PluginHealthPill(health)
+                        if (!plugin.capabilities.has("search")) Text("不支持搜索", color = c.muted, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
             }
             if (!touchFirst && reorder.isReordering) {
                 Row(
@@ -380,9 +394,11 @@ internal fun MainActivity.PluginSourceRow(
                     Text("上下移动 · 确定保存", color = c.foreground, fontSize = 11.sp)
                 }
             } else {
-                if (account != null) PluginAccountStatusPill(account)
-                if (health?.status == PluginHealthStatus.FAILING) PluginHealthPill(health)
-                if (!plugin.capabilities.has("search")) Text("不支持搜索", color = c.muted, fontSize = 12.sp)
+                if (!compactSourceRow) {
+                    if (account != null) PluginAccountStatusPill(account)
+                    if (health?.status == PluginHealthStatus.FAILING) PluginHealthPill(health)
+                    if (!plugin.capabilities.has("search")) Text("不支持搜索", color = c.muted, fontSize = 12.sp, maxLines = 1)
+                }
                 Text(
                     when {
                         updating -> "更新中…"
@@ -391,6 +407,7 @@ internal fun MainActivity.PluginSourceRow(
                     },
                     color = if (updating || plugin.enabled) c.accent else c.muted,
                     fontSize = 12.sp,
+                    maxLines = 1,
                 )
                 if (!inBatchMode) Glyph("chevR", Modifier.size(16.dp), c.muted)
             }

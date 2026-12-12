@@ -388,17 +388,7 @@ internal fun SourcesPage(
         }
     }
     SettingsCard("添加") {
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("添加音源", color = c.foreground, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp)
-                Text("请只导入可信来源的插件", color = c.muted, fontSize = 12.sp, lineHeight = 17.sp)
-            }
+        val addActions = @Composable {
             PrismAction(
                 "添加",
                 { pluginViewModel.showAdd(true) },
@@ -438,6 +428,41 @@ internal fun SourcesPage(
                     .rememberFocus(bodyFocusMemory),
                 icon = "refresh",
             )
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (maxWidth < 460.dp) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("添加音源", color = c.foreground, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp, maxLines = 1)
+                        Text("请只导入可信来源的插件", color = c.muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        addActions()
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("添加音源", color = c.foreground, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 21.sp, maxLines = 1)
+                        Text("请只导入可信来源的插件", color = c.muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    addActions()
+                }
+            }
         }
         if (sourceNotice.isNotBlank()) {
             Text(sourceNotice, color = c.muted, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -695,7 +720,7 @@ internal fun SourcesPage(
                     val dialogModifier = Modifier.padding(horizontal = 16.dp)
                         .widthIn(max = if (!showQr) 560.dp else if (stackQr) 620.dp else 740.dp)
                         .fillMaxWidth()
-                        .heightIn(max = (maxHeight - 24.dp).coerceAtLeast(240.dp))
+                        .heightIn(max = (maxHeight - 16.dp).coerceAtLeast(112.dp))
                         .prismDialogMotion(reveal)
                         .prismOpticalSurface(dialogShape, c, isDialog = true)
                     val revealSpec = rememberEdgeBringIntoViewSpec(12.dp)
@@ -1007,7 +1032,7 @@ internal fun SourcesPage(
                 ) {
                     Text(
                         when {
-                            displayPlugins.size <= 1 -> "按确定键或菜单键管理音源"
+                            displayPlugins.size <= 1 -> if (touchFirst) "轻点音源进入配置 · 长按打开更多操作" else "按确定键或菜单键管理音源"
                             touchFirst -> "拖动左侧手柄调整顺序，首页、云端、搜索及自动换源将同步生效"
                             reorderingId != null -> "正在调整顺序：方向键上下移动 · 确定键保存 · 返回取消"
                             else -> "长按确定键可调整顺序 · 菜单键打开音源操作"

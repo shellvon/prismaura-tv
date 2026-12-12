@@ -213,7 +213,13 @@ internal fun PluginLoginQr(
             renderQr(opened)
             message =
                 if (image == null) "该音源没有返回可用的二维码"
-                else loginReason(opened.optString("hint")).ifBlank { "用手机 App 扫码，并在手机上确认登录" }
+                else loginReason(opened.optString("hint")).ifBlank {
+                    if (qrDeviceProfile.isHandset && link.isBlank()) {
+                        "可截屏保存二维码后在对应平台 App「扫一扫 → 相册」识别，或用另一台设备扫码"
+                    } else {
+                        "用手机 App 扫码，并在手机上确认登录"
+                    }
+                }
             if (image == null) {
                 qrState = PrismQrState.Failed
                 return@LaunchedEffect
@@ -532,7 +538,7 @@ internal fun PluginLoginQr(
                     Modifier.padding(horizontal = 16.dp)
                         .widthIn(max = 680.dp)
                         .fillMaxWidth()
-                        .heightIn(max = (maxHeight - 24.dp).coerceAtLeast(240.dp))
+                        .heightIn(max = (maxHeight - 16.dp).coerceAtLeast(112.dp))
                         .prismDialogMotion(reveal)
                         .prismOpticalSurface(dialogShape, c, isDialog = true)
                         .verticalScroll(loginScroll)
@@ -548,9 +554,7 @@ internal fun PluginLoginQr(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (deviceProfile.isHandset) {
-                        statusAndActions(Modifier.fillMaxWidth())
-                    } else if (stackQr) {
+                    if (stackQr) {
                         Column(
                             Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,

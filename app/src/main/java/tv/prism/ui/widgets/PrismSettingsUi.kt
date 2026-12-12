@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -174,6 +176,7 @@ internal fun SettingsChip(label: String, checked: Boolean, onClick: () -> Unit, 
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun SettingsRailItem(
     label: String,
@@ -188,9 +191,18 @@ internal fun SettingsRailItem(
     var focused by remember { mutableStateOf(false) }
     if (horizontalChip) {
         val chipShape = RoundedCornerShape(999.dp)
+        val chipBringIntoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+        LaunchedEffect(selected) {
+            if (selected) {
+                withFrameNanos { }
+                runCatching { chipBringIntoView.bringIntoView() }
+            }
+        }
         Row(
             modifier
                 .heightIn(min = 38.dp)
+                .bringIntoViewRequester(chipBringIntoView)
+                .keepFocusVisible()
                 .auraFocus(chipShape, 1f)
                 .clip(chipShape)
                 .background(if (selected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .72f))
@@ -222,7 +234,10 @@ internal fun SettingsRailItem(
         return
     }
     val shape = RoundedCornerShape(10.dp)
-    Box(modifier.fillMaxWidth().heightIn(min = 46.dp).auraFocus(shape, 1f)
+    val inScrollableRail = LocalFocusRevealInScroll.current
+    Box(modifier.fillMaxWidth().heightIn(min = 46.dp)
+        .then(if (inScrollableRail) Modifier.keepFocusVisible() else Modifier)
+        .auraFocus(shape, 1f)
         .clip(shape)
         .then(if (selected) Modifier.background(Brush.horizontalGradient(listOf(c.accent.copy(alpha = .17f), c.accent.copy(alpha = .05f), Color.Transparent))) else Modifier)
         .onFocusChanged {
