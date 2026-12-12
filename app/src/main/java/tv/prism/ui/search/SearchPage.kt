@@ -1,80 +1,48 @@
 package tv.prism.ui.search
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
-import androidx.compose.foundation.background
-import kotlinx.coroutines.flow.first
-import tv.prism.ui.widgets.AuraVisualTier
-import tv.prism.ui.widgets.FocusAnchor
-import tv.prism.ui.widgets.LocalFocusRevealInScroll
-import tv.prism.ui.widgets.LocalAuraMotion
-import tv.prism.ui.widgets.LocalAuraVisualTier
-import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
+import tv.prism.catalog.SearchEntity
+import tv.prism.catalog.SearchSuggestion
+import tv.prism.catalog.SearchSuggestions
+import tv.prism.catalog.matchesSearchHistory
+import tv.prism.library.LibraryState
+import tv.prism.library.SavedSubject
 import tv.prism.library.Song
 import tv.prism.sources.Plugin
-import tv.prism.library.SavedSubject
-import tv.prism.catalog.SearchEntity
+import tv.prism.sources.Plugins
 import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.SearchViewModel
 import tv.prism.ui.adaptiveSheetGridColumns
 import tv.prism.ui.requestKeyboardModeIfRemote
-import tv.prism.sources.Plugins
-import tv.prism.library.LibraryState
-import tv.prism.catalog.SearchSuggestion
-import tv.prism.ui.widgets.LocalPrismColors
-import tv.prism.ui.widgets.LocalPageBodyWidth
+import tv.prism.ui.widgets.FocusAnchor
+import tv.prism.ui.widgets.LocalAuraMotion
 import tv.prism.ui.widgets.LocalListScrolling
+import tv.prism.ui.widgets.LocalPageBodyWidth
 import tv.prism.ui.widgets.rememberVerticalFocusSearch
-import tv.prism.ui.widgets.requestIfAttached
-import tv.prism.catalog.SearchSuggestions
-import tv.prism.catalog.matchesSearchHistory
-import tv.prism.ui.widgets.Input
-import tv.prism.ui.widgets.focusAnchor
-import tv.prism.ui.widgets.AuraIconButton
-import tv.prism.ui.widgets.PhoneFillButton
-import tv.prism.ui.widgets.PrismLink
-import tv.prism.ui.widgets.PrismConfirmDialog
-import tv.prism.ui.widgets.PrismAction
-import tv.prism.ui.widgets.PlatformAction
-import tv.prism.ui.widgets.RestoreFocusAfterDialog
-import tv.prism.ui.widgets.upTo
-import tv.prism.ui.widgets.leftTo
-import tv.prism.ui.widgets.PrismSearchSuggestionCard
-import tv.prism.ui.widgets.viewportScrollFade
-import tv.prism.ui.widgets.PrismSuggestionRow
-import tv.prism.ui.widgets.horizontalStripWheelScroll
 import tv.prism.ui.widgets.requestAfterScroll
+import tv.prism.ui.widgets.requestIfAttached
 
 internal data class SearchPageFocus(
     val nav: FocusRequester,
@@ -154,7 +122,6 @@ internal fun SearchPage(
         !busy && (keyword.isBlank() || keyword.trim() != searchTerm.trim())
     val pageScope = rememberCoroutineScope()
     val phoneFillFocus = remember { FocusAnchor() }
-    val c = LocalPrismColors.current
     val deviceProfile = LocalDeviceProfile.current
     val inputMode = LocalInputModeManager.current
     fun shouldAutoFocus(): Boolean =
@@ -312,12 +279,11 @@ internal fun SearchPage(
                     }
                     .focusProperties { down = focus.mini }
             /* Pressing 搜索 is the end of typing. Leaving the IME up covers half the
-            results you just asked for — the same mistake as opening a page and
-            covering it with a dialog. */
+               results you just asked for — the same mistake as opening a page and
+               covering it with a dialog. */
             val ime = LocalSoftwareKeyboardController.current
             val firstSuggestionFocus = remember { FocusAnchor() }
             val clearHistoryFocus = remember { FocusAnchor() }
-            var confirmClearHistory by remember { mutableStateOf(false) }
             // Source code/configuration and selection own the cache; each type has its own results.
             val cachePrefix = remember(pluginSignature, searchSources) {
                 "${pluginSignature.hashCode()}:${searchSources.sorted()}"
@@ -340,7 +306,7 @@ internal fun SearchPage(
                 if (!hotLoading) {
                     showHotSkeleton = false
                 } else {
-                    kotlinx.coroutines.delay(220)
+                    delay(220)
                     if (hotLoading) showHotSkeleton = true
                 }
             }
@@ -362,7 +328,7 @@ internal fun SearchPage(
                 if (latestNavBarFocused) {
                     // Defer network hot-search IPC slightly while focus is still on the top bar so
                     // sweeping past 搜索 on the way to 我的 does not fire wasted plugin calls.
-                    kotlinx.coroutines.delay(140)
+                    delay(140)
                 }
                 val providers =
                     activePlugins
@@ -508,7 +474,7 @@ internal fun SearchPage(
                     firstSuggestionFocus.attached -> firstSuggestionFocus
                     else -> focus.results
                 }
-            val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+            val windowFocused = LocalWindowInfo.current.isWindowFocused
             var firstResultFocused by remember { mutableStateOf(false) }
             /* Unmounting the previous page (e.g. HomePage) transiently drops Compose focus onto TopNavigation
                before LazyColumn attaches row 0; allow one-shot reclaim when SearchPage mounted with focusSearchResults. */
@@ -565,21 +531,21 @@ internal fun SearchPage(
                 actions.cancelResultsFocus()
             }
             /* Only offer types some enabled source can answer. A type that every
-            source ignores would always land on an empty list. */
+               source ignores would always land on an empty list. */
             LaunchedEffect(searchTypeOptions) {
                 if (searchTypeOptions.none { it.first == searchType }) actions.useMusicType()
             }
             /* 输入框下行落到当前激活的 tab 而不是第一个：进入 tab 行本身不切换
-            类型，横向移动才实时切换。
-            锚点按类型常驻：`searchTypeOptions` 会随启用音源的能力变化，
-            若跟着它重建 FocusRequester，旧节点释放后结果行还握着旧值，
-            按键时 Compose 会抛「FocusRequester is not initialized」。 */
+               类型，横向移动才实时切换。
+               锚点按类型常驻：`searchTypeOptions` 会随启用音源的能力变化，
+               若跟着它重建 FocusRequester，旧节点释放后结果行还握着旧值，
+               按键时 Compose 会抛「FocusRequester is not initialized」。 */
             val chipAnchors = remember { mutableMapOf<String, FocusAnchor>() }
             fun chipAnchor(type: String): FocusAnchor = chipAnchors.getOrPut(type) { FocusAnchor() }
             fun chipRequester(type: String): FocusRequester? =
                 chipAnchor(type).takeIf { it.attached }?.requester
             /* 结果首行锚点随滚动被回收后 down 边消失，几何搜索会把焦点带到
-            同排右侧（音源入口）或任意卡片；按 down 时先滚回页首再点名。 */
+               同排右侧（音源入口）或任意卡片；按 down 时先滚回页首再点名。 */
             fun revealOnDown(target: FocusAnchor): Modifier =
                 Modifier.onPreviewKeyEvent { event ->
                     if (
@@ -645,489 +611,60 @@ internal fun SearchPage(
                         true
                     } else focusSearchRow(event.key) { requester(next) }
                 }
-            /* Input first, then the source row. The source is a filter on the
-            search, not a separate page — you pick it before you type, because
-            switching it afterwards silently changes what you're looking at. */
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Input(
-                    keyword,
-                    searchViewModel::editDraft,
-                    "搜索歌曲、歌手、专辑或歌单",
-                    Modifier.weight(1f).focusAnchor(focus.input).focusProperties {
-                        /* The list below changes shape, so name the first row
-                        explicitly instead of trusting geometry. While a
-                        search is still loading there is nothing below yet;
-                        letting the geometric search run would drop focus
-                        onto the mini player, which is hard to climb back
-                        from. Keep the remote in the field until a list
-                        exists. */
-                        /* 下键直达联想／结果；类型条从内容区按上回去。 */
-                        if (searchContentFocus.attached) down = searchContentFocus.requester
-                        else chipRequester(searchType)?.let { down = it }
-                        up = focus.nav
-                    },
-                    manualKeyboard = true,
-                    onSubmit = { if (!busy && keyword.isNotBlank()) search(keyword) },
-                    downTarget =
-                        if (searchContentFocus.attached) searchContentFocus
-                        else chipAnchor(searchType),
-                )
-                AuraIconButton(
-                    "search",
-                    if (busy) "搜索中" else "搜索",
-                    {
-                        /* Do not clearFocus here: this button already holds focus, and
-                        clearing it leaves the whole screen without a focus target.
-                        Hiding the IME is enough to get it out of the way. */
-                        if (!busy) {
-                            ime?.hide()
-                            if (keyword.isBlank()) {
-                                if (shouldAutoFocus()) focus.input.requestIfAttached()
-                            } else search(keyword)
-                        }
-                    },
-                    Modifier.focusProperties {
-                            if (searchContentFocus.attached) down = searchContentFocus.requester
-                            up = focus.nav
-                        }
-                        .then(revealOnDown(searchContentFocus)),
-                    primary = true,
-                )
-                PhoneFillButton(
-                    "手机代填搜索词",
-                    {
-                        actions.fillOnPhone(keyword) {
-                            pageScope.launch {
-                                repeat(2) { withFrameNanos {} }
-                                if (shouldAutoFocus() && !phoneFillFocus.requestIfAttached()) focus.input.requestIfAttached()
-                            }
-                        }
-                    },
-                    Modifier.focusAnchor(phoneFillFocus).focusProperties {
-                        up = focus.nav
-                        if (searchContentFocus.attached) down = searchContentFocus.requester
-                    }.then(revealOnDown(searchContentFocus)),
-                )
-            }
-            /* Filters are footnotes: source sits at the left edge so pressing Up -> Left
-            from song results reaches it in one step, and type pills switch on OK rather than
-            focus traversal so crossing 歌手 / 专辑 / 歌单 never fires unwanted searches. */
-            val sourceRowState = rememberLazyListState()
-            val firstSelectedSourceIndex =
-                remember(activePlugins, searchSources) {
-                    if (searchSources.isEmpty()) -1
-                    else activePlugins.indexOfFirst { it.id in searchSources }
-                }
+
             val filterReturnAnchor =
                 if (searchFiltersOpen) focus.chips else chipAnchor(searchType)
-            val sourceSummary =
-                when {
-                    searchSources.isEmpty() -> "全部音源"
-                    searchSources.size == 1 ->
-                        activePlugins.firstOrNull { it.id in searchSources }?.displayName ?: "音源 1"
-                    else -> "音源 ${searchSources.size}"
-                }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val tier = LocalAuraVisualTier.current
-                val sourceChevDeg by androidx.compose.animation.core.animateFloatAsState(
-                    if (searchFiltersOpen) 180f else 0f,
-                    androidx.compose.animation.core.tween(
-                        if (tier == AuraVisualTier.Lite || !resultMotion) 0 else 200,
-                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                    ),
-                    label = "source filter chevron",
-                )
-                PrismLink(
-                    sourceSummary,
-                    {
-                        /* Opening the row is an invitation to use it, so hand the remote to
-                        the chips — but only on the press that opened it. */
-                        val open = !searchFiltersOpen
-                        searchViewModel.showFilters(open)
-                        if (open) actions.cancelResultsFocus()
-                        if (open)
-                            pageScope.launch {
-                                val targetChip = if (firstSelectedSourceIndex >= 0) firstSelectedSourceIndex + 1 else 0
-                                repeat(2) { withFrameNanos {} }
-                                sourceRowState.scrollToItem(targetChip)
-                                withFrameNanos {}
-                                if (shouldAutoFocus()) focus.chips.requestIfAttached()
-                            }
-                    },
-                    Modifier.focusAnchor(focus.source)
-                        .focusProperties {
-                            if (focus.input.attached) up = focus.input.requester
-                            left = FocusRequester.Cancel
-                            right =
-                                searchTypeOptions.firstOrNull()?.let { chipRequester(it.first) }
-                                    ?: FocusRequester.Cancel
-                            if (searchFiltersOpen && focus.chips.attached)
-                                down = focus.chips.requester
-                            else if (searchContentFocus.attached)
-                                down = searchContentFocus.requester
-                        }
-                        .then(
-                            revealOnDown(
-                                if (searchFiltersOpen) focus.chips else searchContentFocus
-                            )
-                        ),
-                    active = searchFiltersOpen || searchSources.isNotEmpty(),
-                    trailingIcon = "chev",
-                    trailingRotation = sourceChevDeg,
-                )
-                Box(
-                    Modifier.padding(horizontal = 8.dp)
-                        .width(1.dp)
-                        .height(14.dp)
-                        .background(c.foreground.copy(alpha = .14f)),
-                )
-                Text(
-                    "类型",
-                    color = c.muted,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-                searchTypeOptions.forEachIndexed { index, (type, label) ->
-                    PrismLink(
-                        label,
-                        {
-                            if (searchType != type) {
-                                if (!actionBlocked) actions.changeType(type, false)
-                            } else {
-                                val target = if (searchFiltersOpen) focus.chips else searchContentFocus
-                                target.requestIfAttached()
-                            }
-                        },
-                        Modifier.focusAnchor(chipAnchor(type))
-                            .focusProperties {
-                                if (focus.input.attached) up = focus.input.requester
-                                left =
-                                    if (index == 0) focus.source.requester
-                                    else
-                                        chipRequester(searchTypeOptions[index - 1].first)
-                                            ?: focus.source.requester
-                                right =
-                                    if (index < searchTypeOptions.lastIndex)
-                                        chipRequester(searchTypeOptions[index + 1].first)
-                                            ?: FocusRequester.Cancel
-                                    else if (clearHistoryFocus.attached) clearHistoryFocus.requester
-                                    else FocusRequester.Cancel
-                                val target =
-                                    if (searchFiltersOpen) focus.chips else searchContentFocus
-                                if (target.attached) down = target.requester
-                            }
-                            .then(
-                                revealOnDown(
-                                    if (searchFiltersOpen) focus.chips else searchContentFocus
-                                )
-                            ),
-                        active = searchType == type,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                if (searchFiltersOpen && activePlugins.size > 1) {
-                    Text(
-                        "可多选 · 再按一次取消",
-                        color = c.muted,
-                        fontSize = 11.sp,
-                    )
-                }
-            }
-            if (searchFiltersOpen) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("音源", color = c.muted, fontSize = 10.sp, modifier = Modifier.width(30.dp))
-                    LazyRow(
-                        modifier = Modifier.horizontalStripWheelScroll(sourceRowState, pageScope),
-                        state = sourceRowState,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    ) {
-                        val chipVerticalEdges =
-                            Modifier.focusProperties {
-                                    if (focus.source.attached) up = focus.source.requester
-                                    else if (focus.input.attached) up = focus.input.requester
-                                    if (searchContentFocus.attached) down = searchContentFocus.requester
-                                }
-                                .then(revealOnDown(searchContentFocus))
-                        item {
-                            PrismAction(
-                                "全部音源",
-                                { if (!actionBlocked) actions.selectSource(null) },
-                                Modifier.then(
-                                        if (firstSelectedSourceIndex < 0) Modifier.focusAnchor(focus.chips)
-                                        else Modifier
-                                    )
-                                    .then(chipVerticalEdges)
-                                    .focusProperties {
-                                        left = FocusRequester.Cancel
-                                        if (activePlugins.isEmpty()) right = FocusRequester.Cancel
-                                    },
-                                trailingIcon = if (searchSources.isEmpty()) "check" else null,
-                                active = searchSources.isEmpty(),
-                            )
-                        }
-                        itemsIndexed(activePlugins) { chipIndex, p ->
-                            val platform = p.platform
-                            val name = p.displayName
-                            val isSelected = p.id in searchSources
-                            PlatformAction(
-                                platform,
-                                name,
-                                Modifier.then(
-                                        if (chipIndex == firstSelectedSourceIndex)
-                                            Modifier.focusAnchor(focus.chips)
-                                        else Modifier
-                                    )
-                                    .then(chipVerticalEdges)
-                                    .focusProperties {
-                                        if (chipIndex == activePlugins.lastIndex)
-                                            right = FocusRequester.Cancel
-                                    },
-                                active = isSelected,
-                            ) {
-                                /* Tap / OK toggles selection directly (unchecking all returns to
-                                   「全部音源」), matching Phone Remote multi-select with no hidden
-                                   long-press gesture. */
-                                if (!actionBlocked) actions.toggleSource(p.id)
-                            }
-                        }
-                        if (activePlugins.isEmpty()) {
-                            item {
-                                PrismAction(
-                                    "添加音源",
-                                    actions.addSource,
-                                    chipVerticalEdges.focusProperties { right = FocusRequester.Cancel },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+
+            SearchInputAndFilters(
+                keyword = keyword,
+                busy = busy,
+                actionBlocked = actionBlocked,
+                searchFiltersOpen = searchFiltersOpen,
+                searchType = searchType,
+                searchSources = searchSources,
+                searchTypeOptions = searchTypeOptions,
+                activePlugins = activePlugins,
+                focus = focus,
+                searchContentFocus = searchContentFocus,
+                clearHistoryFocus = clearHistoryFocus,
+                phoneFillFocus = phoneFillFocus,
+                pageScope = pageScope,
+                ime = ime,
+                resultMotion = resultMotion,
+                shouldAutoFocus = ::shouldAutoFocus,
+                chipAnchor = ::chipAnchor,
+                chipRequester = ::chipRequester,
+                revealOnDown = ::revealOnDown,
+                onEditDraft = searchViewModel::editDraft,
+                onShowFilters = searchViewModel::showFilters,
+                onSubmitSearch = { search(it) },
+                actions = actions,
+            )
+
             if (suggestionsVisible) {
-                /* On a remote the suggestions are a list, not a row of chips: Down
-                moves into it and OK runs that search. A table header above an
-                empty table was noise, so it only exists with real results. */
-                Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (keyword.isNotBlank()) "搜索联想"
-                        else if (suggestionRows.any { it.badge == "热搜" })
-                            when (searchType) {
-                                "artist" -> "热门歌手与最近搜索"
-                                "album" -> "热门专辑与最近搜索"
-                                "sheet" -> "热门歌单与最近搜索"
-                                else -> "热搜与最近"
-                            }
-                        else
-                            when (searchType) {
-                                "artist" -> "常听歌手与最近搜索"
-                                "album" -> "曲库专辑与最近搜索"
-                                "sheet" -> "收藏歌单与最近搜索"
-                                else -> "常听与最近"
-                            },
-                        color = c.foreground,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    if (showHotSkeleton || suggestionRows.isNotEmpty())
-                        Text(
-                            if (showHotSkeleton && suggestionRows.isEmpty()) "正在获取热门内容…"
-                            else if (suggestionRows.any { it.artist != null }) "最近打开可直达歌手页"
-                            else if (deviceProfile.touchFirst) "轻点即搜索"
-                            else "确定即搜索",
-                            color = c.muted,
-                            fontSize = 11.sp,
-                        )
-                    Spacer(Modifier.weight(1f))
-                    if (
-                        typeHistory.isNotEmpty() ||
-                            (searchType == "artist" && recentArtists.isNotEmpty())
-                    ) {
-                        /* 联想区是独立焦点组，几何搜索进不去：上下都点名。 */
-                        PrismLink(
-                            "清空历史",
-                            { confirmClearHistory = true },
-                            Modifier.focusAnchor(clearHistoryFocus).focusProperties {
-                                upTo(filterReturnAnchor, chipAnchor(searchType), focus.source, focus.input)
-                                val lastTypeChip =
-                                    searchTypeOptions.lastOrNull()?.first?.let(::chipAnchor)
-                                leftTo(lastTypeChip, chipAnchor(searchType), focus.source, focus.input)
-                                right = FocusRequester.Cancel
-                                if (searchContentFocus.attached) down = searchContentFocus.requester
-                            },
-                            destructive = true,
-                        )
-                    }
-                    RestoreFocusAfterDialog(
-                        open = confirmClearHistory,
-                        origin = clearHistoryFocus.requester,
-                        fallback = {
-                            when {
-                                firstSuggestionFocus.attached -> firstSuggestionFocus.requester
-                                chipAnchor(searchType).attached -> chipAnchor(searchType).requester
-                                else -> focus.input.requester
-                            }
-                        },
-                    )
-                    if (confirmClearHistory) {
-                        val typeLabel = searchTypeOptions.firstOrNull { it.first == searchType }?.second ?: "当前分类"
-                        PrismConfirmDialog(
-                            title = "清空${typeLabel}搜索历史？",
-                            message = "将清空「$typeLabel」分类下的本地搜索历史记录，不会影响其他分类。",
-                            confirmLabel = "确认清空",
-                            onDismiss = { confirmClearHistory = false },
-                            onConfirm = {
-                                confirmClearHistory = false
-                                actions.clearHistory(searchType)
-                                pinnedSuggestions = null
-                            },
-                            confirmIcon = "trash",
-                            destructive = true,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                if (suggestionRows.isEmpty() && hotLoading) {
-                    if (showHotSkeleton) {
-                        SearchPlaceholder(
-                            cards = keyword.isBlank() && searchType != "music",
-                            portrait = searchType == "artist",
-                            columns = if (keyword.isBlank() && searchType != "music") suggestionCols else 4,
-                            rows = if (keyword.isBlank() && searchType != "music") 3 else 5,
-                            suggestionCards = keyword.isBlank() && searchType != "music",
-                        )
-                    }
-                } else if (suggestionRows.isEmpty())
-                    Text(
-                        if (keyword.isBlank()) "还没有搜索记录。用遥控器输入，或扫码用手机遥控搜索"
-                        else "没有匹配的联想，按搜索键直接搜索「$keyword」",
-                        color = c.muted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                else {
-                    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-                    CompositionLocalProvider(
-                        LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
-                        LocalFocusRevealInScroll provides true,
-                    ) {
-                    val suggestionsScroll = rememberScrollState()
-                    val suggestionsBottomPad = maxOf(14.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)
-                    Column(
-                        Modifier.weight(1f)
-                            .onFocusChanged {
-                                pinnedSuggestions =
-                                    if (it.hasFocus) pinnedSuggestions ?: availableSuggestions
-                                    else null
-                            }
-                            .focusGroup()
-                            .padding(bottom = 10.dp)
-                            .viewportScrollFade(suggestionsScroll)
-                            .verticalScroll(suggestionsScroll)
-                            .padding(bottom = suggestionsBottomPad),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (keyword.isBlank() && searchType != "music")
-                            suggestionRows.chunked(suggestionCols).forEachIndexed { rowIndex, group ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    group.forEachIndexed { columnIndex, item ->
-                                        val suggestionFocus =
-                                            remember(
-                                                item.keyword,
-                                                item.badge,
-                                                rowIndex,
-                                                columnIndex,
-                                            ) {
-                                                FocusRequester()
-                                            }
-                                        PrismSearchSuggestionCard(
-                                            item,
-                                            searchType,
-                                            { selectSuggestion(item) },
-                                            Modifier.weight(1f)
-                                                .focusRequester(suggestionFocus)
-                                                .then(
-                                                    if (rowIndex == 0 && columnIndex == 0)
-                                                        Modifier.focusAnchor(firstSuggestionFocus)
-                                                    else Modifier
-                                                )
-                                                .focusProperties {
-                                                    if (rowIndex == 0)
-                                                        upTo(
-                                                            filterReturnAnchor,
-                                                            clearHistoryFocus,
-                                                            focus.source,
-                                                            focus.input,
-                                                        )
-                                                    if (rowIndex == 0 && columnIndex == group.lastIndex && clearHistoryFocus.attached)
-                                                        right = clearHistoryFocus.requester
-                                                    if (rowIndex == suggestionRows.lastIndex / suggestionCols)
-                                                        down = focus.mini
-                                                }
-                                                .onFocusChanged {
-                                                    if (it.isFocused)
-                                                        focus.onFocused(suggestionFocus)
-                                                },
-                                        )
-                                    }
-                                    repeat(suggestionCols - group.size) { Spacer(Modifier.weight(1f)) }
-                                }
-                            }
-                        else
-                            suggestionRows.forEachIndexed { index, item ->
-                                val suggestionFocus =
-                                    remember(item.keyword, item.badge, index) { FocusRequester() }
-                                PrismSuggestionRow(
-                                    item.title,
-                                    item.badge,
-                                    /* The row that was focused vanishes once the list collapses;
-                                    hand focus back to the field so Down still reaches results. */
-                                    { selectSuggestion(item) },
-                                    Modifier.focusRequester(suggestionFocus)
-                                        .then(
-                                            if (index == 0)
-                                                Modifier.focusAnchor(firstSuggestionFocus)
-                                            else Modifier
-                                        )
-                                        .focusProperties {
-                                            if (index == 0) {
-                                                upTo(
-                                                    filterReturnAnchor,
-                                                    clearHistoryFocus,
-                                                    focus.source,
-                                                    focus.input,
-                                                )
-                                                if (clearHistoryFocus.attached)
-                                                    right = clearHistoryFocus.requester
-                                            }
-                                            if (index == suggestionRows.lastIndex) down = focus.mini
-                                        }
-                                        .onFocusChanged {
-                                            if (it.isFocused) focus.onFocused(suggestionFocus)
-                                        },
-                                    artwork = item.artwork,
-                                    subtitle = item.subtitle,
-                                )
-                            }
-                    }
-                    }
-                }
+                SearchSuggestionsSection(
+                    keyword = keyword,
+                    searchType = searchType,
+                    searchTypeOptions = searchTypeOptions,
+                    suggestionCols = suggestionCols,
+                    availableSuggestions = availableSuggestions,
+                    suggestionRows = suggestionRows,
+                    pinnedSuggestions = pinnedSuggestions,
+                    onPinnedSuggestionsChange = { pinnedSuggestions = it },
+                    typeHistory = typeHistory,
+                    recentArtists = recentArtists,
+                    hotLoading = hotLoading,
+                    showHotSkeleton = showHotSkeleton,
+                    touchFirst = deviceProfile.touchFirst,
+                    focus = focus,
+                    firstSuggestionFocus = firstSuggestionFocus,
+                    clearHistoryFocus = clearHistoryFocus,
+                    filterReturnAnchor = filterReturnAnchor,
+                    searchContentFocus = searchContentFocus,
+                    chipAnchor = ::chipAnchor,
+                    onSelectSuggestion = ::selectSuggestion,
+                    onClearHistory = actions.clearHistory,
+                )
             } else {
                 SearchResults(
                     SearchResultsState(

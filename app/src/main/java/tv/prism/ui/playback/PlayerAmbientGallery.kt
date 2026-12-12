@@ -1,0 +1,362 @@
+package tv.prism.ui.playback
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.os.ConfigurationCompat
+import androidx.tv.material3.Text
+import kotlinx.coroutines.delay
+import tv.prism.library.Song
+import tv.prism.lyrics.LyricLine
+import tv.prism.playback.PlaybackPhase
+import tv.prism.ui.LocalDeviceProfile
+import tv.prism.ui.widgets.AuraOrbit
+import tv.prism.ui.widgets.CoverArt
+import tv.prism.ui.widgets.LocalPrismColors
+import tv.prism.ui.widgets.NowPlayingBars
+import tv.prism.ui.widgets.rememberAmbience
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/* Living-room gallery clock mode: bridges the gap between scrolling lyrics and full screen-off. */
+@Composable
+internal fun AmbientGallery(
+    song: Song?, lyrics: List<LyricLine>, active: Int,
+    clock: State<Long>, duration: Long,
+    playing: Boolean, phase: PlaybackPhase,
+    level: Int, barVisible: Boolean, motion: Boolean, focus: FocusRequester,
+    onPlay: () -> Unit, onInteraction: () -> Unit, seekHint: String, message: String,
+    canSeek: Boolean = false, onSeek: (Long) -> Unit = {},
+    onScrubPreview: (Long?) -> Unit = {},
+    onScrubDragging: (Boolean) -> Unit = {},
+    skipHud: Pair<String, String>? = null,
+    oledPixelShift: Boolean = true,
+    onExit: () -> Unit = {},
+    showQuietBack: Boolean = false,
+) {
+    val c = LocalPrismColors.current
+    val deviceProfile = LocalDeviceProfile.current
+    val touchFirst = deviceProfile.touchFirst
+    val isTv = deviceProfile.isTv
+    val safeInsets = if (!isTv) WindowInsets.systemBars.union(WindowInsets.displayCutout) else null
+    val topChromeInsets = if (safeInsets != null) {
+        Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+    } else Modifier
+    val bottomChromeInsets = if (safeInsets != null) {
+        Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+    } else Modifier
+    val horizontalChromeInsets = if (safeInsets != null) {
+        Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
+    } else Modifier
+    val isLight = c.background.luminance() > .5f
+    val (shiftX, shiftY) = rememberOledPixelShift(oledPixelShift, motion)
+    val enter = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(Unit) { if (motion) enter.animateTo(1f, tween(780, easing = FastOutSlowInEasing)) }
+
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val current = System.currentTimeMillis()
+            nowMs = current
+            // Align ticks to the next minute boundary so the clock updates precisely on :00.
+            val waitMs = (60_000L - (current % 60_000L)).coerceIn(1_000L, 60_000L)
+            delay(waitMs)
+        }
+    }
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.CHINA
+    val timeFormatter = remember(locale) { SimpleDateFormat("HH:mm", locale) }
+    val dateFormatter = remember(locale) { SimpleDateFormat("M月d日 · EEEE", locale) }
+    val timeText = remember(nowMs, timeFormatter) { timeFormatter.format(Date(nowMs)) }
+    val dateText = remember(nowMs, dateFormatter) { dateFormatter.format(Date(nowMs)) }
+
+    val trackSpotlight = rememberTrackSpotlight(song?.key, holdMs = 3_200L)
+    val galleryDimAlpha by animateFloatAsState(
+        if (level > 1 && !trackSpotlight) .74f else 1f,
+        tween(if (motion) 1100 else 0),
+        label = "gallery dim",
+    )
+
+    val (paused, stateHud) = rememberDebouncedPauseHud(song?.key, playing, phase)
+
+    val wash = rememberAmbience(song)
+    val light = remember(wash, isLight) {
+        val base = wash.map {
+            val raw = Color(it)
+            if (isLight) lerp(raw, c.background, .62f) else dimTo(raw, .13f)
+        }.ifEmpty {
+            if (isLight) listOf(lerp(c.accent, c.background, .68f), lerp(c.accent, Color.White, .72f))
+            else listOf(dimTo(c.accent, .13f), dimTo(lerp(c.accent, Color.Black, .55f), .10f))
+        }
+        List(2) { base[it % base.size] }
+    }
+    val artistName = song?.artist.orEmpty().takeIf { it.isNotBlank() && it != "未知歌手" }.orEmpty()
+    val currentLyric = lyrics.getOrNull(active)?.text.orEmpty().trim()
+
+    val currentOnInteraction by rememberUpdatedState(onInteraction)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(if (isLight) c.background else Color(0xFF060709))
+            .focusRequester(focus).focusable()
+            .pointerInput(Unit) { detectTapGestures { currentOnInteraction() } },
+    ) {
+        val w = maxWidth
+        val h = maxHeight
+        val artSize = minOf(w * .24f, h * .44f)
+
+        // Quiet low-saturation gallery wall wash (cached once per song).
+        Spacer(Modifier.fillMaxSize().drawWithCache {
+            val gain = if (isLight) .44f else .82f
+            val rightWash = Brush.radialGradient(
+                listOf(light[0].copy(alpha = .42f * gain), Color.Transparent),
+                center = Offset(size.width * .68f, size.height * .46f),
+                radius = size.width * .56f,
+            )
+            val leftWash = Brush.radialGradient(
+                listOf(light[1].copy(alpha = .28f * gain), Color.Transparent),
+                center = Offset(size.width * .24f, size.height * .54f),
+                radius = size.width * .52f,
+            )
+            onDrawBehind {
+                drawRect(rightWash)
+                drawRect(leftWash)
+            }
+        })
+
+        // Foreground shifted smoothly every minute when OLED pixel shift is enabled.
+        val barAlpha by animateFloatAsState(
+            if (barVisible) 1f else 0f,
+            tween(if (motion) 260 else 0, easing = FastOutSlowInEasing),
+            label = "gallery bar alpha",
+        )
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                translationX = shiftX.toPx()
+                translationY = shiftY.toPx()
+                alpha = enter.value
+            },
+        ) {
+            if (showQuietBack) {
+                PlayerQuietBackButton(
+                    onClick = onExit,
+                    enabled = barVisible,
+                    modifier = Modifier.align(Alignment.TopStart)
+                        .then(topChromeInsets)
+                        .padding(start = 32.dp, top = 24.dp)
+                        .graphicsLayer { alpha = barAlpha },
+                )
+            }
+            val compactGallery = w < 760.dp
+            val clockScale = if (!compactGallery) 1f else (w / 760.dp).coerceIn(0.45f, 1f)
+            Row(
+                Modifier.align(Alignment.Center)
+                    .then(horizontalChromeInsets)
+                    .fillMaxWidth(.84f)
+                    .offset(y = (-14).dp)
+                    .graphicsLayer { alpha = galleryDimAlpha },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (!compactGallery) 56.dp else (56.dp * clockScale).coerceAtLeast(20.dp)),
+            ) {
+                // Left column: low-glare architectural living-room clock + subtle lyric whisper.
+                Column(
+                    Modifier.weight(1.15f),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        timeText,
+                        color = c.foreground.copy(alpha = if (isLight) .84f else .88f),
+                        fontSize = if (!compactGallery) 112.sp else (112f * clockScale).sp,
+                        lineHeight = if (!compactGallery) 116.sp else (116f * clockScale).sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = if (!compactGallery) 3.sp else (3f * clockScale).sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(if (!compactGallery) 10.dp else (10.dp * clockScale).coerceAtLeast(4.dp)))
+                    Text(
+                        dateText,
+                        color = c.muted.copy(alpha = .82f),
+                        fontSize = if (!compactGallery) 18.sp else (18f * clockScale).coerceAtLeast(13f).sp,
+                        letterSpacing = 1.6.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(if (!compactGallery) 28.dp else (28.dp * clockScale).coerceAtLeast(10.dp)))
+                    Box(Modifier.width(42.dp).height(1.dp).background(c.accent.copy(alpha = .32f)))
+                    Spacer(Modifier.height(if (!compactGallery) 18.dp else (18.dp * clockScale).coerceAtLeast(8.dp)))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        NowPlayingBars(
+                            color = c.accent.copy(alpha = .78f),
+                            height = 12.dp,
+                            barWidth = 2.5.dp,
+                            active = playing,
+                        )
+                        Text(
+                            song?.title.orEmpty().ifBlank { "等待播放" },
+                            color = c.foreground.copy(alpha = .86f),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (artistName.isNotBlank()) {
+                            Text("·", color = c.muted.copy(alpha = .45f), fontSize = 15.sp)
+                            Text(
+                                artistName,
+                                color = c.muted.copy(alpha = .82f),
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    // Fixed-height lyric whisper slot so the architectural clock never shifts vertically
+                    // on pause/resume or instrumental breaks, with gentle line-to-line dissolve.
+                    Box(
+                        Modifier.fillMaxWidth().padding(top = 10.dp).height(22.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Crossfade(
+                            targetState = currentLyric,
+                            animationSpec = tween(if (motion) 380 else 0, easing = FastOutSlowInEasing),
+                            label = "gallery lyric whisper",
+                        ) { line ->
+                            if (line.isNotBlank()) {
+                                Text(
+                                    line,
+                                    color = c.muted.copy(alpha = if (playing) .58f else .38f),
+                                    fontSize = 13.sp,
+                                    letterSpacing = .6.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Right column: framed square artwork with subtle vinyl-halo plinth.
+                Box(
+                    Modifier.size(artSize + 36.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AuraOrbit(
+                        Modifier.fillMaxSize().alpha(if (isLight) .55f else .85f),
+                        active = playing && motion,
+                    )
+                    Box(
+                        Modifier.size(artSize)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(c.panel.copy(alpha = .45f))
+                            .border(1.dp, c.accent.copy(alpha = .24f), RoundedCornerShape(18.dp))
+                            .padding(6.dp),
+                    ) {
+                        CoverArt(song, Modifier.fillMaxSize(), radius = 13.dp, sampleSize = 1080)
+                    }
+                }
+            }
+
+            // Quiet bottom progress + wake hint (fades smoothly across levels 0 -> 1 -> 2).
+            val barMessage = seekHint.ifEmpty { message }
+            val bottomHint = when {
+                barMessage.isNotEmpty() -> barMessage
+                touchFirst -> if (canSeek) "点按进度条跳转 · 左上角返回" else "轻点唤醒 · 左上角返回"
+                canSeek -> "确定${if (paused) "播放" else "暂停"} · ↑ ↓ 切歌 · ← → 调进度 · 返回退出画框"
+                else -> "确定${if (paused) "播放" else "暂停"} · ↑ ↓ 切歌 · 返回退出画框"
+            }
+            ImmersionBottomDeck(
+                songKey = song?.key,
+                clock = clock,
+                duration = duration,
+                paused = paused,
+                level = level,
+                barVisible = barVisible,
+                motion = motion,
+                touchFirst = touchFirst,
+                canSeek = canSeek,
+                bottomHint = bottomHint,
+                hasBarMessage = barMessage.isNotEmpty(),
+                bottomChromeInsets = bottomChromeInsets,
+                onSeek = onSeek,
+                onInteraction = onInteraction,
+                onScrubPreview = onScrubPreview,
+                onScrubDragging = onScrubDragging,
+                labelPrefix = "gallery",
+            )
+            ImmersionPausedBadge(
+                paused = paused,
+                touchFirst = touchFirst,
+                motion = motion,
+                onPlay = onPlay,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .then(topChromeInsets)
+                    .padding(end = 32.dp, top = 22.dp),
+            )
+            ImmersionCenterHudOverlay(
+                skipHud = skipHud,
+                stateHud = stateHud,
+                paused = paused,
+                motion = motion,
+                onPlay = onPlay,
+            )
+        }
+    }
+}

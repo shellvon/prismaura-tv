@@ -16,11 +16,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -34,8 +32,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -43,25 +39,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.prism.library.Song
 import tv.prism.lyrics.LyricLine
@@ -74,9 +58,7 @@ import tv.prism.playback.audioQualityLabel
 import tv.prism.playback.audioStreamBadge
 import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.requestKeyboardModeIfRemote
-import tv.prism.ui.widgets.AuraBrand
 import tv.prism.ui.widgets.LocalAuraMotion
-import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.PrismConfirmKeys
 import tv.prism.ui.widgets.PrismPagePadding
 import tv.prism.ui.widgets.requestAfterScroll
@@ -147,7 +129,6 @@ internal fun PrismPlayer(
     playerIdleAction: String = "gallery",
     seekRevision: Int = 0,
 ) {
-    val c = LocalPrismColors.current
     val motion = LocalAuraMotion.current
     val deviceProfile = LocalDeviceProfile.current
     val isTv = deviceProfile.isTv
@@ -686,323 +667,114 @@ internal fun PrismPlayer(
             centerY = (identityY + artSize / 2) / h,
         )
 
-        Row(
-            Modifier.fillMaxWidth()
-                .then(topChromeInsets)
-                .padding(start = effPadX, end = effPadX, top = effPadTop, bottom = effPadTop)
-                .graphicsLayer { alpha = controlsAlpha.value }.then(controlSemantics),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val backHitSize = if (deviceProfile.touchFirst) 48.dp else 44.dp
-            if (isTv || showQuietBack) {
-                Box(Modifier.size(backHitSize)) {
-                    if (showQuietBack) {
-                        PlayerQuietBackButton(
-                            onClick = onBack,
-                            enabled = chromeEnabled,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(if (narrowChrome) 6.dp else 8.dp))
-            }
-            AuraBrand()
-            if (!narrowChrome) {
-                Spacer(Modifier.width(18.dp))
-                Text("正在聆听", color = c.muted, fontSize = 12.sp)
-            }
-            if (queueSize > 0) {
-                Spacer(Modifier.width(if (narrowChrome) 8.dp else 10.dp))
-                Text(
-                    "%02d / %d".format(queueIndex + 1, queueSize),
-                    color = c.muted.copy(alpha = .7f),
-                    fontSize = 11.sp,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (hasMv) {
-                PlayerIcon("mv", if (mvResolving) "正在解析 MV" else "MV", { onMv() },
-                    Modifier.focusRequester(mvFocus).then(rememberControl(mvFocus)).then(controlFocus)
-                        .focusProperties { left = FocusRequester.Cancel; down = railFocus; right = immersiveFocus },
-                    onFocused = { topControl = "mv"; hint = "观看 MV" },
-                    text = if (mvResolving) "…" else "MV")
-                Spacer(Modifier.width(if (narrowChrome) 6.dp else 10.dp))
-            }
-            PlayerIcon("immersion", "沉浸", { visualMode = PlayerVisualMode.Immersion; interaction++ },
-                Modifier.focusRequester(immersiveFocus).then(rememberControl(immersiveFocus)).then(controlFocus)
-                    .focusProperties {
-                        down = railFocus
-                        left = if (hasMv) mvFocus else FocusRequester.Cancel
-                        right = galleryFocus
-                    },
-                onFocused = { topControl = "immersive"; hint = "沉浸播放 · 纯享居中歌词" })
-            Spacer(Modifier.width(if (narrowChrome) 6.dp else 10.dp))
-            PlayerIcon("gallery", "画框", { visualMode = PlayerVisualMode.Gallery; interaction++ },
-                Modifier.focusRequester(galleryFocus).then(rememberControl(galleryFocus)).then(controlFocus)
-                    .focusProperties { down = railFocus; left = immersiveFocus; right = FocusRequester.Cancel },
-                onFocused = { topControl = "gallery"; hint = "氛围画框 · 客厅时钟与封面" })
-        }
+        PlayerTopChrome(
+            isTv = isTv,
+            touchFirst = deviceProfile.touchFirst,
+            showQuietBack = showQuietBack,
+            narrowChrome = narrowChrome,
+            effPadX = effPadX,
+            effPadTop = effPadTop,
+            topChromeInsets = topChromeInsets,
+            controlsAlpha = { controlsAlpha.value },
+            controlSemantics = controlSemantics,
+            controlFocus = controlFocus,
+            chromeEnabled = chromeEnabled,
+            queueIndex = queueIndex,
+            queueSize = queueSize,
+            hasMv = hasMv,
+            mvResolving = mvResolving,
+            mvFocus = mvFocus,
+            immersiveFocus = immersiveFocus,
+            galleryFocus = galleryFocus,
+            railFocus = railFocus,
+            rememberControl = ::rememberControl,
+            onBack = onBack,
+            onMv = onMv,
+            onOpenImmersion = { visualMode = PlayerVisualMode.Immersion; interaction++ },
+            onOpenGallery = { visualMode = PlayerVisualMode.Gallery; interaction++ },
+            onTopControl = { topControl = it },
+            onHint = { hint = it },
+        )
 
-        val textSettleProgress: () -> Float = {
-            val s = ((entrance.value - .54f) / .46f).coerceIn(0f, 1f)
-            s * s * (3f - 2f * s)
-        }
-        val textAlpha: () -> Float = {
-            (textSettleProgress() * 1.18f).coerceIn(0f, 1f)
-        }
-        val identityTextMotion = Modifier.graphicsLayer {
-            val s = textSettleProgress()
-            translationY = 10.dp.toPx() * (1f - s)
-        }
-
-        val sleeveMotion = Modifier.graphicsLayer {
-            val appear = (entrance.value / .34f).coerceIn(0f, 1f)
-            val settle = ((entrance.value - .22f) / .58f).coerceIn(0f, 1f)
-            val eased = settle * settle * (3f - 2f * settle)
-            translationX = (w / 2 - (identityX + artSize / 2)).toPx() * (1f - eased)
-            translationY = (h / 2 - (identityY + artSize / 2)).toPx() * (1f - eased)
-            val s = .94f + .06f * appear
-            scaleX = s
-            scaleY = s
-            alpha = appear
-        }
-
-        Box(Modifier.offset { IntOffset(identityX.roundToPx(), identityY.roundToPx()) }.size(artSize).then(sleeveMotion)) {
-            CoverPlate(song, Modifier.fillMaxSize())
-        }
-        if (centeredCover) {
-            Box(
-                Modifier.offset { IntOffset((identityX + artSize + 40.dp).roundToPx(), identityY.roundToPx()) }
-                    .width(lockupText).height(artSize).then(identityTextMotion),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                IdentityText(
-                    title = title, artistName = artistName, stream = qualityText,
-                    platform = sourceSong?.platform,
-                    status = if (lyricPending) "" else lyricStatus.message,
-                    stacked = true, textAlpha = textAlpha,
-                )
-            }
-        } else {
-            IdentityText(
-                title = title, artistName = artistName, stream = qualityText,
-                platform = sourceSong?.platform, status = "", stacked = false, textAlpha = textAlpha,
-                modifier = Modifier.offset { IntOffset(identityX.roundToPx(), (identityY + artSize + identityGap).roundToPx()) }
-                    .width(columnWidth)
-                    .then(identityTextMotion),
+            PlayerCoverAndIdentityStage(
+                song = song,
+                title = title,
+                artistName = artistName,
+                qualityText = qualityText,
+                platform = sourceSong?.platform,
+                lyricPending = lyricPending,
+                lyricStatus = lyricStatus,
+                centeredCover = centeredCover,
+                stageWidth = w,
+                stageHeight = h,
+                identityX = identityX,
+                identityY = identityY,
+                artSize = artSize,
+                identityGap = identityGap,
+                lockupText = lockupText,
+                columnWidth = columnWidth,
+                entranceProgress = { entrance.value },
             )
-        }
 
-        val currentDuration by rememberUpdatedState(duration)
-        val currentChromeEnabled by rememberUpdatedState(chromeEnabled)
-        val currentSupportsSeek by rememberUpdatedState(supportsSeek)
-        LaunchedEffect(chromeEnabled, supportsSeek) {
-            if ((!chromeEnabled || !supportsSeek) && draggingRail) {
-                draggingRail = false
-                preview.value = null
-            }
-        }
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .graphicsLayer { alpha = controlsAlpha.value }.then(controlSemantics)
-                .then(bottomChromeInsets)
-                .padding(start = effPadX, end = effPadX, bottom = effPadBottom),
-        ) {
-            val railHitHeight = if (deviceProfile.touchFirst) 36.dp else 28.dp
-            Box(
-                Modifier.fillMaxWidth().height(railHitHeight).focusRequester(railFocus).then(rememberControl(railFocus)).then(controlFocus)
-                    .then(if (chromeEnabled && supportsSeek) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-                    .onFocusChanged {
-                        progressFocused = it.isFocused
-                    }
-                    .pointerInput(duration, chromeEnabled, supportsSeek) {
-                        detectTapGestures {
-                            if (chromeEnabled && supportsSeek && duration > 0 && seekKey == null && size.width > 0) {
-                                interaction++
-                                commitSeek((duration * (it.x / size.width).coerceIn(0f, 1f)).toLong())
-                            }
-                        }
-                    }
-                    .pointerInput(song?.key, visualMode) {
-                        try {
-                            detectHorizontalDragGestures(
-                                onDragStart = { startOffset ->
-                                    val dur = currentDuration
-                                    if (currentChromeEnabled && currentSupportsSeek && dur > 0L && seekKey == null && size.width > 0) {
-                                        draggingRail = true
-                                        interaction++
-                                        val fraction = (startOffset.x / size.width).coerceIn(0f, 1f)
-                                        preview.value = (dur * fraction).toLong()
-                                    }
-                                },
-                                onHorizontalDrag = { change, _ ->
-                                    if (draggingRail) {
-                                        val dur = currentDuration
-                                        if (!currentChromeEnabled || !currentSupportsSeek || dur <= 0L || seekKey != null || size.width <= 0) {
-                                            draggingRail = false
-                                            preview.value = null
-                                        } else {
-                                            change.consume()
-                                            val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                            preview.value = (dur * fraction).toLong()
-                                        }
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (draggingRail) {
-                                        val target = preview.value
-                                        val dur = currentDuration
-                                        if (target != null && currentChromeEnabled && currentSupportsSeek && dur > 0L && seekKey == null) {
-                                            commitSeek(target.coerceIn(0L, dur))
-                                        }
-                                        draggingRail = false
-                                        preview.value = null
-                                        interaction++
-                                    }
-                                },
-                                onDragCancel = {
-                                    if (draggingRail) {
-                                        draggingRail = false
-                                        preview.value = null
-                                        interaction++
-                                    }
-                                },
-                            )
-                        } finally {
-                            if (draggingRail) {
-                                draggingRail = false
-                                preview.value = null
-                            }
-                        }
-                    }
-                    .focusProperties {
-                        down = playFocus
-                        up = when {
-                            topControl == "mv" && hasMv -> mvFocus
-                            topControl == "gallery" -> galleryFocus
-                            else -> immersiveFocus
-                        }
-                    }
-                    .semantics {
-                        contentDescription = "播放进度"
-                        if (duration > 0) stateDescription = "${formatPlayerClock(position().coerceAtLeast(0L))} / ${formatPlayerClock(duration)}"
-                        onClick(label = playAction) { onPlay(); true }
-                        progressBarRangeInfo = ProgressBarRangeInfo(
-                            if (duration > 0) (position().toFloat() / duration).coerceIn(0f, 1f) else 0f, 0f..1f,
-                        )
-                        setProgress { v ->
-                            if (chromeEnabled && streamSeekable && duration > 0) { commitSeek((duration * v.coerceIn(0f, 1f)).toLong()); true } else false
-                        }
-                    }
-                    .focusable(),
-                contentAlignment = Alignment.Center,
-            ) {
-                ProgressRail(
-                    progress = { if (duration > 0) (transportClock.value.toFloat() / duration).coerceIn(0f, 1f) else 0f },
-                    focused = progressFocused,
-                    playing = playing && visible && controlsVisible,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ClockText(transportClock, duration, forward = true)
-                Text(
-                    transportMessage.ifBlank {
-                        if (draggingRail || seekHint.isNotEmpty()) seekHint else if (!progressFocused) hint else {
-                            if (supportsSeek) "← → 调进度 · 确定$playAction" else "确定$playAction"
-                        }
-                    },
-                    color = if (transportMessage.isNotBlank()) c.foreground else c.accent.copy(alpha = .72f),
-                    fontSize = 11.sp, letterSpacing = 1.1.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
-                )
-                ClockText(transportClock, duration, forward = false)
-            }
-            if (phase == PlaybackPhase.Failed && playbackDetail.isNotBlank()) {
-                Text(playbackDetail, color = c.muted, fontSize = 12.sp, textAlign = TextAlign.Center,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-            }
-            val showFailedSourceAction = phase == PlaybackPhase.Failed && onOtherSources != null
-            val favButton = @Composable {
-                PlayerIcon(
-                    if (favorite) "heartFilled" else "heart",
-                    if (favorite) "取消收藏" else "收藏",
-                    onFavorite,
-                    active = favorite,
-                    modifier = Modifier.focusRequester(favFocus).then(rememberControl(favFocus)).then(controlFocus)
-                        .focusProperties { right = prevFocus; up = railFocus },
-                    onFocused = { hint = if (favorite) "取消收藏" else "收藏" },
-                )
-            }
-            val transportCluster = @Composable { spacing: Dp ->
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
-                    PlayerIcon("prev", "上一首", onPrevious,
-                        modifier = Modifier.focusRequester(prevFocus).then(rememberControl(prevFocus)).then(controlFocus)
-                            .focusProperties { left = favFocus; right = playFocus; up = railFocus },
-                        onFocused = { hint = "上一首" })
-                    PlayButton(playing, onPlay,
-                        Modifier.focusRequester(playFocus).then(rememberControl(playFocus)).then(controlFocus)
-                            .onFocusChanged { playFocused = it.isFocused }
-                            .focusProperties { left = prevFocus; right = nextFocus; up = railFocus },
-                        onFocused = { hint = if (playing) "暂停" else "播放" })
-                    PlayerIcon("next", "下一首", onNext,
-                        modifier = Modifier.focusRequester(nextFocus).then(rememberControl(nextFocus)).then(controlFocus)
-                            .focusProperties {
-                                left = playFocus
-                                right = if (showFailedSourceAction) otherSourceFocus else queueFocus
-                                up = railFocus
-                            },
-                        onFocused = { hint = "下一首" })
-                }
-            }
-            val utilityCluster = @Composable { spacing: Dp ->
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
-                    if (showFailedSourceAction) {
-                        PlayerIcon("layers", "其他音源", { interaction++; onOtherSources?.invoke() },
-                            modifier = Modifier.focusRequester(otherSourceFocus).then(rememberControl(otherSourceFocus)).then(controlFocus)
-                                .focusProperties { left = nextFocus; right = queueFocus; up = railFocus },
-                            onFocused = { hint = "其他音源 · 切换可播放来源" },
-                            text = if (narrowChrome) null else "换源")
-                    }
-                    PlayerIcon("list", "接下来播放", onQueue,
-                        modifier = Modifier.focusRequester(queueFocus).then(rememberControl(queueFocus)).then(controlFocus)
-                            .focusProperties {
-                                left = if (showFailedSourceAction) otherSourceFocus else nextFocus
-                                right = dotsFocus
-                                up = railFocus
-                            },
-                        onFocused = { hint = "接下来播放 · 查看队列" })
-                    MoreDots(
-                        onClick = { interaction++; menuRow = null; menuOpen = true },
-                        modifier = Modifier.focusRequester(dotsFocus).then(rememberControl(dotsFocus)).then(controlFocus)
-                            .focusProperties { left = queueFocus; up = railFocus }
-                            .onFocusChanged { if (it.isFocused) hint = "更多 · 歌手、专辑、音质与歌词" },
-                    )
-                }
-            }
-            if (narrowChrome) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    favButton()
-                    transportCluster(8.dp)
-                    utilityCluster(6.dp)
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        favButton()
-                    }
-                    transportCluster(14.dp)
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        utilityCluster(10.dp)
-                    }
-                }
-            }
-        }
+        PlayerTransportDeck(
+            songKey = song?.key,
+            visualModeKey = visualMode,
+            touchFirst = deviceProfile.touchFirst,
+            narrowChrome = narrowChrome,
+            effPadX = effPadX,
+            effPadBottom = effPadBottom,
+            bottomChromeInsets = bottomChromeInsets,
+            controlsAlpha = { controlsAlpha.value },
+            controlSemantics = controlSemantics,
+            controlFocus = controlFocus,
+            chromeEnabled = chromeEnabled,
+            supportsSeek = supportsSeek,
+            streamSeekable = streamSeekable,
+            duration = duration,
+            position = position,
+            transportClock = transportClock,
+            preview = preview,
+            seekKey = seekKey,
+            draggingRail = draggingRail,
+            onDraggingRailChange = { draggingRail = it },
+            progressFocused = progressFocused,
+            onProgressFocusedChange = { progressFocused = it },
+            onPlayFocusedChange = { playFocused = it },
+            playing = playing,
+            visible = visible,
+            controlsVisible = controlsVisible,
+            favorite = favorite,
+            phase = phase,
+            playbackDetail = playbackDetail,
+            transportMessage = transportMessage,
+            seekHint = seekHint,
+            hint = hint,
+            playAction = playAction,
+            topControl = topControl,
+            hasMv = hasMv,
+            railFocus = railFocus,
+            favFocus = favFocus,
+            prevFocus = prevFocus,
+            playFocus = playFocus,
+            nextFocus = nextFocus,
+            otherSourceFocus = otherSourceFocus,
+            queueFocus = queueFocus,
+            dotsFocus = dotsFocus,
+            mvFocus = mvFocus,
+            immersiveFocus = immersiveFocus,
+            galleryFocus = galleryFocus,
+            rememberControl = ::rememberControl,
+            commitSeek = commitSeek,
+            onInteraction = { interaction++ },
+            onHint = { hint = it },
+            onPlay = onPlay,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onFavorite = onFavorite,
+            onQueue = onQueue,
+            onOtherSources = onOtherSources,
+            onOpenMoreMenu = { interaction++; menuRow = null; menuOpen = true },
+        )
 
         if (!controlsVisible && !fullVisual) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -1156,4 +928,3 @@ internal fun PrismPlayer(
         }
     }
 }
-

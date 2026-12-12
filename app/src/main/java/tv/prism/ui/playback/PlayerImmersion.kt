@@ -121,7 +121,7 @@ private val oledShiftOrbit = listOf(
 )
 
 @Composable
-private fun rememberOledPixelShift(enabled: Boolean, motion: Boolean): Pair<Dp, Dp> {
+internal fun rememberOledPixelShift(enabled: Boolean, motion: Boolean): Pair<Dp, Dp> {
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(enabled) {
         if (!enabled) {
@@ -141,7 +141,7 @@ private fun rememberOledPixelShift(enabled: Boolean, motion: Boolean): Pair<Dp, 
 }
 
 @Composable
-private fun rememberTrackSpotlight(songKey: String?, holdMs: Long): Boolean {
+internal fun rememberTrackSpotlight(songKey: String?, holdMs: Long): Boolean {
     var trackSpotlight by remember { mutableStateOf(false) }
     var lastSongKey by remember { mutableStateOf(songKey) }
     LaunchedEffect(songKey) {
@@ -156,7 +156,7 @@ private fun rememberTrackSpotlight(songKey: String?, holdMs: Long): Boolean {
 }
 
 @Composable
-private fun rememberDebouncedPauseHud(
+internal fun rememberDebouncedPauseHud(
     songKey: String?,
     playing: Boolean,
     phase: PlaybackPhase,
@@ -194,7 +194,7 @@ private fun rememberDebouncedPauseHud(
  * and contextual bottom hint that fades gracefully across idle levels 0 -> 1 -> 2.
  */
 @Composable
-private fun BoxScope.ImmersionBottomDeck(
+internal fun BoxScope.ImmersionBottomDeck(
     songKey: String?,
     clock: State<Long>,
     duration: Long,
@@ -349,7 +349,7 @@ private fun BoxScope.ImmersionBottomDeck(
  * Shared centered pause/resume emblem and track-skip glass pill for [Immersion] and [AmbientGallery].
  */
 @Composable
-private fun BoxScope.ImmersionCenterHudOverlay(
+internal fun BoxScope.ImmersionCenterHudOverlay(
     skipHud: Pair<String, String>?,
     stateHud: Pair<String, String>?,
     paused: Boolean,
@@ -377,7 +377,7 @@ private fun BoxScope.ImmersionCenterHudOverlay(
 }
 
 @Composable
-private fun ImmersionPausedBadge(
+internal fun ImmersionPausedBadge(
     paused: Boolean,
     touchFirst: Boolean,
     motion: Boolean,
@@ -724,396 +724,5 @@ internal fun Immersion(
                 onPlay = onPlay,
             )
         }
-    }
-}
-
-/* Living-room gallery clock mode: bridges the gap between scrolling lyrics and full screen-off. */
-@Composable
-internal fun AmbientGallery(
-    song: Song?, lyrics: List<LyricLine>, active: Int,
-    clock: State<Long>, duration: Long,
-    playing: Boolean, phase: PlaybackPhase,
-    level: Int, barVisible: Boolean, motion: Boolean, focus: FocusRequester,
-    onPlay: () -> Unit, onInteraction: () -> Unit, seekHint: String, message: String,
-    canSeek: Boolean = false, onSeek: (Long) -> Unit = {},
-    onScrubPreview: (Long?) -> Unit = {},
-    onScrubDragging: (Boolean) -> Unit = {},
-    skipHud: Pair<String, String>? = null,
-    oledPixelShift: Boolean = true,
-    onExit: () -> Unit = {},
-    showQuietBack: Boolean = false,
-) {
-    val c = LocalPrismColors.current
-    val deviceProfile = LocalDeviceProfile.current
-    val touchFirst = deviceProfile.touchFirst
-    val isTv = deviceProfile.isTv
-    val safeInsets = if (!isTv) WindowInsets.systemBars.union(WindowInsets.displayCutout) else null
-    val topChromeInsets = if (safeInsets != null) {
-        Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-    } else Modifier
-    val bottomChromeInsets = if (safeInsets != null) {
-        Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-    } else Modifier
-    val horizontalChromeInsets = if (safeInsets != null) {
-        Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
-    } else Modifier
-    val isLight = c.background.luminance() > .5f
-    val (shiftX, shiftY) = rememberOledPixelShift(oledPixelShift, motion)
-    val enter = remember { Animatable(if (motion) 0f else 1f) }
-    LaunchedEffect(Unit) { if (motion) enter.animateTo(1f, tween(780, easing = FastOutSlowInEasing)) }
-
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val current = System.currentTimeMillis()
-            nowMs = current
-            // Align ticks to the next minute boundary so the clock updates precisely on :00.
-            val waitMs = (60_000L - (current % 60_000L)).coerceIn(1_000L, 60_000L)
-            delay(waitMs)
-        }
-    }
-    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.CHINA
-    val timeFormatter = remember(locale) { SimpleDateFormat("HH:mm", locale) }
-    val dateFormatter = remember(locale) { SimpleDateFormat("M月d日 · EEEE", locale) }
-    val timeText = remember(nowMs, timeFormatter) { timeFormatter.format(Date(nowMs)) }
-    val dateText = remember(nowMs, dateFormatter) { dateFormatter.format(Date(nowMs)) }
-
-    val trackSpotlight = rememberTrackSpotlight(song?.key, holdMs = 3_200L)
-    val galleryDimAlpha by animateFloatAsState(
-        if (level > 1 && !trackSpotlight) .74f else 1f,
-        tween(if (motion) 1100 else 0),
-        label = "gallery dim",
-    )
-
-    val (paused, stateHud) = rememberDebouncedPauseHud(song?.key, playing, phase)
-
-    val wash = rememberAmbience(song)
-    val light = remember(wash, isLight) {
-        val base = wash.map {
-            val raw = Color(it)
-            if (isLight) lerp(raw, c.background, .62f) else dimTo(raw, .13f)
-        }.ifEmpty {
-            if (isLight) listOf(lerp(c.accent, c.background, .68f), lerp(c.accent, Color.White, .72f))
-            else listOf(dimTo(c.accent, .13f), dimTo(lerp(c.accent, Color.Black, .55f), .10f))
-        }
-        List(2) { base[it % base.size] }
-    }
-    val artistName = song?.artist.orEmpty().takeIf { it.isNotBlank() && it != "未知歌手" }.orEmpty()
-    val currentLyric = lyrics.getOrNull(active)?.text.orEmpty().trim()
-
-    val currentOnInteraction by rememberUpdatedState(onInteraction)
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(if (isLight) c.background else Color(0xFF060709))
-            .focusRequester(focus).focusable()
-            .pointerInput(Unit) { detectTapGestures { currentOnInteraction() } },
-    ) {
-        val w = maxWidth
-        val h = maxHeight
-        val artSize = minOf(w * .24f, h * .44f)
-
-        // Quiet low-saturation gallery wall wash (cached once per song).
-        Spacer(Modifier.fillMaxSize().drawWithCache {
-            val gain = if (isLight) .44f else .82f
-            val rightWash = Brush.radialGradient(
-                listOf(light[0].copy(alpha = .42f * gain), Color.Transparent),
-                center = Offset(size.width * .68f, size.height * .46f),
-                radius = size.width * .56f,
-            )
-            val leftWash = Brush.radialGradient(
-                listOf(light[1].copy(alpha = .28f * gain), Color.Transparent),
-                center = Offset(size.width * .24f, size.height * .54f),
-                radius = size.width * .52f,
-            )
-            onDrawBehind {
-                drawRect(rightWash)
-                drawRect(leftWash)
-            }
-        })
-
-        // Foreground shifted smoothly every minute when OLED pixel shift is enabled.
-        val barAlpha by animateFloatAsState(
-            if (barVisible) 1f else 0f,
-            tween(if (motion) 260 else 0, easing = FastOutSlowInEasing),
-            label = "gallery bar alpha",
-        )
-        Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                translationX = shiftX.toPx()
-                translationY = shiftY.toPx()
-                alpha = enter.value
-            },
-        ) {
-            if (showQuietBack) {
-                PlayerQuietBackButton(
-                    onClick = onExit,
-                    enabled = barVisible,
-                    modifier = Modifier.align(Alignment.TopStart)
-                        .then(topChromeInsets)
-                        .padding(start = 32.dp, top = 24.dp)
-                        .graphicsLayer { alpha = barAlpha },
-                )
-            }
-            val compactGallery = w < 760.dp
-            val clockScale = if (!compactGallery) 1f else (w / 760.dp).coerceIn(0.45f, 1f)
-            Row(
-                Modifier.align(Alignment.Center)
-                    .then(horizontalChromeInsets)
-                    .fillMaxWidth(.84f)
-                    .offset(y = (-14).dp)
-                    .graphicsLayer { alpha = galleryDimAlpha },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (!compactGallery) 56.dp else (56.dp * clockScale).coerceAtLeast(20.dp)),
-            ) {
-                // Left column: low-glare architectural living-room clock + subtle lyric whisper.
-                Column(
-                    Modifier.weight(1.15f),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        timeText,
-                        color = c.foreground.copy(alpha = if (isLight) .84f else .88f),
-                        fontSize = if (!compactGallery) 112.sp else (112f * clockScale).sp,
-                        lineHeight = if (!compactGallery) 116.sp else (116f * clockScale).sp,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = if (!compactGallery) 3.sp else (3f * clockScale).sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(if (!compactGallery) 10.dp else (10.dp * clockScale).coerceAtLeast(4.dp)))
-                    Text(
-                        dateText,
-                        color = c.muted.copy(alpha = .82f),
-                        fontSize = if (!compactGallery) 18.sp else (18f * clockScale).coerceAtLeast(13f).sp,
-                        letterSpacing = 1.6.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(if (!compactGallery) 28.dp else (28.dp * clockScale).coerceAtLeast(10.dp)))
-                    Box(Modifier.width(42.dp).height(1.dp).background(c.accent.copy(alpha = .32f)))
-                    Spacer(Modifier.height(if (!compactGallery) 18.dp else (18.dp * clockScale).coerceAtLeast(8.dp)))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        NowPlayingBars(
-                            color = c.accent.copy(alpha = .78f),
-                            height = 12.dp,
-                            barWidth = 2.5.dp,
-                            active = playing,
-                        )
-                        Text(
-                            song?.title.orEmpty().ifBlank { "等待播放" },
-                            color = c.foreground.copy(alpha = .86f),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (artistName.isNotBlank()) {
-                            Text("·", color = c.muted.copy(alpha = .45f), fontSize = 15.sp)
-                            Text(
-                                artistName,
-                                color = c.muted.copy(alpha = .82f),
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    // Fixed-height lyric whisper slot so the architectural clock never shifts vertically
-                    // on pause/resume or instrumental breaks, with gentle line-to-line dissolve.
-                    Box(
-                        Modifier.fillMaxWidth().padding(top = 10.dp).height(22.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Crossfade(
-                            targetState = currentLyric,
-                            animationSpec = tween(if (motion) 380 else 0, easing = FastOutSlowInEasing),
-                            label = "gallery lyric whisper",
-                        ) { line ->
-                            if (line.isNotBlank()) {
-                                Text(
-                                    line,
-                                    color = c.muted.copy(alpha = if (playing) .58f else .38f),
-                                    fontSize = 13.sp,
-                                    letterSpacing = .6.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Right column: framed square artwork with subtle vinyl-halo plinth.
-                Box(
-                    Modifier.size(artSize + 36.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AuraOrbit(
-                        Modifier.fillMaxSize().alpha(if (isLight) .55f else .85f),
-                        active = playing && motion,
-                    )
-                    Box(
-                        Modifier.size(artSize)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(c.panel.copy(alpha = .45f))
-                            .border(1.dp, c.accent.copy(alpha = .24f), RoundedCornerShape(18.dp))
-                            .padding(6.dp),
-                    ) {
-                        CoverArt(song, Modifier.fillMaxSize(), radius = 13.dp, sampleSize = 1080)
-                    }
-                }
-            }
-
-            // Quiet bottom progress + wake hint (fades smoothly across levels 0 -> 1 -> 2).
-            val barMessage = seekHint.ifEmpty { message }
-            val bottomHint = when {
-                barMessage.isNotEmpty() -> barMessage
-                touchFirst -> if (canSeek) "点按进度条跳转 · 左上角返回" else "轻点唤醒 · 左上角返回"
-                canSeek -> "确定${if (paused) "播放" else "暂停"} · ↑ ↓ 切歌 · ← → 调进度 · 返回退出画框"
-                else -> "确定${if (paused) "播放" else "暂停"} · ↑ ↓ 切歌 · 返回退出画框"
-            }
-            ImmersionBottomDeck(
-                songKey = song?.key,
-                clock = clock,
-                duration = duration,
-                paused = paused,
-                level = level,
-                barVisible = barVisible,
-                motion = motion,
-                touchFirst = touchFirst,
-                canSeek = canSeek,
-                bottomHint = bottomHint,
-                hasBarMessage = barMessage.isNotEmpty(),
-                bottomChromeInsets = bottomChromeInsets,
-                onSeek = onSeek,
-                onInteraction = onInteraction,
-                onScrubPreview = onScrubPreview,
-                onScrubDragging = onScrubDragging,
-                labelPrefix = "gallery",
-            )
-            ImmersionPausedBadge(
-                paused = paused,
-                touchFirst = touchFirst,
-                motion = motion,
-                onPlay = onPlay,
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .then(topChromeInsets)
-                    .padding(end = 32.dp, top = 22.dp),
-            )
-            ImmersionCenterHudOverlay(
-                skipHud = skipHud,
-                stateHud = stateHud,
-                paused = paused,
-                motion = motion,
-                onPlay = onPlay,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun PrismScreenOff(
-    active: Boolean = true,
-    keepAwake: Boolean, motion: Boolean, settled: Boolean, onWake: () -> Unit,
-) {
-    val window = (LocalContext.current as? Activity)?.window
-    val focus = remember { FocusRequester() }
-    val wake by rememberUpdatedState(onWake)
-    val currentActive by rememberUpdatedState(active)
-    val touchFirst = LocalDeviceProfile.current.touchFirst
-    val ember = remember { Animatable(0f) }
-    val entryBrightness = remember { window?.attributes?.screenBrightness }
-
-    DisposableEffect(window, entryBrightness) {
-        onDispose {
-            if (window != null && entryBrightness != null) {
-                window.attributes = window.attributes.apply { screenBrightness = entryBrightness }
-            }
-        }
-    }
-    LaunchedEffect(active) {
-        if (active) {
-            withFrameNanos { }
-            focus.requestFocus()
-        } else if (window != null && entryBrightness != null) {
-            window.attributes = window.attributes.apply { screenBrightness = entryBrightness }
-        }
-    }
-    /* Wait briefly for the descending black curtain to take hold before lighting the bedside lamp,
-       and fade the ember smoothly when waking so it never snaps off. */
-    LaunchedEffect(active, motion) {
-        if (!active) {
-            if (motion) ember.animateTo(0f, tween(180, easing = EaseOutCubic)) else ember.snapTo(0f)
-        } else {
-            if (motion) {
-                delay(180)
-                ember.animateTo(1f, tween(680, easing = EaseOutCubic))
-            } else ember.snapTo(1f)
-        }
-    }
-    LaunchedEffect(active, settled, motion) {
-        if (!active || !settled) return@LaunchedEffect
-        delay(2000)
-        if (motion) ember.animateTo(0f, tween(1700, easing = EaseInQuad)) else ember.snapTo(0f)
-        if (window != null) window.attributes = window.attributes.apply { screenBrightness = 0f }
-    }
-    val colors = LocalPrismColors.current
-    // Even if the app uses the porcelain light theme, screen-off draws on pure black and needs bright warm gold legibility.
-    val accent = if (colors.background.luminance() > .5f) Color(0xFFE8C78D) else colors.accent
-    BoxWithConstraints(Modifier.fillMaxSize()
-        .then(if (keepAwake) Modifier.keepScreenOn() else Modifier)
-        .focusRequester(focus)
-        .focusProperties { canFocus = active }
-        .focusable()
-        .pointerInput(Unit) { detectTapGestures { if (currentActive) wake() } }) {
-        /* 呼吸：灯亮着就应该有起伏。9 秒一轮、幅度只有几个百分点——看得见「活着」，
-           看不出在「闪」。相位只写在 draw 里读，所以不重组。 */
-        val breath = remember { mutableFloatStateOf(0f) }
-        LaunchedEffect(motion, active) {
-            if (!motion) return@LaunchedEffect
-            var start = 0L
-            var lit = false
-            while (true) {
-                withFrameNanos { now ->
-                    if (start == 0L) start = now
-                    breath.floatValue = ((now - start) / 1_000_000_000f) * (2f * PI.toFloat() / 9f)
-                }
-                if (ember.value > 0f) lit = true else if (lit || !active) break
-            }
-        }
-        /* 半径收在 0.24 屏高：铺到 0.32 时它不再是灯，而是一块背景板；提示语跟着灯心走，
-           不再甩到屏幕下方另起一行。 */
-        val glowR = maxHeight * .26f
-        Canvas(Modifier.fillMaxSize()) {
-            val a = ember.value
-            if (a <= 0f) return@Canvas
-            val pulse = if (motion) sin(breath.floatValue) else 0f
-            /* One gradient from core to edge. Two overlapping gradients — a bright disc
-               inside a wider halo — is what left the ring: the inner stop fell to a level
-               brighter than the halo under it. 往下压一点，它就是洒在屋里的一片暖光，
-               而不是悬在空中的一颗球。 */
-            val r = size.height * .26f * (1f + .035f * pulse)
-            val warm = Color(0xFFF0D9A8)
-            val tail = exp(-5.2f)
-            val stops = (0..30).map { i ->
-                val t = i / 30f
-                val g = (exp(-5.2f * t * t) - tail) / (1f - tail)
-                lerp(warm, accent, (t / .62f).coerceIn(0f, 1f))
-                    .copy(alpha = (g * .84f * a * (1f + .07f * pulse)).coerceIn(0f, 1f))
-            }
-            scale(1f, .84f, pivot = center) {
-                drawCircle(Brush.radialGradient(stops, center = center, radius = r), radius = r, center = center)
-            }
-        }
-        Text(
-            if (touchFirst) "播放继续 · 轻点屏幕亮屏" else "播放继续 · 确定或返回亮屏",
-            color = accent.copy(alpha = .58f),
-            fontSize = 13.sp, letterSpacing = 1.4.sp,
-            modifier = Modifier.align(Alignment.Center).offset(y = glowR * .76f)
-                .graphicsLayer { alpha = ember.value * (.88f + .12f * sin(breath.floatValue)) },
-        )
     }
 }
