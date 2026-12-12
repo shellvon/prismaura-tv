@@ -150,6 +150,7 @@ internal fun TopNavigation(
     val showClock = maxWidth >= 620.dp
     val compactRemote = maxWidth < 520.dp
     val deviceProfile = LocalDeviceProfile.current
+    val showRemotePill = !deviceProfile.isHandset || partyMode
     val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
     Row(
         Modifier.fillMaxWidth()
@@ -203,7 +204,7 @@ internal fun TopNavigation(
                 val index = navTabs.indexOfFirst { it.first == (focusedTab ?: page) }
                 val next = navTabs.getOrNull(index + step)
                 if (next == null) {
-                    if (step > 0 && index == navTabs.lastIndex) {
+                    if (showRemotePill && step > 0 && index == navTabs.lastIndex) {
                         onCancelBodyFocus()
                         val pending = controller.pendingTab
                         if (pending != null && pending != page) {
@@ -289,22 +290,26 @@ internal fun TopNavigation(
                 }
             }
         }
-        Spacer(if (compact) Modifier.width(8.dp) else Modifier.weight(1f))
-        AuraRemotePill(
-            Modifier.focusRequester(remotePillFocus)
-                .onFocusChanged { remotePillFocused = it.isFocused }
-                .focusProperties { pageEntryFocus()?.takeIf { it.attached }?.let { down = it.requester } },
-            partyMode = partyMode,
-            compact = compactRemote,
-            onClick = {
-                val pending = controller.pendingTab ?: previewHoldTab
-                if (pending != null && pending != page) {
-                    onPreviewPage(pending)
-                }
-                clearTabPreview()
-                onOpenPhone(remotePillFocus)
-            },
-        )
+        if (showRemotePill) {
+            Spacer(if (compact) Modifier.width(8.dp) else Modifier.weight(1f))
+            AuraRemotePill(
+                Modifier.focusRequester(remotePillFocus)
+                    .onFocusChanged { remotePillFocused = it.isFocused }
+                    .focusProperties { pageEntryFocus()?.takeIf { it.attached }?.let { down = it.requester } },
+                partyMode = partyMode,
+                compact = compactRemote,
+                onClick = {
+                    val pending = controller.pendingTab ?: previewHoldTab
+                    if (pending != null && pending != page) {
+                        onPreviewPage(pending)
+                    }
+                    clearTabPreview()
+                    onOpenPhone(remotePillFocus)
+                },
+            )
+        } else if (!compact) {
+            Spacer(Modifier.weight(1f))
+        }
         if (showClock) {
             Spacer(Modifier.width(12.dp))
             Box(Modifier.width(0.5.dp).height(9.dp).background(c.foreground.copy(alpha = .12f)))

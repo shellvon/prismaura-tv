@@ -120,8 +120,8 @@ internal fun PluginConfig(
     var accountLoading by remember(plugin.id) { mutableStateOf(false) }
     var accountRefreshToken by remember(plugin.id) { mutableIntStateOf(0) }
     var clockTick by remember(plugin.id) { mutableLongStateOf(System.currentTimeMillis()) }
-    val canLoginQr = plugin.metadata.optBoolean("loginQr")
     val hasFields = entries.isNotEmpty()
+    val canLoginQr = plugin.metadata.optBoolean("loginQr") && (!deviceProfile.isHandset || !hasFields)
     val loginOpen = remember(plugin.id) { mutableStateOf(false) }
     var manualOpen by remember(plugin.id) { mutableStateOf(false) }
     var infoOpen by remember(plugin.id) { mutableStateOf(false) }

@@ -627,5 +627,6 @@ internal fun Glyph(kind: String, modifier: Modifier = Modifier, color: Color) {
 
 @Composable
 internal fun PhoneFillButton(description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    if (tv.prism.ui.LocalDeviceProfile.current.isHandset) return
     AuraIconButton("qr", description, onClick, modifier, size = 42.dp)
 }

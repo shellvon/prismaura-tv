@@ -89,6 +89,7 @@ internal fun SourceGuideDialogHost(
 ) {
     if (!open) return
     val c = LocalPrismColors.current
+    val isHandset = LocalDeviceProfile.current.isHandset
     val guideFocus = remember { FocusRequester() }
     PrismContentDialog("添加音源指南", "", onDismiss, guideFocus) {
         Text("音源在哪里找？", color = c.foreground, fontSize = 18.sp)
@@ -99,13 +100,16 @@ internal fun SourceGuideDialogHost(
         )
         Text("如何添加音源？", color = c.foreground, fontSize = 18.sp)
         Text(
-            "在电视上输入地址，或直接用同一局域网下的手机扫左侧二维码粘贴填写，最后在电视确认添加。",
+            if (isHandset) "进入设置 → 音源 → 添加音源，直接粘贴插件或订阅地址即可完成添加。"
+            else "在电视上输入地址，或直接用同一局域网下的手机扫左侧二维码粘贴填写，最后在电视确认添加。",
             color = c.muted,
             fontSize = 15.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PrismAction("我有地址，去添加", onOpenSourcesAdd, Modifier.focusRequester(guideFocus), primary = true)
-            PrismAction("扫码手机填写", onOpenSourcesAdd, icon = "qr")
+            if (!isHandset) {
+                PrismAction("扫码手机填写", onOpenSourcesAdd, icon = "qr")
+            }
         }
     }
 }

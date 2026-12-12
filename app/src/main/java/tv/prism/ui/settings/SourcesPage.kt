@@ -491,10 +491,16 @@ internal fun SourcesPage(
                 var formOpened by remember { mutableStateOf(false) }
                 var formSubmitted by remember { mutableStateOf(false) }
                 val cancelFocus = remember { FocusRequester() }
-                DisposableEffect(qrAttempt, theme) {
+                val dialogProfile = LocalDeviceProfile.current
+                val dialogInputMode = LocalInputModeManager.current
+                DisposableEffect(qrAttempt, theme, dialogProfile.isHandset) {
                     formOpened = false
                     formSubmitted = false
                     inlineError = ""
+                    if (dialogProfile.isHandset) {
+                        inlineUrl = null
+                        return@DisposableEffect onDispose { }
+                    }
                     val session = runCatching {
                         PhoneInput(
                             context = context,
@@ -531,8 +537,6 @@ internal fun SourcesPage(
                 LaunchedEffect(ui.addressError) {
                     if (ui.addressError.isNotBlank() && formSubmitted) qrAttempt++
                 }
-                val dialogProfile = LocalDeviceProfile.current
-                val dialogInputMode = LocalInputModeManager.current
                 val shouldAutoFocus = !dialogProfile.touchFirst || dialogInputMode.inputMode != InputMode.Touch
                 LaunchedEffect(Unit) {
                     if (!shouldAutoFocus) return@LaunchedEffect
@@ -635,7 +639,7 @@ internal fun SourcesPage(
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (dialogProfile.touchFirst) {
+                                if (dialogProfile.touchFirst && !dialogProfile.isHandset) {
                                     Spacer(Modifier.width(8.dp))
                                     SettingsButton(
                                         if (showQr) "收起扫码" else "扫码填写",
@@ -645,10 +649,10 @@ internal fun SourcesPage(
                                 }
                             }
                             Text(
-                                if (!showQr) {
-                                    "直接在此输入或粘贴插件（.js）或订阅（.json）地址；也可点右上角用手机扫码代填。"
-                                } else {
-                                    "同一 Wi-Fi 下用手机扫${if (stackQr) "上方" else "左侧"}二维码粘贴插件或订阅地址，提交后自动回填；也可直接在此输入。"
+                                when {
+                                    dialogProfile.isHandset -> "直接在此输入或粘贴插件（.js）或订阅（.json）地址。"
+                                    !showQr -> "直接在此输入或粘贴插件（.js）或订阅（.json）地址；也可点右上角用手机扫码代填。"
+                                    else -> "同一 Wi-Fi 下用手机扫${if (stackQr) "上方" else "左侧"}二维码粘贴插件或订阅地址，提交后自动回填；也可直接在此输入。"
                                 },
                                 color = c.muted,
                                 fontSize = 13.sp,

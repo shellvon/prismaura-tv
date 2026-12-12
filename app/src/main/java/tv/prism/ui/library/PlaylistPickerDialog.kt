@@ -508,6 +508,7 @@ internal fun MainActivity.RenamePlaylistPanel(
                                 notice.ifBlank {
                                     when {
                                         draft.trim() == currentName -> "改好后按保存。"
+                                        deviceProfile.isHandset -> "输入新名称后点保存。"
                                         deviceProfile.touchFirst -> "输入新名称后点保存，也可点右侧扫码代填。"
                                         else -> "确定键开始输入，右方向键可转到手机代填。"
                                     }

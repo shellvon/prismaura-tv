@@ -6,7 +6,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -100,12 +102,15 @@ internal fun SettingsPage(
         }
     }
     Column(Modifier.fillMaxSize()) {
+        val maxWidth = LocalPageBodyWidth.current
+        val topSectionStrip = maxWidth < 460.dp
         /* The rail and the panel are separate focus spaces, so a
         geometric Left from the content falls back to whichever
         rail row is nearest and swaps the section under the
         remote. Every left edge names the open section. */
         val edgeToRail =
-            Modifier.focusProperties {
+            if (topSectionStrip) Modifier
+            else Modifier.focusProperties {
                 val anchor = sectionFocus.getValue(sectionName)
                 if (anchor.attached) left = anchor.requester
             }
@@ -131,11 +136,14 @@ internal fun SettingsPage(
         val entryEdge =
             Modifier.focusProperties {
                     val anchor = sectionFocus.getValue(sectionName)
-                    if (anchor.attached) left = anchor.requester
-                    up = navFocus
+                    if (topSectionStrip) {
+                        up = if (anchor.attached) anchor.requester else navFocus
+                    } else {
+                        if (anchor.attached) left = anchor.requester
+                        up = navFocus
+                    }
                 }
                 .then(entryUpScrollsBack)
-        val maxWidth = LocalPageBodyWidth.current
         Box(Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp)) {
             val deviceProfile = LocalDeviceProfile.current
             val inputMode = LocalInputModeManager.current
@@ -143,109 +151,118 @@ internal fun SettingsPage(
             val compactRail = maxWidth < 680.dp
             val railWidth = if (compactRail) 128.dp else 164.dp
             val railGap = if (compactRail) 16.dp else 36.dp
-            Row(
-                Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(railGap),
-            ) {
-                var pendingKeySection by remember { mutableStateOf<String?>(null) }
-                Column(
-                    Modifier.width(railWidth)
-                        .onFocusChanged { if (!it.hasFocus) pendingKeySection = null },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    sections.forEachIndexed { index, section ->
-                        val icon = when (section) {
-                            "外观" -> "palette"
-                            "推荐" -> "compass"
-                            "音源" -> "layers"
-                            "播放" -> "playOutline"
-                            "开发者诊断" -> "diagnostics"
-                            else -> "info"
-                        }
-                        SettingsRailItem(
-                            section,
-                            icon,
-                            sectionName == section,
-                            {
-                                pendingKeySection = null
-                                railSelection = true
-                                selectSection(section)
-                                if (!deviceProfile.touchFirst || inputMode.inputMode != InputMode.Touch) {
-                                    /* The panel for the new section is composed in
-                                    the next frame. Ask for its first control by
-                                    name instead of trusting a geometric Right,
-                                    which has no target during recomposition. */
-                                    pageScope.launch {
-                                        repeat(4) {
-                                            withFrameNanos {}
-                                            if (sectionEntryFocus.getValue(section).requestIfAttached())
-                                                return@launch
-                                        }
-                                        focusManager.moveFocus(FocusDirection.Right)
+            var pendingKeySection by remember { mutableStateOf<String?>(null) }
+            val renderSectionItems = @Composable { horizontal: Boolean ->
+                sections.forEachIndexed { index, section ->
+                    val icon = when (section) {
+                        "外观" -> "palette"
+                        "推荐" -> "compass"
+                        "音源" -> "layers"
+                        "播放" -> "playOutline"
+                        "开发者诊断" -> "diagnostics"
+                        else -> "info"
+                    }
+                    SettingsRailItem(
+                        section,
+                        icon,
+                        sectionName == section,
+                        {
+                            pendingKeySection = null
+                            railSelection = true
+                            selectSection(section)
+                            if (!deviceProfile.touchFirst || inputMode.inputMode != InputMode.Touch) {
+                                /* The panel for the new section is composed in
+                                the next frame. Ask for its first control by
+                                name instead of trusting a geometric Right,
+                                which has no target during recomposition. */
+                                pageScope.launch {
+                                    repeat(4) {
+                                        withFrameNanos {}
+                                        if (sectionEntryFocus.getValue(section).requestIfAttached())
+                                            return@launch
                                     }
+                                    focusManager.moveFocus(if (horizontal) FocusDirection.Down else FocusDirection.Right)
                                 }
-                            },
-                            Modifier.focusAnchor(sectionFocus.getValue(section))
-                                /* Only the selected section's content is composed; pointing
-                                Right anywhere else would target a node that isn't there. */
-                                .focusProperties {
-                                    val entry = sectionEntryFocus.getValue(section)
-                                    if (section == sectionName && entry.attached)
-                                        right = entry.requester
+                            }
+                        },
+                        Modifier.focusAnchor(sectionFocus.getValue(section))
+                            /* Only the selected section's content is composed; pointing
+                            Right/Down anywhere else would target a node that isn't there. */
+                            .focusProperties {
+                                val entry = sectionEntryFocus.getValue(section)
+                                if (horizontal) {
+                                    up = navFocus
+                                    if (section == sectionName && entry.attached) down = entry.requester
+                                } else {
+                                    if (section == sectionName && entry.attached) right = entry.requester
                                     if (index == 0) up = navFocus
                                 }
-                                .onPreviewKeyEvent {
-                                    if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                    if (it.key == Key.DirectionRight && section != sectionName) {
-                                        return@onPreviewKeyEvent true
+                            }
+                            .onPreviewKeyEvent {
+                                if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                if (!horizontal && it.key == Key.DirectionRight && section != sectionName) {
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (horizontal && it.key == Key.DirectionDown && section != sectionName) {
+                                    return@onPreviewKeyEvent true
+                                }
+                                val targetIndex = if (horizontal) {
+                                    when (it.key) {
+                                        Key.DirectionLeft -> index - 1
+                                        Key.DirectionRight -> index + 1
+                                        else -> -1
                                     }
-                                    val targetIndex = when (it.key) {
+                                } else {
+                                    when (it.key) {
                                         Key.DirectionUp -> index - 1
                                         Key.DirectionDown -> index + 1
                                         else -> -1
                                     }
-                                    if (targetIndex in sections.indices) {
-                                        val destSection = sections[targetIndex]
-                                        inputMode.requestKeyboardModeIfRemote(deviceProfile)
-                                        pendingKeySection = destSection
-                                        if (sectionFocus.getValue(destSection).requestIfAttached()) {
-                                            pendingKeySection = null
-                                            if (!suppressRailFallbackSync && sectionName != destSection) {
-                                                railSelection = true
-                                                selectSection(destSection)
-                                            }
-                                            return@onPreviewKeyEvent true
-                                        }
-                                    } else {
-                                        pendingKeySection = null
-                                    }
-                                    false
-                                },
-                            onFocused = {
-                                val fromRailKey = pendingKeySection == section
-                                if (fromRailKey) pendingKeySection = null
-                                if (fromRailKey && !suppressRailFallbackSync && sectionName != section) {
-                                    railSelection = true
-                                    selectSection(section)
                                 }
+                                if (targetIndex in sections.indices) {
+                                    val destSection = sections[targetIndex]
+                                    inputMode.requestKeyboardModeIfRemote(deviceProfile)
+                                    pendingKeySection = destSection
+                                    if (sectionFocus.getValue(destSection).requestIfAttached()) {
+                                        pendingKeySection = null
+                                        if (!suppressRailFallbackSync && sectionName != destSection) {
+                                            railSelection = true
+                                            selectSection(destSection)
+                                        }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                } else {
+                                    pendingKeySection = null
+                                }
+                                false
                             },
-                        )
-                    }
+                        horizontalChip = horizontal,
+                        onFocused = {
+                            val fromRailKey = pendingKeySection == section
+                            if (fromRailKey) pendingKeySection = null
+                            if (fromRailKey && !suppressRailFallbackSync && sectionName != section) {
+                                railSelection = true
+                                selectSection(section)
+                            }
+                        },
+                    )
                 }
-                val revealSpec = rememberEdgeBringIntoViewSpec()
+            }
+            val revealSpec = rememberEdgeBringIntoViewSpec()
+            val settingsPanel = @Composable { panelMod: Modifier ->
                 @OptIn(ExperimentalFoundationApi::class)
                 CompositionLocalProvider(
                     LocalBringIntoViewSpec provides revealSpec,
                     LocalFocusRevealInScroll provides true,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(panelMod) {
                         val bottomPad = maxOf(16.dp, tv.prism.ui.widgets.LocalMiniPlayerClearance.current)
                         Column(
                             Modifier.weight(1f)
                                 .viewportScrollFade(settingsScroll)
                                 .verticalScroll(settingsScroll)
-                                .padding(end = 6.dp, bottom = bottomPad),
-                            verticalArrangement = Arrangement.spacedBy(26.dp),
+                                .padding(end = if (topSectionStrip) 0.dp else 6.dp, bottom = bottomPad),
+                            verticalArrangement = Arrangement.spacedBy(if (topSectionStrip) 18.dp else 26.dp),
                         ) {
                             CompositionLocalProvider(
                                 LocalListScrolling provides { settingsScroll.isScrollInProgress }
@@ -254,6 +271,37 @@ internal fun SettingsPage(
                             }
                         }
                     }
+                }
+            }
+            if (topSectionStrip) {
+                val stripScroll = rememberScrollState()
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .horizontalScroll(stripScroll)
+                            .onFocusChanged { if (!it.hasFocus) pendingKeySection = null },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        renderSectionItems(true)
+                    }
+                    settingsPanel(Modifier.weight(1f).fillMaxWidth())
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(railGap),
+                ) {
+                    Column(
+                        Modifier.width(railWidth)
+                            .onFocusChanged { if (!it.hasFocus) pendingKeySection = null },
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        renderSectionItems(false)
+                    }
+                    settingsPanel(Modifier.weight(1f))
                 }
             }
         }
@@ -389,13 +437,18 @@ internal fun AboutSettings(
         }
     }
     SettingsCard("数据") {
+        val isHandset = LocalDeviceProfile.current.isHandset
         SettingsRow(
             "备份与恢复",
             "曲库、音源和设置",
             modifier = edgeToRail.rememberFocus(bodyFocusMemory),
             onActivate = onBackup,
         ) {
-            SettingsButton("用手机管理", onBackup, icon = "qr", passive = true)
+            if (isHandset) {
+                SettingsButton("网页管理", onBackup, passive = true)
+            } else {
+                SettingsButton("用手机管理", onBackup, icon = "qr", passive = true)
+            }
         }
     }
 }
@@ -516,7 +569,11 @@ internal fun AppearanceSettings(
     val galleryTargets = remember { List(galleryStyles.size) { FocusRequester() } }
     val showCustomHue = customThemeUnlocked && theme == tv.prism.ui.CUSTOM_THEME_ID
     val pageBodyW = LocalPageBodyWidth.current
-    val panelWidth = pageBodyW - (if (pageBodyW < 680.dp) 144.dp else 200.dp)
+    val panelWidth = when {
+        pageBodyW < 460.dp -> pageBodyW
+        pageBodyW < 680.dp -> pageBodyW - 144.dp
+        else -> pageBodyW - 200.dp
+    }
     val stackPreviewCards = panelWidth < 410.dp
     SettingsCard("主题") {
         var customHueRowFocused by remember { mutableStateOf(false) }
@@ -600,7 +657,8 @@ internal fun AppearanceSettings(
                     customThemeHue,
                     { updatePreference("customThemeHue", it.toString()) },
                     edgeToRail.rememberFocus(bodyFocusMemory),
-                    description = "选择色相自动派生整套 OLED 深色板；连接手机遥控支持 360° 连续调色",
+                    description = if (LocalDeviceProfile.current.isHandset) "选择色相自动派生整套 OLED 深色板"
+                    else "选择色相自动派生整套 OLED 深色板；连接手机遥控支持 360° 连续调色",
                     onOpenChange = { huePopupOpen = it },
                 )
             }

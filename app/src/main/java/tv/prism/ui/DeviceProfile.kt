@@ -20,6 +20,7 @@ import kotlin.math.abs
 data class DeviceProfile(
     val isTv: Boolean = true,
     val touchFirst: Boolean = false,
+    val isHandset: Boolean = false,
 )
 
 val LocalDeviceProfile = compositionLocalOf { DeviceProfile() }
@@ -51,14 +52,27 @@ fun isTelevisionDevice(
         !hasPhysicalTouchscreen(context, config)
 }
 
+fun isHandsetDevice(
+    context: Context,
+    config: Configuration = context.resources.configuration,
+): Boolean {
+    val uiType = config.uiMode and Configuration.UI_MODE_TYPE_MASK
+    if (uiType == Configuration.UI_MODE_TYPE_CAR) return false
+    if (isTelevisionDevice(context, config)) return false
+    val sw = config.smallestScreenWidthDp
+    return sw in 1 until 500 && hasPhysicalTouchscreen(context, config)
+}
+
 fun resolveDeviceProfile(
     context: Context,
     config: Configuration = context.resources.configuration,
 ): DeviceProfile {
     val isTv = isTelevisionDevice(context, config)
+    val hasTouch = !isTv && hasPhysicalTouchscreen(context, config)
     return DeviceProfile(
         isTv = isTv,
-        touchFirst = !isTv && hasPhysicalTouchscreen(context, config),
+        touchFirst = hasTouch,
+        isHandset = hasTouch && isHandsetDevice(context, config),
     )
 }
 
@@ -71,6 +85,7 @@ fun resolveHostDeviceLabel(
     if (isTelevisionDevice(context, config)) return "电视"
     val sw = config.smallestScreenWidthDp
     if (sw != Configuration.SMALLEST_SCREEN_WIDTH_DP_UNDEFINED && sw >= 600) return "平板"
+    if (isHandsetDevice(context, config)) return "手机"
     return "设备"
 }
 

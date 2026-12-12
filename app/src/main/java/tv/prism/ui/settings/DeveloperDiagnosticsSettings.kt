@@ -736,11 +736,13 @@ internal fun DiagnosticsExportDialog(
     val doneFocus = remember { FocusRequester() }
     val previewScroll = rememberScrollState()
 
+    val outerProfile = LocalDeviceProfile.current
     var lanUrl by remember { mutableStateOf<String?>(null) }
     var lanError by remember { mutableStateOf("") }
+    var copiedReport by remember(reportMarkdown) { mutableStateOf(false) }
 
-    DisposableEffect(reportMarkdown) {
-        if (reportMarkdown == null) {
+    DisposableEffect(reportMarkdown, outerProfile.isHandset) {
+        if (reportMarkdown == null || outerProfile.isHandset) {
             lanUrl = null
             lanError = ""
             onDispose { }
@@ -795,7 +797,12 @@ internal fun DiagnosticsExportDialog(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("导出脱敏诊断报告", color = c.foreground, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-                            Text("同一 Wi-Fi 下用手机扫码即可一键复制或下载 .md 报告", color = c.muted, fontSize = 12.sp)
+                            Text(
+                                if (deviceProfile.isHandset) "脱敏诊断摘要已生成，可直接复制文本"
+                                else "同一 Wi-Fi 下用手机扫码即可一键复制或下载 .md 报告",
+                                color = c.muted,
+                                fontSize = 12.sp,
+                            )
                         }
                         AuraIconButton(
                             "close",
@@ -889,7 +896,9 @@ internal fun DiagnosticsExportDialog(
                         }
                     }
 
-                    if (stackQr) {
+                    if (deviceProfile.isHandset) {
+                        previewBox(Modifier.fillMaxWidth())
+                    } else if (stackQr) {
                         Column(
                             Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -913,11 +922,22 @@ internal fun DiagnosticsExportDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (deviceProfile.isHandset && !reportMarkdown.isNullOrBlank()) {
+                            PrismAction(
+                                if (copiedReport) "已复制报告" else "复制报告",
+                                {
+                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("prismaura_diagnostics", reportMarkdown))
+                                    copiedReport = true
+                                },
+                                primary = true,
+                            )
+                        }
                         PrismAction(
                             "关闭",
                             onDismiss,
                             Modifier.focusRequester(doneFocus).focusProperties { up = previewFocus; right = refreshFocus },
-                            primary = true,
+                            primary = !deviceProfile.isHandset,
                         )
                         PrismAction(
                             "重新生成",

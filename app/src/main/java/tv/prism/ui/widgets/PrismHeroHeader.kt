@@ -481,18 +481,22 @@ internal fun HomeSourceGuide(
                 }
             }
             if (!installed && showOnboardingSteps) {
+                val isHandset = tv.prism.ui.LocalDeviceProfile.current.isHandset
+                val step2Title = if (isHandset) "添加音源地址" else "添加到电视"
+                val step2Body = if (isHandset) "进入设置 → 音源，直接粘贴插件或订阅地址。" else "进入设置 → 音源。长地址可以用手机扫码代填。"
+                val step3Body = if (tv.prism.ui.LocalDeviceProfile.current.touchFirst) "打开搜索，输入歌名或歌手，点选歌曲即可播放。" else "打开搜索，输入歌名或歌手，选中歌曲按确定播放。"
                 Text("三步开始听歌", color = c.foreground, fontSize = if (compactGuide) 16.sp else 18.sp, fontWeight = FontWeight.Medium)
                 if (compactGuide) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         GuideStepCard("01", "找到可信的音源", "到可信的 MusicFree 插件作者主页，复制插件或订阅地址。", Modifier.fillMaxWidth())
-                        GuideStepCard("02", "添加到电视", "进入设置 → 音源。长地址可以用手机扫码代填。", Modifier.fillMaxWidth())
-                        GuideStepCard("03", "开始探索音乐", "打开搜索，输入歌名或歌手，选中歌曲按确定播放。", Modifier.fillMaxWidth())
+                        GuideStepCard("02", step2Title, step2Body, Modifier.fillMaxWidth())
+                        GuideStepCard("03", "开始探索音乐", step3Body, Modifier.fillMaxWidth())
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GuideStepCard("01", "找到可信的音源", "到可信的 MusicFree 插件作者主页，复制插件或订阅地址。", Modifier.weight(1f).fillMaxHeight())
-                        GuideStepCard("02", "添加到电视", "进入设置 → 音源。长地址可以用手机扫码代填。", Modifier.weight(1f).fillMaxHeight())
-                        GuideStepCard("03", "开始探索音乐", "打开搜索，输入歌名或歌手，选中歌曲按确定播放。", Modifier.weight(1f).fillMaxHeight())
+                        GuideStepCard("02", step2Title, step2Body, Modifier.weight(1f).fillMaxHeight())
+                        GuideStepCard("03", "开始探索音乐", step3Body, Modifier.weight(1f).fillMaxHeight())
                     }
                 }
                 Spacer(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .65f)))

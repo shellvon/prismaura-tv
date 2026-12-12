@@ -175,10 +175,53 @@ internal fun SettingsChip(label: String, checked: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-internal fun SettingsRailItem(label: String, icon: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, onFocused: () -> Unit) {
+internal fun SettingsRailItem(
+    label: String,
+    icon: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalChip: Boolean = false,
+    onFocused: () -> Unit,
+) {
     val c = LocalPrismColors.current
-    val shape = RoundedCornerShape(10.dp)
     var focused by remember { mutableStateOf(false) }
+    if (horizontalChip) {
+        val chipShape = RoundedCornerShape(999.dp)
+        Row(
+            modifier
+                .heightIn(min = 38.dp)
+                .auraFocus(chipShape, 1f)
+                .clip(chipShape)
+                .background(if (selected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .72f))
+                .border(
+                    1.dp,
+                    if (selected) c.accent.copy(alpha = .45f) else c.line.copy(alpha = .6f),
+                    chipShape,
+                )
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (focused) onFocused()
+                }
+                .tvClickable(onClick = onClick)
+                .semantics { this.selected = selected }
+                .padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Glyph(icon, Modifier.size(16.dp), if (selected) c.accent else c.muted)
+            Text(
+                label,
+                color = if (selected) c.foreground else c.muted,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        return
+    }
+    val shape = RoundedCornerShape(10.dp)
     Box(modifier.fillMaxWidth().heightIn(min = 46.dp).auraFocus(shape, 1f)
         .clip(shape)
         .then(if (selected) Modifier.background(Brush.horizontalGradient(listOf(c.accent.copy(alpha = .17f), c.accent.copy(alpha = .05f), Color.Transparent))) else Modifier)
@@ -688,7 +731,11 @@ internal fun AppUpdateDialog(
                     Text(if (state.total > 0) "${(fraction * 100).toInt()}% · ${updateSize(state.received)} / ${updateSize(state.total)}"
                         else "已下载 ${updateSize(state.received)}", color = c.muted, fontSize = 12.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     when {
                         state.busy -> PrismAction(if (state.downloading) "取消下载" else "取消检查", onCancel, Modifier.focusRequester(focus).then(toNotes))
                         state.ready != null -> PrismAction("安装更新", onInstall, Modifier.focusRequester(focus).then(toNotes), primary = true)
@@ -698,7 +745,9 @@ internal fun AppUpdateDialog(
                     if (!state.busy) {
                         PrismAction("稍后", onDismiss, toNotes)
                         if (release != null) PrismAction("跳过此版本", onSkip, toNotes)
-                        PrismAction("手机下载", { showQr = true }, toNotes, icon = "qr")
+                        if (!deviceProfile.isHandset) {
+                            PrismAction("手机下载", { showQr = true }, toNotes, icon = "qr")
+                        }
                     }
                 }
             }

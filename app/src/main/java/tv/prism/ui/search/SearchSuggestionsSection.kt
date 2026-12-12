@@ -171,9 +171,12 @@ internal fun ColumnScope.SearchSuggestionsSection(
             )
         }
     } else if (suggestionRows.isEmpty()) {
+        val touchFirst = tv.prism.ui.LocalDeviceProfile.current.touchFirst
         Text(
-            if (keyword.isBlank()) "还没有搜索记录。用遥控器输入，或扫码用手机遥控搜索"
-            else "没有匹配的联想，按搜索键直接搜索「$keyword」",
+            if (keyword.isBlank()) {
+                if (touchFirst) "还没有搜索记录。输入歌名、歌手或专辑开始搜索"
+                else "还没有搜索记录。用遥控器输入，或扫码用手机遥控搜索"
+            } else "没有匹配的联想，按搜索键直接搜索「$keyword」",
             color = c.muted,
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 6.dp),

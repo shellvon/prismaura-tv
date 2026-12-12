@@ -300,12 +300,14 @@ internal fun ShellvonEasterEggDetailView(
                             heroEdge,
                             icon = "settings",
                         )
-                        PrismAction(
-                            "手机调色",
-                            { onOpenPhoneThemeHub(phoneActionFocus) },
-                            heroEdge.focusRequester(phoneActionFocus),
-                            icon = "qr",
-                        )
+                        if (!LocalDeviceProfile.current.isHandset) {
+                            PrismAction(
+                                "手机调色",
+                                { onOpenPhoneThemeHub(phoneActionFocus) },
+                                heroEdge.focusRequester(phoneActionFocus),
+                                icon = "qr",
+                            )
+                        }
                     }
                 }
             }

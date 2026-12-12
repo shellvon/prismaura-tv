@@ -69,16 +69,19 @@ import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.ResumeStore
 import tv.prism.ui.DeviceProfile
 import tv.prism.ui.LocalDeviceProfile
+import tv.prism.ui.TopNavigation
 import tv.prism.ui.playback.AmbientGallery
 import tv.prism.ui.playback.GalleryStyle
 import tv.prism.ui.playback.Immersion
 import tv.prism.ui.playback.PrismPlayer
 import tv.prism.ui.playback.lyricSizes
 import tv.prism.ui.settings.AppearanceSettings
+import tv.prism.ui.settings.SettingsPage
 import tv.prism.ui.widgets.FocusAnchor
 import tv.prism.ui.widgets.HomeSourceGuide
 import tv.prism.ui.widgets.LocalPageBodyWidth
 import tv.prism.ui.widgets.LocalPrismColors
+import tv.prism.ui.widgets.PhoneFillButton
 import tv.prism.ui.widgets.prismColors
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -871,6 +874,61 @@ class GalleryAndBreathingExperienceTest {
                                     )
                                 }
                             }
+                            "phone_360_handset" -> CompositionLocalProvider(
+                                LocalDeviceProfile provides DeviceProfile(isTv = false, touchFirst = true, isHandset = true),
+                                LocalPageBodyWidth provides 332.dp,
+                            ) {
+                                val sections = remember { listOf("外观", "推荐", "音源", "播放", "关于") }
+                                val activeSec = remember { mutableStateOf("外观") }
+                                val secFocus = remember { sections.associateWith { FocusAnchor() } }
+                                val secEntryFocus = remember { sections.associateWith { FocusAnchor() } }
+                                val navTabs = remember {
+                                    listOf("home", "search", "library", "discover", "plugins").map { it to FocusRequester() }
+                                }
+                                Column(Modifier.size(332.dp, 520.dp)) {
+                                    TopNavigation(
+                                        page = "plugins",
+                                        navTabs = navTabs,
+                                        pageEntryFocus = { null },
+                                        onPreviewPage = {},
+                                        onEnterPage = {},
+                                        onNavFocusChanged = {},
+                                        onOpenPhone = {},
+                                        restoreHomeOnDown = false,
+                                        partyMode = false,
+                                    )
+                                    PhoneFillButton("手机代填搜索词", onClick = {})
+                                    SettingsPage(
+                                        sectionName = activeSec.value,
+                                        sections = sections,
+                                        settingsScroll = rememberScrollState(),
+                                        navFocus = navTabs.last().second,
+                                        sectionFocus = secFocus,
+                                        sectionEntryFocus = secEntryFocus,
+                                        selectSection = { activeSec.value = it },
+                                    ) { edgeToRail, entryUpScrollsBack, _ ->
+                                        val mem = remember { mutableStateOf<FocusRequester?>(null) }
+                                        AppearanceSettings(
+                                            theme = "gold",
+                                            customThemeUnlocked = false,
+                                            customThemeHue = 195,
+                                            galleryStyle = "vinyl",
+                                            reduceMotion = false,
+                                            oledPixelShift = true,
+                                            playerIdleEnabled = false,
+                                            playerIdleMinutes = 5,
+                                            playerIdleAction = "gallery",
+                                            entry = secEntryFocus.getValue("外观"),
+                                            rail = secFocus.getValue("外观").requester,
+                                            pluginsFocus = navTabs.last().second,
+                                            entryUpScrollsBack = entryUpScrollsBack,
+                                            edgeToRail = edgeToRail,
+                                            bodyFocusMemory = mem,
+                                            updatePreference = { _, _ -> },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -953,5 +1011,32 @@ class GalleryAndBreathingExperienceTest {
         injectTouch(tapNext, tapNext + 15L, MotionEvent.ACTION_UP, nextCenter.exactCenterX(), nextCenter.exactCenterY())
         await("Touch next button advances track in AmbientGallery") { true.takeIf { touchNextCount.get() == 1 } }
         assertEquals(1, touchNextCount.get())
+
+        // F) 360dp handset (isHandset = true): hides TV-helper QR entries and converts Settings rail to top strip!
+        instrumentation.runOnMainSync { scene.value = "phone_360_handset" }
+        instrumentation.waitForIdleSync()
+        val appearanceChip = label("外观")
+        val sourcesChip = label("音源")
+        val goldRow = label("极夜暖金")
+        val appearanceRect = Rect().also(appearanceChip::getBoundsInScreen)
+        val sourcesRect = Rect().also(sourcesChip::getBoundsInScreen)
+        val goldCardRect = Rect().also((goldRow.parent ?: goldRow)::getBoundsInScreen)
+        assertTrue(
+            "Handset Settings sections must arrange horizontally as top pill strip ($appearanceRect vs $sourcesRect)",
+            abs(appearanceRect.centerY() - sourcesRect.centerY()) <= (10 * density).roundToInt() &&
+                sourcesRect.left > appearanceRect.right,
+        )
+        assertTrue(
+            "Handset Settings panel must render full-width below top section strip ($goldCardRect vs $appearanceRect)",
+            goldCardRect.top >= appearanceRect.bottom && goldCardRect.width() >= (260 * density).roundToInt(),
+        )
+        assertTrue(
+            "Handset mode must hide 手机遥控 & 手机代填搜索词 QR helpers",
+            nodes().none {
+                val desc = it.contentDescription?.toString().orEmpty()
+                val txt = it.text?.toString().orEmpty()
+                desc.contains("手机遥控") || txt == "手机遥控" || desc.contains("手机代填搜索词")
+            },
+        )
     }
 }

@@ -76,8 +76,17 @@ internal fun MainActivity.PrismApp() {
         ?: remember(shellConfig) { resources.displayMetrics.widthPixels }.takeIf { it > 0 }
         ?: windowInfo.containerSize.width.takeIf { it > 0 }
         ?: resources.displayMetrics.widthPixels
+    val rootSafeWidthDp = with(shellDensity) {
+        (rootWidthPx - shellHorizontalPadPx).coerceAtLeast(0).toDp()
+    }
+    val shellPagePadX = when {
+        rootSafeWidthDp < 440.dp -> 14.dp
+        rootSafeWidthDp < 600.dp -> 20.dp
+        else -> PrismPagePadding
+    }
+    val shellPagePadY = if (rootSafeWidthDp < 440.dp) 12.dp else 20.dp
     val pageBodyWidth = with(shellDensity) {
-        (rootWidthPx - shellHorizontalPadPx - PrismPagePadding.roundToPx() * 2)
+        (rootWidthPx - shellHorizontalPadPx - shellPagePadX.roundToPx() * 2)
             .coerceAtLeast(0)
             .toDp()
     }.coerceAtLeast(240.dp)
@@ -808,7 +817,7 @@ internal fun MainActivity.PrismApp() {
                     Column(
                         Modifier.fillMaxSize()
                             .prismSafeDrawingPadding(includeIme = true)
-                            .padding(horizontal = PrismPagePadding, vertical = 20.dp),
+                            .padding(horizontal = shellPagePadX, vertical = shellPagePadY),
                     ) {
                         PrismTopBarHost(
                             shellFocus = shellFocus,
@@ -825,7 +834,7 @@ internal fun MainActivity.PrismApp() {
                             onResetDiscoveryRoot = ::resetDiscoveryRoot,
                             onClearAppearanceOrigin = { appearanceOriginReturn = null },
                         )
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(if (rootSafeWidthDp < 440.dp) 12.dp else 18.dp))
                         if (state.error != null || libraryState.error != null) {
                             Text(
                                 state.error ?: libraryState.error.orEmpty(),

@@ -332,6 +332,7 @@ internal fun PluginLoginQr(
             }
         }
         val dialogShape = RoundedCornerShape(20.dp)
+        val deviceProfile = LocalDeviceProfile.current
         @OptIn(ExperimentalLayoutApi::class)
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val stackQr = maxWidth < 560.dp
@@ -460,12 +461,35 @@ internal fun PluginLoginQr(
                         val retrySave = qrState == PrismQrState.Failed && confirmedVariables != null
                         val retryQr =
                             qrState == PrismQrState.Expired || qrState == PrismQrState.Failed
+                        if (deviceProfile.isHandset && link.isNotBlank() && !complete) {
+                            val loginCtx = androidx.compose.ui.platform.LocalContext.current
+                            PrismAction(
+                                "打开或复制登录链接",
+                                {
+                                    val opened = runCatching {
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(link),
+                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        loginCtx.startActivity(intent)
+                                        true
+                                    }.getOrDefault(false)
+                                    if (!opened) {
+                                        val cm = loginCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("login_link", link))
+                                        message = "已复制登录链接，可在对应平台打开"
+                                    }
+                                },
+                                primary = true,
+                            )
+                        }
                         PrismAction(
                             when {
                                 complete -> "完成"
                                 savingLogin -> "保存中…"
                                 retrySave -> "重试保存"
                                 retryQr -> "重新获取"
+                                deviceProfile.isHandset -> "刷新会话"
                                 else -> "刷新二维码"
                             },
                             {
@@ -516,14 +540,17 @@ internal fun PluginLoginQr(
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 18.dp),
                 ) {
                     Text(
-                        "扫码登录 · ${plugin.displayName}",
+                        if (deviceProfile.isHandset) "账号登录 · ${plugin.displayName}"
+                        else "扫码登录 · ${plugin.displayName}",
                         color = c.foreground,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (stackQr) {
+                    if (deviceProfile.isHandset) {
+                        statusAndActions(Modifier.fillMaxWidth())
+                    } else if (stackQr) {
                         Column(
                             Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,

@@ -123,10 +123,14 @@ internal fun PluginManualConfigDialog(
         var inlineError by remember(plugin.id) { mutableStateOf("") }
         var formOpened by remember(plugin.id) { mutableStateOf(false) }
         var formSubmitted by remember(plugin.id) { mutableStateOf(false) }
-        DisposableEffect(plugin.id, themeName) {
+        DisposableEffect(plugin.id, themeName, deviceProfile.isHandset) {
             formOpened = false
             formSubmitted = false
             inlineError = ""
+            if (deviceProfile.isHandset) {
+                inlineUrl = null
+                return@DisposableEffect onDispose { }
+            }
             val session = runCatching {
                 PhoneInput(
                     context = context,
@@ -270,7 +274,7 @@ internal fun PluginManualConfigDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (deviceProfile.touchFirst) {
+                        if (deviceProfile.touchFirst && !deviceProfile.isHandset) {
                             Spacer(Modifier.width(8.dp))
                             SettingsButton(
                                 if (showQr) "收起扫码" else "扫码填写",
@@ -288,7 +292,7 @@ internal fun PluginManualConfigDialog(
                             "取消手动配置",
                             onDismiss,
                             Modifier.focusRequester(manualCloseFocus).focusProperties {
-                                if (deviceProfile.touchFirst) left = qrToggleFocus
+                                if (deviceProfile.touchFirst && !deviceProfile.isHandset) left = qrToggleFocus
                                 down = fieldFocuses.first()
                             },
                         )

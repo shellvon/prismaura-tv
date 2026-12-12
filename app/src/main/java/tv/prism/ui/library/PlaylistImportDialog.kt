@@ -145,7 +145,8 @@ internal fun MainActivity.PlaylistImportDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Input(draft.url, { draft.url = it }, "歌单、单曲链接或编号",
                             Modifier.weight(1f).focusRequester(urlFocus).keepFocusVisible().focusProperties {
-                                up = doorFocus; down = nameFocus; right = phoneFocus
+                                up = doorFocus; down = nameFocus
+                                if (!dialogProfile.isHandset) right = phoneFocus
                             },
                             keyboardType = KeyboardType.Uri, manualKeyboard = true, onSubmit = { nameFocus.requestFocus() })
                         PhoneFillButton("手机代填歌单链接", {

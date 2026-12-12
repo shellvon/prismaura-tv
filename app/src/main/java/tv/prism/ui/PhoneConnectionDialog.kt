@@ -113,27 +113,33 @@ internal fun PhoneConnectionDialog(
         val shape = RoundedCornerShape(20.dp)
         val effectiveEntry = if (partyMode) "search" else phoneRemoteEntry
         val link = if (phoneRemoteMode) "$url#$effectiveEntry" else url
+        val hideQrOnHandset = deviceProfile.isHandset && !partyMode
+        val dialogCtx = androidx.compose.ui.platform.LocalContext.current
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val stackQr = maxWidth < 680.dp
             val shortWindow = maxHeight < 430.dp
             val qrSize = if (shortWindow) 148.dp else if (stackQr) 176.dp else 216.dp
             val qrPixels = with(LocalDensity.current) { qrSize.roundToPx() }
-            val qr = remember(link, qrPixels) { qrCodeBitmap(link, qrPixels, reserveCenter = true) }
+            val qr = remember(link, qrPixels, hideQrOnHandset) {
+                if (hideQrOnHandset) null else qrCodeBitmap(link, qrPixels, reserveCenter = true)
+            }
             val qrContent = @Composable {
-                PrismQrFrame(
-                    state = qrState,
-                    pulseToken = pulseToken,
-                    showCenterBadge = true,
-                    onConfirmationFinished = if (phoneRemoteMode && autoDismissOnConnect) onDismiss else null,
-                ) {
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp)) {
-                        Image(
-                            qr.asImageBitmap(),
-                            contentDescription = if (phoneRemoteMode) {
-                                if (partyMode) "聚会点歌二维码" else "手机遥控二维码"
-                            } else "手机输入二维码",
-                            modifier = Modifier.size(qrSize),
-                        )
+                if (qr != null) {
+                    PrismQrFrame(
+                        state = qrState,
+                        pulseToken = pulseToken,
+                        showCenterBadge = true,
+                        onConfirmationFinished = if (phoneRemoteMode && autoDismissOnConnect) onDismiss else null,
+                    ) {
+                        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp)) {
+                            Image(
+                                qr.asImageBitmap(),
+                                contentDescription = if (phoneRemoteMode) {
+                                    if (partyMode) "聚会点歌二维码" else "手机遥控二维码"
+                                } else "手机输入二维码",
+                                modifier = Modifier.size(qrSize),
+                            )
+                        }
                     }
                 }
             }
@@ -145,7 +151,11 @@ internal fun PhoneConnectionDialog(
                     ) {
                         Text(
                             if (phoneRemoteMode) {
-                                if (partyMode) "聚会点歌台" else "手机遥控"
+                                when {
+                                    partyMode -> "聚会点歌台"
+                                    hideQrOnHandset -> "本地网页管理与点歌"
+                                    else -> "手机遥控"
+                                }
                             } else phoneFormTitle,
                             color = c.foreground,
                             fontSize = 20.sp,
@@ -174,8 +184,11 @@ internal fun PhoneConnectionDialog(
                     }
                     Text(
                         if (phoneRemoteMode) {
-                            if (partyMode) "同一 Wi-Fi 下扫码即可搜索点歌、插播下一首\n自动隐藏切歌、电视设置与音源管理，防止误操作"
-                            else "同一网络扫码即可遥控，支持多台手机同时接入\n首次连入自动收起，重开即可让其他手机扫码"
+                            when {
+                                partyMode -> "同一 Wi-Fi 下扫码即可搜索点歌、插播下一首\n自动隐藏切歌、电视设置与音源管理，防止误操作"
+                                hideQrOnHandset -> "可直接在浏览器打开管理面板导出或恢复备份；开启下方「聚会点歌模式」后可展示二维码供朋友点歌。"
+                                else -> "同一网络扫码即可遥控，支持多台手机同时接入\n首次连入自动收起，重开即可让其他手机扫码"
+                            }
                         } else "同一网络扫码代填，只接收一次提交\n有效 5 分钟，提交后自动回填电视",
                         color = c.muted,
                         fontSize = 13.sp,
@@ -209,8 +222,25 @@ internal fun PhoneConnectionDialog(
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (hideQrOnHandset && link.isNotBlank()) {
+                            PrismAction(
+                                "在浏览器打开",
+                                {
+                                    val localLink = link.replace(Regex("^http://[^/:]+"), "http://127.0.0.1")
+                                    runCatching {
+                                        dialogCtx.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(localLink),
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                                primary = true,
+                            )
+                        }
                         PrismAction(
-                            if (phoneRemoteMode) "后台运行" else "返回电视输入",
+                            if (phoneRemoteMode) "后台运行" else if (deviceProfile.touchFirst) "关闭" else "返回电视输入",
                             { onDismiss() },
                             Modifier.focusRequester(phoneCloseFocus)
                                 .onFocusChanged { if (it.isFocused) lastBottomFocus = phoneCloseFocus }
@@ -222,7 +252,7 @@ internal fun PhoneConnectionDialog(
                                         up = topCloseIconFocus
                                     }
                                 },
-                            primary = true,
+                            primary = !hideQrOnHandset,
                         )
                         if (phoneRemoteMode) {
                             PrismAction(
@@ -248,7 +278,18 @@ internal fun PhoneConnectionDialog(
                 .prismOpticalSurface(shape, c, isDialog = true)
             val revealSpec = rememberEdgeBringIntoViewSpec(12.dp)
             val dialogScroll = rememberScrollState()
-            if (stackQr) {
+            if (hideQrOnHandset) {
+                CompositionLocalProvider(
+                    LocalBringIntoViewSpec provides revealSpec,
+                    LocalFocusRevealInScroll provides true,
+                ) {
+                    Column(
+                        dialogModifier.verticalScroll(dialogScroll).padding(20.dp),
+                    ) {
+                        infoContent(Modifier.fillMaxWidth())
+                    }
+                }
+            } else if (stackQr) {
                 CompositionLocalProvider(
                     LocalBringIntoViewSpec provides revealSpec,
                     LocalFocusRevealInScroll provides true,
