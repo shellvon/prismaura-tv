@@ -2,14 +2,21 @@
 
 package tv.prism
 
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import tv.prism.catalog.Discovery
 import tv.prism.catalog.SearchResultsPage
+import tv.prism.catalog.SearchSession
+import tv.prism.catalog.SearchUpdate
 import tv.prism.diagnostics.RuntimeDiagnostics
 import tv.prism.library.LibraryBackup
 import tv.prism.library.MusicFreeBackup
@@ -20,8 +27,77 @@ import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.qualityOptions
 import tv.prism.remote.ContentTask
 import tv.prism.remote.PhoneRemoteSnapshot
+import tv.prism.sources.PluginClient
 import tv.prism.sources.Plugins
 import tv.prism.sources.SyncResult
+
+internal class PartyClientSearch(
+    scope: CoroutineScope,
+    client: PluginClient,
+    searchPreferences: SharedPreferences,
+) {
+    var term by mutableStateOf("")
+    var results by mutableStateOf<List<Song>>(emptyList())
+    var nextPages by mutableStateOf<Map<String, Int>>(emptyMap())
+    var failureSummary by mutableStateOf("")
+    var busy by mutableStateOf(false)
+    var sources by mutableStateOf<Set<String>>(emptySet())
+    val session: SearchSession = SearchSession(scope, client, searchPreferences) { update ->
+        when (update) {
+            is SearchUpdate.Page -> {
+                results = update.value.songs
+                nextPages = update.value.nextPages
+                failureSummary = update.value.failureSummary
+            }
+            is SearchUpdate.Term -> term = update.value
+            is SearchUpdate.Running -> busy = update.value
+            is SearchUpdate.Notice, SearchUpdate.Unavailable -> Unit
+        }
+    }
+}
+
+internal fun MainActivity.peekPartySearch(clientId: String): PartyClientSearch? =
+    partySearches[clientId.ifBlank { "default" }]
+
+internal fun MainActivity.partySearchFor(clientId: String): PartyClientSearch {
+    val key = clientId.ifBlank { "default" }
+    partySearches.remove(key)?.let { existing ->
+        partySearches[key] = existing
+        return existing
+    }
+    while (partySearches.size >= 16) {
+        val eldestKey = partySearches.entries.firstOrNull()?.key ?: break
+        partySearches.remove(eldestKey)?.session?.cancel()
+    }
+    return PartyClientSearch(lifecycleScope, plugins.client, searchPreferences).also { partySearches[key] = it }
+}
+
+internal fun MainActivity.phoneQueueOffsetFor(clientId: String): Int =
+    phoneQueueOffsets[clientId.ifBlank { "default" }] ?: -1
+
+internal fun MainActivity.setPhoneQueueOffset(clientId: String, offset: Int) {
+    val key = clientId.ifBlank { "default" }
+    phoneQueueOffsets.remove(key)
+    phoneQueueOffsets[key] = offset
+    while (phoneQueueOffsets.size > 32) {
+        val eldestKey = phoneQueueOffsets.entries.firstOrNull()?.key ?: break
+        phoneQueueOffsets.remove(eldestKey)
+    }
+}
+
+internal var MainActivity.phoneQueueOffset: Int
+    get() = phoneQueueOffsets.values.maxOrNull() ?: -1
+    set(value) {
+        if (value < 0) {
+            phoneQueueOffsets.clear()
+        } else {
+            val it = phoneQueueOffsets.entries.iterator()
+            while (it.hasNext()) {
+                val entry = it.next()
+                if (entry.value >= queue.size) entry.setValue(value)
+            }
+        }
+    }
 
 internal fun MainActivity.partySearchImpl(clientId: String, query: String, append: Boolean = false) {
     val searchState = partySearchFor(clientId)
@@ -495,14 +571,14 @@ internal suspend fun MainActivity.requestCredentialBackupImpl(): String {
     val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
     withContext(Dispatchers.Main) {
         check(!busy && !restoringBackup && remoteConfirmation == null) { "请先在${host}完成当前确认或操作" }
-        remoteConfirmation = MainActivity.RemoteConfirmationRequest.CredentialBackup(decision)
+        remoteConfirmation = RemoteConfirmationRequest.CredentialBackup(decision)
         status = "手机请求导出含凭据的备份，请在${host}确认"
     }
     val approved = try {
         kotlinx.coroutines.withTimeoutOrNull(25_000L) { decision.await() }
     } finally {
         withContext(Dispatchers.Main) {
-            if ((remoteConfirmation as? MainActivity.RemoteConfirmationRequest.CredentialBackup)?.decision === decision) {
+            if ((remoteConfirmation as? RemoteConfirmationRequest.CredentialBackup)?.decision === decision) {
                 remoteConfirmation = null
             }
         }
@@ -545,7 +621,7 @@ internal suspend fun MainActivity.requestPhoneBackupRestoreImpl(value: String): 
         restoreFailed = false
         restoreMessage = "请在${host}确认恢复备份…"
         status = "手机请求恢复备份，请在${host}确认"
-        remoteConfirmation = MainActivity.RemoteConfirmationRequest.Restore(
+        remoteConfirmation = RemoteConfirmationRequest.Restore(
             summary = summary,
             approveAction = {
                 remoteConfirmation = null

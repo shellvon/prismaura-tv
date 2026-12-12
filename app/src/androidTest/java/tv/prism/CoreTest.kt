@@ -6658,7 +6658,7 @@ class CoreTest {
             assertTrue(restoreResp.optBoolean("pendingConfirmation"))
             withTimeout(5_000) {
                 while (true) {
-                    var req: MainActivity.RemoteConfirmationRequest? = null
+                    var req: RemoteConfirmationRequest? = null
                     instrumentation.runOnMainSync { req = activity.remoteConfirmation }
                     if (req != null) break
                     delay(25)

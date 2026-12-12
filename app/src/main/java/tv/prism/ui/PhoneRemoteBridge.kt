@@ -9,6 +9,8 @@ import tv.prism.MainActivity
 import tv.prism.catalog.mergeBrowseDetailMetadata
 import tv.prism.library.LibraryBackup
 import tv.prism.library.Song
+import tv.prism.partySearchFor
+import tv.prism.setPhoneQueueOffset
 import tv.prism.remote.PhoneRemoteCommands
 import tv.prism.remote.RemoteSessionHandlers
 import tv.prism.sources.Plugin

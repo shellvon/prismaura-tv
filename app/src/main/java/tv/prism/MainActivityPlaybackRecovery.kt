@@ -178,7 +178,7 @@ internal fun MainActivity.maybePreloadNext(player: Player) {
             }
             // Queue next audio item FIRST so ExoPlayer starts buffering immediately without waiting for lyrics.
             livePlayer.addMediaItem(preparedItem)
-            val initial = MainActivity.PreloadedTrack(nextSong, streamSong, plugin, result, actualTier, resolvedTier, preparedItem, queueIndex = nextIdx)
+            val initial = PreloadedTrack(nextSong, streamSong, plugin, result, actualTier, resolvedTier, preparedItem, queueIndex = nextIdx)
             preloadedNext = initial
 
             // Resolve & parse lyrics (including external fallback when enabled) in the background before transition.
@@ -218,7 +218,7 @@ internal fun MainActivity.maybePreloadNext(player: Player) {
 }
 
 internal fun MainActivity.adoptPreloadedTransition(
-    pre: MainActivity.PreloadedTrack,
+    pre: PreloadedTrack,
     duration: Long,
     expectedQueueIndex: Int? = null,
 ) {

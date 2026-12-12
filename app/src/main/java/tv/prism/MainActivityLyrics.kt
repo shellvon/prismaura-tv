@@ -78,7 +78,7 @@ internal suspend fun MainActivity.resolveLyricsForTrack(
     }
 }
 
-internal fun MainActivity.applyPreloadedLyrics(pre: MainActivity.PreloadedTrack) {
+internal fun MainActivity.applyPreloadedLyrics(pre: PreloadedTrack) {
     if (pre.lyricResolved) {
         lyricJob?.cancel()
         lyricToken++
