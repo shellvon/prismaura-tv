@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -88,21 +89,34 @@ private const val SPECTRUM_FPS = 18L
                              modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null) {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
-    Column(modifier.auraFocus(PrismCardShape)
-        .prismOpticalSurface(PrismCardShape, c, tier)
-        .tvClickable(onPlay, onLongPress).padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Glyph("radio", Modifier.size(18.dp), c.accent)
-            Spacer(Modifier.width(7.dp))
-            Text("极光电台", color = c.foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
-            Text(if (loading) "准备中" else if (active) "继续收听" else "确定开启", color = c.accent, fontSize = 11.sp, maxLines = 1)
+    val touchFirst = LocalDeviceProfile.current.touchFirst
+    val narrowCard = LocalPageBodyWidth.current < 388.dp
+    Column(
+        modifier.auraFocus(PrismCardShape)
+            .prismOpticalSurface(PrismCardShape, c, tier)
+            .tvClickable(onPlay, onLongPress)
+            .padding(horizontal = if (narrowCard) 10.dp else 14.dp, vertical = if (narrowCard) 8.dp else 10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrowCard) 5.dp else 6.dp)) {
+            Glyph("radio", Modifier.size(if (narrowCard) 16.dp else 18.dp), c.accent)
+            Text("极光电台", color = c.foreground, fontSize = if (narrowCard) 13.5.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            val actionText = when {
+                loading -> "准备中"
+                active -> if (narrowCard) "播放中" else "继续收听"
+                narrowCard -> ""
+                touchFirst -> "轻点开启"
+                else -> "确定开启"
+            }
+            if (actionText.isNotEmpty()) {
+                Text(actionText, color = c.accent, fontSize = 11.sp, maxLines = 1)
+            }
         }
         Spacer(Modifier.height(2.dp))
-        if (loading) PrismSkeletonLine("电台准备中", Modifier.width(140.dp).height(15.dp))
+        if (loading) PrismSkeletonLine("电台准备中", Modifier.width(if (narrowCard) 104.dp else 140.dp).height(15.dp))
         else Text(status.ifBlank { "熟悉的旋律，穿插一些新发现" },
-            color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = c.muted, fontSize = if (narrowCard) 11.5.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
-        AuraSpectrum(Modifier.fillMaxWidth().height(18.dp), active = active && !loading)
+        AuraSpectrum(Modifier.fillMaxWidth().height(if (narrowCard) 14.dp else 18.dp), active = active && !loading)
     }
 }
 
@@ -114,25 +128,26 @@ internal fun AuraHotCard(
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
     val shape = PrismCardShape
+    val narrowCard = LocalPageBodyWidth.current < 388.dp
     Row(
         modifier.auraFocus(shape)
             .prismOpticalSurface(shape, c, tier)
             .tvClickable(onClick = onOpen)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = if (narrowCard) 10.dp else 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (narrowCard) 7.dp else 10.dp),
     ) {
-        Glyph("trendUp", Modifier.size(22.dp), c.accent)
+        Glyph("trendUp", Modifier.size(if (narrowCard) 18.dp else 22.dp), c.accent)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("平台热榜", color = c.foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("平台热榜", color = c.foreground, fontSize = if (narrowCard) 13.5.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (loading && title.isBlank()) {
-                PrismSkeletonLine("榜单加载中", Modifier.width(104.dp).height(13.dp))
+                PrismSkeletonLine("榜单加载中", Modifier.width(if (narrowCard) 84.dp else 104.dp).height(13.dp))
             } else {
-                Text(title.ifBlank { status }, color = c.muted, fontSize = 12.sp,
+                Text(title.ifBlank { status }, color = c.muted, fontSize = if (narrowCard) 11.5.sp else 12.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Glyph("chevR", Modifier.size(14.dp), c.muted)
+        Glyph("chevR", Modifier.size(if (narrowCard) 12.dp else 14.dp), c.muted)
     }
 }
 
@@ -169,14 +184,22 @@ internal fun RecommendationSkeleton() {
 @Composable
 fun PrismCoverCard(song: Song, index: Int, onClick: () -> Unit, modifier: Modifier = Modifier, current: Boolean = false, onLongPress: (() -> Unit)? = null) {
     val c = LocalPrismColors.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
     var focused by remember { mutableStateOf(false) }
+    val activeFocused = focused && windowFocused
     Column(
         modifier
             .width(132.dp)
             .auraFocus(PrismCardShape)
             .onFocusChanged { focused = it.isFocused }
             .clip(PrismCardShape)
-            .background(if (focused) c.accent.copy(alpha = .12f) else Color.Transparent)
+            .background(
+                when {
+                    activeFocused -> c.accent.copy(alpha = .12f)
+                    focused -> c.accent.copy(alpha = .035f)
+                    else -> Color.Transparent
+                },
+            )
             .tvClickable(onClick, onLongPress)
             .padding(6.dp),
     ) {
@@ -186,7 +209,7 @@ fun PrismCoverCard(song: Song, index: Int, onClick: () -> Unit, modifier: Modifi
         }
         Spacer(Modifier.height(8.dp))
         Text(song.title, color = c.foreground, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.focusedMarquee(focused))
+            modifier = Modifier.focusedMarquee(activeFocused))
         Spacer(Modifier.height(2.dp))
         Text(song.artist.ifBlank { "未知" }, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -212,13 +235,16 @@ fun PrismSheetCard(title: String, artwork: String, subtitle: String, modifier: M
                    selected: Boolean? = null, portrait: Boolean = false, onLongPress: (() -> Unit)? = null, shelfFocused: Boolean? = null, onShelfFocusChanged: (Boolean) -> Unit = {}, artworkIcon: String? = null, collageArtworks: List<String> = emptyList(), onClick: () -> Unit) {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val rawHovered by interaction.collectIsHoveredAsState()
-    val hovered = rawHovered && PointerHoverGate.active
-    val highlighted = shelfFocused ?: focused
+    val hovered = rawHovered && PointerHoverGate.active && windowFocused
+    val rawHighlighted = shelfFocused ?: focused
+    val activeHighlighted = rawHighlighted && windowFocused
+    val anchoredHighlighted = rawHighlighted && !windowFocused
     val shelfBorder = when {
-        shelfFocused == true || (shelfFocused != null && selected == true) -> if (tier == AuraVisualTier.Lite) {
+        (shelfFocused == true || (shelfFocused != null && selected == true)) && windowFocused -> if (tier == AuraVisualTier.Lite) {
             Modifier.border(2.dp, c.accent, PrismCardShape)
         } else {
             Modifier.border(
@@ -231,6 +257,7 @@ fun PrismSheetCard(title: String, artwork: String, subtitle: String, modifier: M
                 PrismCardShape,
             )
         }
+        shelfFocused == true && !windowFocused -> Modifier.border(1.dp, c.accent.copy(alpha = .24f), PrismCardShape)
         selected == true -> Modifier.border(1.dp, c.accent, PrismCardShape)
         else -> Modifier
     }
@@ -243,7 +270,8 @@ fun PrismSheetCard(title: String, artwork: String, subtitle: String, modifier: M
             .clip(PrismCardShape)
             .background(
                 when {
-                    highlighted || selected == true -> c.accent.copy(alpha = .12f)
+                    activeHighlighted || selected == true -> c.accent.copy(alpha = .12f)
+                    anchoredHighlighted -> c.accent.copy(alpha = .035f)
                     shelfFocused != null && hovered -> c.accent.copy(alpha = .05f)
                     else -> Color.Transparent
                 },
@@ -279,7 +307,7 @@ fun PrismSheetCard(title: String, artwork: String, subtitle: String, modifier: M
             Text(title, color = c.foreground, fontSize = if (portrait) 15.sp else 14.sp,
                 fontWeight = FontWeight.Medium, lineHeight = if (portrait) 20.sp else 18.sp,
                 maxLines = if (portrait) 1 else 2, overflow = TextOverflow.Ellipsis,
-                modifier = if (portrait) Modifier.focusedMarquee(highlighted) else Modifier)
+                modifier = if (portrait) Modifier.focusedMarquee(activeHighlighted) else Modifier)
             Text(subtitle, color = c.muted, fontSize = 12.sp, lineHeight = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -314,13 +342,28 @@ fun PrismShelfHeader(
 fun PrismEmptyState(hint: String, action: String? = null, onAction: (() -> Unit)? = null, actionModifier: Modifier = Modifier,
                     centered: Boolean = false) {
     val c = LocalPrismColors.current
-    Column(if (centered) Modifier.fillMaxWidth().padding(top = 84.dp) else Modifier.padding(start = 6.dp, top = 4.dp),
-        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
-        Text(hint, color = c.muted, fontSize = if (centered) 15.sp else 12.sp,
-            textAlign = if (centered) TextAlign.Center else TextAlign.Start)
-        if (action != null && onAction != null) {
-            Spacer(Modifier.height(if (centered) 18.dp else 10.dp))
-            PrismAction(action, onAction, actionModifier, primary = centered)
+    if (centered) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val topPad = if (maxHeight < 220.dp) (maxHeight * .16f).coerceIn(8.dp, 84.dp) else 84.dp
+            val gap = if (maxHeight < 180.dp) 10.dp else 18.dp
+            Column(
+                Modifier.fillMaxWidth().padding(top = topPad),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(hint, color = c.muted, fontSize = 15.sp, textAlign = TextAlign.Center)
+                if (action != null && onAction != null) {
+                    Spacer(Modifier.height(gap))
+                    PrismAction(action, onAction, actionModifier, primary = true)
+                }
+            }
+        }
+    } else {
+        Column(Modifier.padding(start = 6.dp, top = 4.dp), horizontalAlignment = Alignment.Start) {
+            Text(hint, color = c.muted, fontSize = 12.sp, textAlign = TextAlign.Start)
+            if (action != null && onAction != null) {
+                Spacer(Modifier.height(10.dp))
+                PrismAction(action, onAction, actionModifier, primary = false)
+            }
         }
     }
 }

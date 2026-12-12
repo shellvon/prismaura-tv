@@ -392,7 +392,14 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
 
     PluginReplacementDialogHost()
 
-    PartyRequestOverlay({ partyRequestNotice }) { playerScreenOff }
+    val overlayDeviceProfile = LocalDeviceProfile.current
+    val overlayHandsetPortrait = overlayDeviceProfile.isHandset && LocalPageBodyWidth.current < 540.dp
+    PartyRequestOverlay(
+        notice = { partyRequestNotice },
+        hidden = { playerScreenOff },
+        endPadding = if (overlayHandsetPortrait) 16.dp else 32.dp,
+        bottomPadding = if (overlayHandsetPortrait && !playerOpen && activeMv == null) 184.dp else 92.dp,
+    )
 
     if (phoneSessions.dialogVisible) {
         phoneSessions.activeSession?.let { input ->
@@ -415,6 +422,9 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
                     remoteConfirmation?.onCancel()
                     remoteConfirmation = null
                     phoneSessions.dismissActive()
+                },
+                onOpenInBrowser = {
+                    phoneSessions.keepAliveForLocalBrowser = true
                 },
             )
         }
@@ -617,7 +627,7 @@ private fun MainActivity.LibraryBatchConfirmDialogHost(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MainActivity.PluginReplacementDialogHost() {
     val c = LocalPrismColors.current
@@ -794,15 +804,15 @@ private fun MainActivity.PluginReplacementDialogHost() {
                 }
             }
             val buttonUpModifier = if (remainingCount > 0) Modifier.focusProperties { up = batchSwitchFocus } else Modifier
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PrismAction(
                     if (batchMode) "全部跳过" else "取消",
                     cancelAction,
-                    Modifier.widthIn(min = 96.dp)
+                    Modifier.widthIn(min = 84.dp)
                         .then(buttonUpModifier)
                         .then(
                             when {
@@ -817,7 +827,7 @@ private fun MainActivity.PluginReplacementDialogHost() {
                     PrismAction(
                         if (busy && singleReplaceTarget == null) "处理中…" else if (batchMode) "全部并存" else "并存安装",
                         { if (!busy) resolvePluginReplacement(replacement.incoming.id, "new", applyToAll = batchMode) },
-                        Modifier.widthIn(min = 116.dp)
+                        Modifier.widthIn(min = 96.dp)
                             .then(buttonUpModifier)
                             .then(
                                 when {
@@ -834,7 +844,7 @@ private fun MainActivity.PluginReplacementDialogHost() {
                     PrismAction(
                         if (busy) "更新中…" else if (batchMode) "全部覆盖" else "覆盖更新",
                         { if (!busy) resolvePluginReplacement(replacement.incoming.id, "replace", singleReplaceTarget.id, applyToAll = batchMode) },
-                        Modifier.widthIn(min = 120.dp)
+                        Modifier.widthIn(min = 100.dp)
                             .then(buttonUpModifier)
                             .focusRequester(primaryFocus),
                         primary = true,

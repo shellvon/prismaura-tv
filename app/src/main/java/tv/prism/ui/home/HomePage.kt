@@ -583,17 +583,19 @@ internal fun HomePage(
                                 }
                             } else {
                                 val innerW = (totalW - sideInset * 2).coerceAtLeast(0)
-                                val heroH = 152.dp.roundToPx()
+                                val minHeroH = 152.dp.roundToPx()
                                 val stackGap = 12.dp.roundToPx()
-                                val colGap = 12.dp.roundToPx()
-                                val cardH = 84.dp.roundToPx()
+                                val colGap = if (innerW < 340.dp.roundToPx()) 8.dp.roundToPx() else 12.dp.roundToPx()
+                                val cardH = (84.dp * fontScale.coerceIn(1f, 1.32f)).roundToPx()
                                 val bottomPad = 4.dp.roundToPx()
                                 val leftCardW = ((innerW - colGap) / 2).coerceAtLeast(0)
                                 val rightCardW = (innerW - colGap - leftCardW).coerceAtLeast(0)
-                                val heroPlaceable = measurables[0].measure(Constraints.fixed(innerW, heroH))
+                                val heroPlaceable = measurables[0].measure(
+                                    Constraints(minWidth = innerW, maxWidth = innerW, minHeight = minHeroH, maxHeight = Constraints.Infinity),
+                                )
                                 val radioPlaceable = measurables[1].measure(Constraints.fixed(leftCardW, cardH))
                                 val hotPlaceable = measurables[2].measure(Constraints.fixed(rightCardW, cardH))
-                                val cardsY = heroH + stackGap
+                                val cardsY = heroPlaceable.height + stackGap
                                 val totalH = cardsY + cardH + bottomPad
                                 layout(totalW, totalH) {
                                     heroPlaceable.placeRelative(sideInset, 0)

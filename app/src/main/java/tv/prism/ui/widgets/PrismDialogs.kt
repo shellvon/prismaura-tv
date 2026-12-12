@@ -9,12 +9,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,7 +168,12 @@ internal fun rememberSkeletonPulse(active: Boolean): State<Float> {
 }
 
 @Composable
-internal fun PartyRequestOverlay(notice: () -> PartyRequestNotice?, hidden: () -> Boolean) {
+internal fun PartyRequestOverlay(
+    notice: () -> PartyRequestNotice?,
+    hidden: () -> Boolean,
+    endPadding: Dp = 32.dp,
+    bottomPadding: Dp = 92.dp,
+) {
     val c = LocalPrismColors.current
     val motion = LocalAuraMotion.current
     val current = notice()
@@ -190,7 +198,7 @@ internal fun PartyRequestOverlay(notice: () -> PartyRequestNotice?, hidden: () -
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .prismSafeDrawingPadding(WindowInsetsSides.End + WindowInsetsSides.Bottom)
-                .padding(end = 32.dp, bottom = 92.dp),
+                .padding(end = endPadding, bottom = bottomPadding),
         ) {
             if (item != null) {
                 val badge = when {
@@ -339,7 +347,7 @@ internal fun PrismConfirmDialog(
 
 /* subtitle 为空时整行不画：只有一个动作的菜单，标题下面再补一句说明只会把弹窗撑高。 */
 @Composable
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun PrismContentDialog(
     title: String, subtitle: String, onDismiss: () -> Unit, initialFocus: FocusRequester? = null,
     width: Dp = 520.dp, closeFocus: FocusRequester? = null, content: @Composable ColumnScope.() -> Unit,
@@ -368,23 +376,39 @@ fun PrismContentDialog(
                 }
             }
         }
-        Column(
-            Modifier.padding(horizontal = 16.dp).widthIn(max = width).fillMaxWidth()
-                .onFocusChanged { dialogHasFocus = it.hasFocus }
-                .prismDialogMotion(reveal)
-                .prismOpticalSurface(shape, c, isDialog = true)
-                .padding(26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, color = c.foreground, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (subtitle.isNotBlank()) Text(subtitle, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val shortDialog = maxHeight < 420.dp
+            val dialogPad = if (shortDialog) 18.dp else 26.dp
+            val dialogScroll = rememberScrollState()
+            val revealSpec = rememberEdgeBringIntoViewSpec(12.dp)
+            CompositionLocalProvider(
+                LocalBringIntoViewSpec provides revealSpec,
+                LocalFocusRevealInScroll provides true,
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 16.dp)
+                        .widthIn(max = width)
+                        .fillMaxWidth()
+                        .heightIn(max = (maxHeight - 16.dp).coerceAtLeast(112.dp))
+                        .onFocusChanged { dialogHasFocus = it.hasFocus }
+                        .prismDialogMotion(reveal)
+                        .prismOpticalSurface(shape, c, isDialog = true)
+                        .viewportScrollFade(dialogScroll)
+                        .verticalScroll(dialogScroll)
+                        .padding(dialogPad),
+                    verticalArrangement = Arrangement.spacedBy(if (shortDialog) 10.dp else 14.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(title, color = c.foreground, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (subtitle.isNotBlank()) Text(subtitle, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        AuraIconButton("close", "关闭", onDismiss,
+                            if (closeFocus != null) Modifier.focusRequester(closeFocus) else Modifier)
+                    }
+                    content()
                 }
-                AuraIconButton("close", "关闭", onDismiss,
-                    if (closeFocus != null) Modifier.focusRequester(closeFocus) else Modifier)
             }
-            content()
         }
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,7 @@ import tv.prism.sources.Plugin
 import tv.prism.ui.widgets.*
 
 /* Selected is a quiet fill, not gold: on this page gold means focus or the primary action. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PrismLibraryTab(
     label: String,
@@ -73,23 +76,32 @@ internal fun PrismLibraryTab(
     onLongPress: (() -> Unit)? = null,
 ) {
     val c = LocalPrismColors.current
+    val compactTab = tv.prism.ui.widgets.LocalPageBodyWidth.current < 420.dp
     val shape = RoundedCornerShape(50)
+    val tabBringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(selected) {
+        if (selected) {
+            withFrameNanos { }
+            runCatching { tabBringIntoView.bringIntoView() }
+        }
+    }
     Row(
         modifier
-            .height(40.dp)
+            .height(if (compactTab) 36.dp else 40.dp)
+            .bringIntoViewRequester(tabBringIntoView)
             .auraFocus(shape, 1f)
             .clip(shape)
             .background(if (selected) c.foreground.copy(alpha = .10f) else Color.Transparent)
             .semantics { this.selected = selected }
             .tvClickable(onClick, onLongPress)
-            .padding(horizontal = 15.dp),
+            .padding(horizontal = if (compactTab) 10.dp else 15.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compactTab) 4.dp else 6.dp),
     ) {
         Text(
             label,
             color = if (selected) c.foreground else c.muted,
-            fontSize = 15.sp,
+            fontSize = if (compactTab) 13.5.sp else 15.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
         )
@@ -530,6 +542,7 @@ private fun CloudPlatformConstellation(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibraryPlaylistDetailHeader(
     selectedPlaylist: MusicPlaylist,
@@ -564,64 +577,69 @@ internal fun LibraryPlaylistDetailHeader(
         resolveCollectionArtworks("", selectedPlaylist.songs)
     }
     Spacer(Modifier.height(16.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (playlistArtworks.isNotEmpty()) {
-            MusicCollageArtwork(
-                title = selectedPlaylist.name,
-                artworkUrls = playlistArtworks,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
-                sampleSize = 128,
-                tileSampleSize = 96,
-            )
-            Spacer(Modifier.width(10.dp))
-        } else {
-            PlatformIcon(MusicPlatform.identify(selectedPlaylist.platform), Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        if (libraryManage) {
-            Text(
-                "管理",
-                color = c.accent,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (librarySelectedCount == 0) "选中条目后再处理"
-                else "已选 $librarySelectedCount / $manageTargetsCount $batchUnit",
-                color = c.muted,
-                fontSize = 11.sp,
-            )
-        } else {
-            Text(
-                listName,
-                color = c.foreground,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 320.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "$songsCount 首",
-                color = c.muted,
-                fontSize = 11.sp,
-            )
-            if (manageTargetsCount > 0) {
-                val touchFirst = tv.prism.ui.LocalDeviceProfile.current.touchFirst
-                Spacer(Modifier.width(14.dp))
-                Text(if (touchFirst) "点 ⋯ 或长按打开菜单" else "长按确定键打开菜单", color = c.muted, fontSize = 11.sp)
+    val infoContent = @Composable { rowMod: Modifier, allowWideTitle: Boolean ->
+        Row(rowMod, verticalAlignment = Alignment.CenterVertically) {
+            if (playlistArtworks.isNotEmpty()) {
+                MusicCollageArtwork(
+                    title = selectedPlaylist.name,
+                    artworkUrls = playlistArtworks,
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
+                    sampleSize = 128,
+                    tileSampleSize = 96,
+                )
+                Spacer(Modifier.width(10.dp))
+            } else {
+                PlatformIcon(MusicPlatform.identify(selectedPlaylist.platform), Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            if (libraryManage) {
+                Text(
+                    "管理",
+                    color = c.accent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (librarySelectedCount == 0) "选中条目后再处理"
+                    else "已选 $librarySelectedCount / $manageTargetsCount $batchUnit",
+                    color = c.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    listName,
+                    color = c.foreground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (allowWideTitle) Modifier.widthIn(max = 320.dp) else Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "$songsCount 首",
+                    color = c.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+                if (allowWideTitle && manageTargetsCount > 0) {
+                    val touchFirst = tv.prism.ui.LocalDeviceProfile.current.touchFirst
+                    Spacer(Modifier.width(14.dp))
+                    Text(if (touchFirst) "点 ⋯ 或长按打开菜单" else "长按确定键打开菜单", color = c.muted, fontSize = 11.sp)
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
+    }
+    val actionsContent = @Composable {
         if (libraryManage) {
             LibraryToolbarAction(
                 if (allChosen) "取消全选" else "全选",
                 onToggleSelectAll,
                 headerEdges,
             )
-            Spacer(Modifier.width(8.dp))
             LibraryToolbarAction(
                 if (librarySelectedCount > 0) "$batchVerb $librarySelectedCount $batchUnit" else batchVerb,
                 onConfirmSelection,
@@ -630,7 +648,6 @@ internal fun LibraryPlaylistDetailHeader(
                 enabled = librarySelectedCount > 0,
                 destructive = true,
             )
-            Spacer(Modifier.width(8.dp))
             LibraryToolbarAction(
                 "退出管理",
                 onExitManage,
@@ -653,7 +670,6 @@ internal fun LibraryPlaylistDetailHeader(
                 enabled = detailCanAct,
                 icon = "play",
             )
-            Spacer(Modifier.width(8.dp))
             if (canFind) {
                 LibraryToolbarAction(
                     if (filterActive) "收起查找" else findLabel,
@@ -664,7 +680,6 @@ internal fun LibraryPlaylistDetailHeader(
                     active = filterActive,
                     icon = if (filterActive) "close" else "search",
                 )
-                Spacer(Modifier.width(8.dp))
             }
             LibraryToolbarAction(
                 "管理",
@@ -675,12 +690,37 @@ internal fun LibraryPlaylistDetailHeader(
                 icon = "checklist",
             )
             if (!detailCanAct) {
-                Spacer(Modifier.width(8.dp))
                 LibraryToolbarAction(
                     "返回歌单",
                     onClosePlaylist,
                     Modifier.focusAnchor(headerFocus).then(headerEdges),
                 )
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compactHeader = maxWidth < 640.dp
+        if (compactHeader) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                infoContent(Modifier.fillMaxWidth(), false)
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    actionsContent()
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                infoContent(Modifier.weight(1f, fill = false), true)
+                Spacer(Modifier.weight(1f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    actionsContent()
+                }
             }
         }
     }

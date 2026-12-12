@@ -293,7 +293,9 @@ internal fun LibraryPage(
     }
     CompositionLocalProvider(LocalListScrolling provides { scrollingList.isScrollInProgress }) {
         val backKey = Modifier.onPreviewKeyEvent { event ->
-            if (event.key != Key.Back || (!findingSong && selectedPlaylist == null)) return@onPreviewKeyEvent false
+            if (event.key != Key.Back || tv.prism.ui.widgets.ActiveInputSession.isEditing || (!findingSong && selectedPlaylist == null)) {
+                return@onPreviewKeyEvent false
+            }
             if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) {
                 if (findingSong) closeFilter() else actions.onBack()
             }
@@ -567,6 +569,9 @@ internal fun LibraryPage(
                     }
                 }
                 val renderTabs: @Composable RowScope.() -> Unit = {
+                    val compactTabs = tv.prism.ui.widgets.LocalPageBodyWidth.current < 420.dp
+                    val tabGap = if (compactTabs) 2.dp else 4.dp
+                    val divPad = if (compactTabs) 4.dp else 8.dp
                     collectionTabs.forEach { (id, label, count) ->
                         PrismLibraryTab(
                             label,
@@ -576,10 +581,10 @@ internal fun LibraryPage(
                             modifier = tabModifier(id),
                             onLongPress = tabLongPress(id),
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(tabGap))
                     }
                     Box(
-                        Modifier.padding(horizontal = 8.dp)
+                        Modifier.padding(horizontal = divPad)
                             .width(1.dp)
                             .height(18.dp)
                             .background(c.foreground.copy(alpha = .14f))
@@ -594,7 +599,7 @@ internal fun LibraryPage(
                     )
                     if (showCloudTab) {
                         Box(
-                            Modifier.padding(horizontal = 8.dp)
+                            Modifier.padding(horizontal = divPad)
                                 .width(1.dp)
                                 .height(18.dp)
                                 .background(c.foreground.copy(alpha = .14f))

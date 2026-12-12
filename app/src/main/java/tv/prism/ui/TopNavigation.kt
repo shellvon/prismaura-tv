@@ -311,8 +311,10 @@ internal fun TopNavigation(
             Spacer(Modifier.weight(1f))
         }
         if (showClock) {
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.width(0.5.dp).height(9.dp).background(c.foreground.copy(alpha = .12f)))
+            if (showRemotePill) {
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.width(0.5.dp).height(9.dp).background(c.foreground.copy(alpha = .12f)))
+            }
             Spacer(Modifier.width(12.dp))
             AuraClock()
         }

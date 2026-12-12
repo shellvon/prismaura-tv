@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -226,7 +228,11 @@ internal fun HandsetDockedMiniPlayer(
                     Modifier.size(38.dp)
                         .focusProperties { canFocus = false }
                         .clip(CircleShape)
-                        .semantics(mergeDescendants = true) { contentDescription = "播放列表" }
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "播放列表"
+                            onClick { onOpenQueue(); true }
+                        }
                         .pointerTapWithPress { onOpenQueue() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -240,7 +246,9 @@ internal fun HandsetDockedMiniPlayer(
                         .background(c.accent.copy(alpha = .16f))
                         .border(1.dp, c.accent.copy(alpha = .38f), CircleShape)
                         .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription = if (playing) "暂停" else "播放"
+                            onClick { onTogglePlay(); true }
                         }
                         .pointerTapWithPress { onTogglePlay() },
                     contentAlignment = Alignment.Center,

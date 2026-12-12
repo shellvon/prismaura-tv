@@ -1093,6 +1093,8 @@ internal fun MainActivity.PrismApp() {
                 onEnterLibraryManage = ::enterLibraryManage,
                 onRunLibraryBatch = ::runLibraryBatch,
             )
+            val handsetPortraitShell = deviceProfile.isHandset && rootSafeWidthDp < 540.dp
+            val handsetBottomDockVisible = handsetPortraitShell && !playerOpen && activeMv == null
             StatusOverlay(
                 status = { status },
                 keepVisible = { !playerOpen && page == "search" && searchBusy },
@@ -1101,8 +1103,16 @@ internal fun MainActivity.PrismApp() {
                     playerScreenOff || overlays.contentMenuOpen ||
                         (!playerOpen && page == "search" && (status.startsWith("找到 ") || status.startsWith("已查询 ") || status.startsWith("正在搜索")))
                 },
-                endPadding = if (queueOpen) 484.dp else 32.dp,
-                bottomPadding = if (playerOpen) 136.dp else 26.dp,
+                endPadding = when {
+                    queueOpen && rootSafeWidthDp >= 760.dp -> 484.dp
+                    handsetPortraitShell -> 16.dp
+                    else -> 32.dp
+                },
+                bottomPadding = when {
+                    playerOpen -> 136.dp
+                    handsetBottomDockVisible -> 136.dp
+                    else -> 26.dp
+                },
             )
         }
     }

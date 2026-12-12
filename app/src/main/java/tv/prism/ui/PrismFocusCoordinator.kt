@@ -860,6 +860,7 @@ internal fun MainActivity.PrismShellBackHandler(
                 queueIndex = -1
                 playing = false
                 lyrics = emptyList()
+                lyricSongKey = ""
                 loadedKey = ""
                 ActiveQueue.source = null
                 playbackPhase = PlaybackPhase.Idle

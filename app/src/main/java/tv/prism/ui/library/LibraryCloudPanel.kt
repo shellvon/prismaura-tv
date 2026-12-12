@@ -676,11 +676,58 @@ internal fun ColumnScope.LibraryCloudPanel(
                             if (multiSource && selectedSourceAnchor?.attached == true) up = selectedSourceAnchor.requester
                             else upTo(tabFocus)
                         }
-                        Row(
-                            rowLayout.fillMaxWidth().focusGroup(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                        if (hasDaily) {
+                        val stackRecCards = tv.prism.ui.widgets.LocalPageBodyWidth.current < 440.dp && hasDaily && hasRadar
+                        val dailyCardMod = (
+                            when {
+                                stackRecCards -> Modifier.fillMaxWidth()
+                                hasRadar -> Modifier.weight(1f)
+                                else -> Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                            }
+                        )
+                            .focusRequester(dailyFocus)
+                            .focusAnchor(firstRecFocus)
+                            .then(if (!multiSource) Modifier.focusAnchor(entryFocus) else Modifier)
+                            .then(recUp)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                right = if (hasRadar && !stackRecCards) radarFocus else FocusRequester.Cancel
+                                if (stackRecCards) down = radarFocus
+                                else if (hasUserPlaylists) downTo(firstPlaylistFocus, playlistRetryFocus, moreFocus)
+                                else down = miniFocus
+                            }
+                            .onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    lastFocusedWasPlaylist = false
+                                    onFocused(dailyFocus)
+                                    onFocusRow(dailyFocus, 0)
+                                }
+                            }
+                        val radarCardMod = (
+                            when {
+                                stackRecCards -> Modifier.fillMaxWidth()
+                                hasDaily -> Modifier.weight(1f)
+                                else -> Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                            }
+                        )
+                            .focusRequester(radarFocus)
+                            .then(if (!hasDaily) Modifier.focusAnchor(firstRecFocus) else Modifier)
+                            .then(if (!multiSource && !hasDaily) Modifier.focusAnchor(entryFocus) else Modifier)
+                            .then(if (stackRecCards) Modifier else recUp)
+                            .focusProperties {
+                                left = if (hasDaily && !stackRecCards) dailyFocus else FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                                if (stackRecCards) up = dailyFocus
+                                if (hasUserPlaylists) downTo(firstPlaylistFocus, playlistRetryFocus, moreFocus)
+                                else down = miniFocus
+                            }
+                            .onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    lastFocusedWasPlaylist = false
+                                    onFocused(radarFocus)
+                                    onFocusRow(radarFocus, 0)
+                                }
+                            }
+                        val renderDailyCard = @Composable { mod: Modifier ->
                             CloudRecommendationCard(
                                 title = "每日推荐",
                                 subtitle = "${selectedPlugin.displayName} · 今日专属推荐歌曲",
@@ -698,27 +745,10 @@ internal fun ColumnScope.LibraryCloudPanel(
                                     }
                                 },
                                 onClick = { onOpenFeed(selectedPlugin, AccountFeedType.DAILY_RECOMMEND, dailyKey) },
-                                modifier = (if (hasRadar) Modifier.weight(1f) else Modifier.widthIn(min = 320.dp, max = 420.dp))
-                                    .focusRequester(dailyFocus)
-                                    .focusAnchor(firstRecFocus)
-                                    .then(if (!multiSource) Modifier.focusAnchor(entryFocus) else Modifier)
-                                    .then(recUp)
-                                    .focusProperties {
-                                        left = FocusRequester.Cancel
-                                        right = if (hasRadar) radarFocus else FocusRequester.Cancel
-                                        if (hasUserPlaylists) downTo(firstPlaylistFocus, playlistRetryFocus, moreFocus)
-                                        else down = miniFocus
-                                    }
-                                    .onFocusChanged { state ->
-                                        if (state.isFocused) {
-                                            lastFocusedWasPlaylist = false
-                                            onFocused(dailyFocus)
-                                            onFocusRow(dailyFocus, 0)
-                                        }
-                                    },
+                                modifier = mod,
                             )
                         }
-                        if (hasRadar) {
+                        val renderRadarCard = @Composable { mod: Modifier ->
                             CloudRecommendationCard(
                                 title = "私人雷达",
                                 subtitle = "${selectedPlugin.displayName} · 发现合拍的个性化曲目",
@@ -734,27 +764,26 @@ internal fun ColumnScope.LibraryCloudPanel(
                                     }
                                 },
                                 onClick = { onOpenFeed(selectedPlugin, AccountFeedType.PERSONAL_RADAR, radarKey) },
-                                modifier = (if (hasDaily) Modifier.weight(1f) else Modifier.widthIn(min = 320.dp, max = 420.dp))
-                                    .focusRequester(radarFocus)
-                                    .then(if (!hasDaily) Modifier.focusAnchor(firstRecFocus) else Modifier)
-                                    .then(if (!multiSource && !hasDaily) Modifier.focusAnchor(entryFocus) else Modifier)
-                                    .then(recUp)
-                                    .focusProperties {
-                                        left = if (hasDaily) dailyFocus else FocusRequester.Cancel
-                                        right = FocusRequester.Cancel
-                                        if (hasUserPlaylists) downTo(firstPlaylistFocus, playlistRetryFocus, moreFocus)
-                                        else down = miniFocus
-                                    }
-                                    .onFocusChanged { state ->
-                                         if (state.isFocused) {
-                                             lastFocusedWasPlaylist = false
-                                             onFocused(radarFocus)
-                                             onFocusRow(radarFocus, 0)
-                                         }
-                                     },
-                             )
-                         }
-                     }
+                                modifier = mod,
+                            )
+                        }
+                        if (stackRecCards) {
+                            Column(
+                                rowLayout.fillMaxWidth().focusGroup(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                renderDailyCard(dailyCardMod)
+                                renderRadarCard(radarCardMod)
+                            }
+                        } else {
+                            Row(
+                                rowLayout.fillMaxWidth().focusGroup(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (hasDaily) renderDailyCard(dailyCardMod)
+                                if (hasRadar) renderRadarCard(radarCardMod)
+                            }
+                        }
                      }
                  }
              }

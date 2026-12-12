@@ -120,8 +120,8 @@ internal fun PrismActionMenu(
             previousCount = orderedActions.size
             if (replacement == null && !closing && focusedRow >= 0 && (changed || focusedRow !in enabledRows)) {
                 repeat(2) { withFrameNanos { } }
-                if (!closing && !view.isInTouchMode && !(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
-                    (first?.let { rowFocus.getOrNull(it) } ?: closeFocus).requestFocus()
+                if (replacement == null && !closing && !view.isInTouchMode && !(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) {
+                    runCatching { (first?.let { rowFocus.getOrNull(it) } ?: closeFocus).requestFocus() }
                 }
             }
         }
@@ -130,7 +130,7 @@ internal fun PrismActionMenu(
                 inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
                 if (view.isInTouchMode || (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) return@LaunchedEffect
                 withFrameNanos { }
-                if (view.isInTouchMode || (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) return@LaunchedEffect
+                if (closing || replacement != null || view.isInTouchMode || (deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch)) return@LaunchedEffect
                 if (focusedRow in enabledRows) rowFocus[focusedRow].requestAfterScroll { }
                 else runCatching { (first?.let { rowFocus[it] } ?: closeFocus).requestFocus() }
             }
@@ -140,7 +140,7 @@ internal fun PrismActionMenu(
                 reveal.animateTo(1f, tween(if (motion && tier != AuraVisualTier.Lite) 180 else 0, easing = FastOutSlowInEasing))
             }
             repeat(2) { withFrameNanos {} }
-            if (closing) return@LaunchedEffect
+            if (closing || replacement != null) return@LaunchedEffect
             if (!view.isInTouchMode && !(deviceProfile.touchFirst && inputMode.inputMode == InputMode.Touch) && focusedRow !in enabledRows) {
                 runCatching { (first?.let { rowFocus[it] } ?: closeFocus).requestFocus() }
             }
