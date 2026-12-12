@@ -822,7 +822,7 @@ internal fun LyricText(
         }
     }
     val resting = when {
-        colors.background.luminance() > .5f -> .70f
+        colors.background.luminance() > .5f -> .54f
         colors.background == Color(0xFF0A0A0A) -> .34f
         else -> .48f
     }
