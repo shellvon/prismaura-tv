@@ -220,6 +220,7 @@ class PointerAndTouchAdaptTest {
                 act.searchPreferences = searchPrefs
                 act.library = library
                 act.plugins = plugins
+                act.resumeStore = tv.prism.playback.ResumeStore(storage)
             }
         }
         monitor.addLifecycleCallback(injector)
@@ -254,6 +255,8 @@ class PointerAndTouchAdaptTest {
                 activity.streamSwap?.cancel()
                 activity.lyricJob?.cancel()
                 activity.lyricToken++
+                activity.lyricSongKey = ""
+                activity.lyrics = emptyList()
                 activity.resetStream(activity.controller)
                 ActiveQueue.songs = emptyList()
                 ActiveQueue.order = PlaybackOrder()

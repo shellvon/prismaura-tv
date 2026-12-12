@@ -2782,11 +2782,30 @@ class SourceRecoveryTest {
 
         // 3. MainActivity partyRequesterClients keys by entryId so Guest B cannot claim Host's A(0)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val activity = instrumentation.startActivitySync(
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        ) as MainActivity
+        val isolatedResumeDir = File(context.cacheDir, "dup-resume-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        val isolatedResumeStore = ResumeStore(
+            object : android.content.ContextWrapper(context) {
+                override fun getFilesDir(): File = isolatedResumeDir
+            },
+        )
+        val monitor = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+        val injector = androidx.test.runner.lifecycle.ActivityLifecycleCallback { act, stage ->
+            if (stage == androidx.test.runner.lifecycle.Stage.PRE_ON_CREATE && act is MainActivity) {
+                act.resumeStore = isolatedResumeStore
+            }
+        }
+        monitor.addLifecycleCallback(injector)
+        val activity = try {
+            instrumentation.startActivitySync(
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ) as MainActivity
+        } finally {
+            monitor.removeLifecycleCallback(injector)
+        }
+        val originalResume = activity.resumeStore
         try {
             instrumentation.runOnMainSync {
+                activity.resumeStore = isolatedResumeStore
                 activity.partyRequesters.clear()
                 activity.partyRequesterClients.clear()
                 activity.playQueue(listOf(a, b), index = 1)
@@ -2805,6 +2824,7 @@ class SourceRecoveryTest {
             }
         } finally {
             instrumentation.runOnMainSync {
+                activity.resumeStore = originalResume
                 activity.partyRequesters.clear()
                 activity.partyRequesterClients.clear()
                 activity.queue = emptyList()
@@ -2812,6 +2832,7 @@ class SourceRecoveryTest {
                 activity.exitingAfterResumeSave = true
                 activity.finish()
             }
+            isolatedResumeDir.deleteRecursively()
         }
     }
 

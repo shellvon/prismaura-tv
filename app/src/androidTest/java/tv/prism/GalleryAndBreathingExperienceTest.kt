@@ -1273,7 +1273,13 @@ class GalleryAndBreathingExperienceTest {
         )
         val pauseDeckBtn = label("暂停")
         val nextDeckBtn = label("下一首")
+        val galleryClock = label("00:30")
         val pauseCenter = Rect().also(pauseDeckBtn::getBoundsInScreen)
+        val clockRect = Rect().also(galleryClock::getBoundsInScreen)
+        assertTrue(
+            "Touch transport buttons ($pauseCenter) must sit in bottom thumb deck aligned with clock row ($clockRect), not top-right corner",
+            abs(pauseCenter.centerY() - clockRect.centerY()) <= (24 * density).roundToInt(),
+        )
         val tapTime = SystemClock.uptimeMillis()
         injectTouch(tapTime, tapTime, MotionEvent.ACTION_DOWN, pauseCenter.exactCenterX(), pauseCenter.exactCenterY())
         injectTouch(tapTime, tapTime + 15L, MotionEvent.ACTION_UP, pauseCenter.exactCenterX(), pauseCenter.exactCenterY())

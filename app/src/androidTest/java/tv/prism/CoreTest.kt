@@ -413,7 +413,7 @@ class CoreTest {
         val payloads = listOf(
             "https://tv-music.240524.xyz/",
             "http://192.168.5.88:41234/2e96abb565ca5491106a8abdc8dd24a491631a8f45b7c976#search",
-            "https://raw.githubusercontent.com/hebijunge/musicfree-plugins/refs/heads/master/sub/padao/main.json",
+            "https://plugins.example.test/musicfree/subscriptions/long-path/v1/main.json",
         )
         val reader = com.google.zxing.qrcode.QRCodeReader()
         payloads.forEach { payload ->
