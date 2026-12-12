@@ -94,7 +94,9 @@ jobs:
       - name: Warm Gradle plugin & dependency resolution
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath >/dev/null; then
+            extra=()
+            [ "$attempt" -gt 1 ] && extra+=(--refresh-dependencies)
+            if ./gradlew --no-daemon --stacktrace "${extra[@]}" :app:dependencies --configuration releaseRuntimeClasspath >/dev/null; then
               break
             fi
             [ "$attempt" -lt 3 ] || exit 1

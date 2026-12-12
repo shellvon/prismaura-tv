@@ -132,7 +132,9 @@ jobs:
       - name: Warm Gradle plugin & dependency resolution
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :app:dependencies --configuration debugUnitTestRuntimeClasspath >/dev/null; then
+            extra=()
+            [ "$attempt" -gt 1 ] && extra+=(--refresh-dependencies)
+            if ./gradlew --no-daemon --stacktrace "${extra[@]}" :app:dependencies --configuration debugUnitTestRuntimeClasspath >/dev/null; then
               break
             fi
             [ "$attempt" -lt 3 ] || exit 1
@@ -194,7 +196,9 @@ jobs:
       - name: Warm Gradle plugin & dependency resolution
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :app:dependencies --configuration minifiedRuntimeClasspath >/dev/null; then
+            extra=()
+            [ "$attempt" -gt 1 ] && extra+=(--refresh-dependencies)
+            if ./gradlew --no-daemon --stacktrace "${extra[@]}" :app:dependencies --configuration minifiedRuntimeClasspath >/dev/null; then
               break
             fi
             [ "$attempt" -lt 3 ] || exit 1
