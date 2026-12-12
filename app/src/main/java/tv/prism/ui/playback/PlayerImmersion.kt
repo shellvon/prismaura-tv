@@ -169,7 +169,7 @@ internal fun rememberDebouncedPauseHud(
             prevPaused = paused
             if (!paused) {
                 stateHud = "play" to ""
-                delay(1_000)
+                delay(800)
                 stateHud = null
             } else {
                 stateHud = null
@@ -252,6 +252,7 @@ private fun ImmersionTouchDeckButton(
 @Composable
 internal fun ImmersionTopRightControls(
     paused: Boolean,
+    resuming: Boolean,
     touchFirst: Boolean,
     barVisible: Boolean,
     barAlpha: Float,
@@ -270,6 +271,7 @@ internal fun ImmersionTopRightControls(
     ) {
         ImmersionPausedBadge(
             paused = paused,
+            resuming = resuming && !(touchFirst && barVisible),
             touchFirst = touchFirst,
             motion = motion,
             onPlay = onPlay,
@@ -407,27 +409,25 @@ internal fun BoxScope.ImmersionBottomDeck(
 }
 
 /**
- * Shared centered pause/resume emblem and track-skip glass pill for [Immersion] and [AmbientGallery].
+ * Shared centered track-skip glass pill for [Immersion] and [AmbientGallery].
+ * Pause and resume indicators stay in the top-right corner so they never occlude center lyrics.
  */
 @Composable
 internal fun BoxScope.ImmersionCenterHudOverlay(
     skipHud: Pair<String, String>?,
-    stateHud: Pair<String, String>?,
     paused: Boolean,
     motion: Boolean,
     onPlay: () -> Unit,
 ) {
-    // Only show transient skip/toggle HUD at center so permanent pause never occludes centered lyrics.
-    val activeHud = skipHud ?: stateHud
     var lastHud by remember { mutableStateOf<Pair<String, String>?>(null) }
-    if (activeHud != null) lastHud = activeHud
+    if (skipHud != null) lastHud = skipHud
     AnimatedVisibility(
-        visible = activeHud != null,
+        visible = skipHud != null,
         enter = fadeIn(tween(if (motion) 160 else 0)) + scaleIn(tween(if (motion) 180 else 0), initialScale = .92f),
         exit = fadeOut(tween(if (motion) 220 else 0)) + scaleOut(tween(if (motion) 200 else 0), targetScale = .96f),
         modifier = Modifier.align(Alignment.Center),
     ) {
-        val shown = activeHud ?: lastHud ?: ("play" to "")
+        val shown = skipHud ?: lastHud ?: return@AnimatedVisibility
         PlaybackCenterHud(
             icon = shown.first,
             label = shown.second,
@@ -440,6 +440,7 @@ internal fun BoxScope.ImmersionCenterHudOverlay(
 @Composable
 internal fun ImmersionPausedBadge(
     paused: Boolean,
+    resuming: Boolean = false,
     touchFirst: Boolean,
     motion: Boolean,
     onPlay: () -> Unit,
@@ -447,36 +448,57 @@ internal fun ImmersionPausedBadge(
 ) {
     val c = LocalPrismColors.current
     val currentOnPlay by rememberUpdatedState(onPlay)
+    var lastPausedMode by remember { mutableStateOf(true) }
+    if (paused) lastPausedMode = true else if (resuming) lastPausedMode = false
     AnimatedVisibility(
-        visible = paused,
-        enter = fadeIn(tween(if (motion) 180 else 0)),
+        visible = paused || resuming,
+        enter = fadeIn(tween(if (motion) 160 else 0)),
         exit = fadeOut(tween(if (motion) 200 else 0)),
         modifier = modifier,
     ) {
-        val pillShape = RoundedCornerShape(999.dp)
-        Row(
-            Modifier.clip(pillShape)
-                .background(c.panel.copy(alpha = .78f))
-                .border(1.dp, c.accent.copy(alpha = .42f), pillShape)
-                .focusProperties { canFocus = false }
-                .pointerHoverIcon(PointerIcon.Hand)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "播放"
-                    onClick(label = "播放") { currentOnPlay(); true }
-                }
-                .pointerInput(Unit) { detectTapGestures { currentOnPlay() } }
-                .padding(horizontal = 13.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Glyph("pause", Modifier.size(12.dp), c.accent)
-            Text(
-                if (touchFirst) "已暂停 · 轻点继续" else "已暂停 · 按确定继续",
-                color = c.accent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
+        if (paused || (lastPausedMode && !resuming)) {
+            val pillShape = RoundedCornerShape(999.dp)
+            Row(
+                Modifier.clip(pillShape)
+                    .background(c.panel.copy(alpha = .78f))
+                    .border(1.dp, c.accent.copy(alpha = .42f), pillShape)
+                    .focusProperties { canFocus = false }
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "播放"
+                        onClick(label = "播放") { currentOnPlay(); true }
+                    }
+                    .pointerInput(Unit) { detectTapGestures { currentOnPlay() } }
+                    .padding(horizontal = 13.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Glyph("pause", Modifier.size(12.dp), c.accent)
+                Text(
+                    if (touchFirst) "已暂停 · 轻点继续" else "已暂停 · 按确定继续",
+                    color = c.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Box(
+                Modifier.size(34.dp)
+                    .clip(CircleShape)
+                    .background(c.panel.copy(alpha = .78f))
+                    .border(1.dp, c.accent.copy(alpha = .42f), CircleShape)
+                    .focusProperties { canFocus = false }
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "暂停"
+                        onClick(label = "暂停") { currentOnPlay(); true }
+                    }
+                    .pointerInput(Unit) { detectTapGestures { currentOnPlay() } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph("play", Modifier.size(14.dp), c.accent)
+            }
         }
     }
 }
@@ -852,6 +874,7 @@ internal fun Immersion(
             )
             ImmersionTopRightControls(
                 paused = paused,
+                resuming = stateHud != null && !paused,
                 touchFirst = touchFirst,
                 barVisible = barVisible,
                 barAlpha = barAlpha,
@@ -866,7 +889,6 @@ internal fun Immersion(
             )
             ImmersionCenterHudOverlay(
                 skipHud = skipHud,
-                stateHud = stateHud,
                 paused = paused,
                 motion = motion,
                 onPlay = onPlay,

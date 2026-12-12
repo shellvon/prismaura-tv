@@ -722,6 +722,26 @@ internal fun lyricWordProgress(word: LyricWord, nextStart: Long?, position: Long
     return ((position - visualStart).toFloat() / (end - visualStart).coerceAtLeast(1)).coerceIn(0f, 1f)
 }
 
+internal fun mergeNormalizedLyricBounds(bounds: List<Rect>): Rect {
+    if (bounds.isEmpty()) return Rect.Zero
+    val left = bounds.minOf { minOf(it.left, it.right) }
+    val right = bounds.maxOf { maxOf(it.left, it.right) }
+    val top = bounds.minOf { minOf(it.top, it.bottom) }
+    val bottom = bounds.maxOf { maxOf(it.top, it.bottom) }
+    return Rect(left, top, maxOf(left, right), maxOf(top, bottom))
+}
+
+internal fun clampLyricRegionFill(
+    progress: Float,
+    wordWidth: Float,
+    before: Float,
+    boxWidth: Float,
+): Float {
+    val safeMax = boxWidth.coerceAtLeast(0f)
+    if (safeMax <= 0f) return 0f
+    return (progress * wordWidth - before).coerceIn(0f, safeMax)
+}
+
 private data class LyricRegion(val word: Int, val rect: Rect, val before: Float, val width: Float, val rtl: Boolean)
 
 /** Keep shaping and accessibility in Text; only the paint mask changes with playback. */
@@ -743,16 +763,17 @@ internal fun LyricText(
             words.forEachIndexed { index, word ->
                 val boxes = (offset until offset + word.text.length).groupBy {
                     measured.getLineForOffset(it) to measured.getBidiRunDirection(it)
-                }.map { (direction, offsets) ->
-                    val bounds = offsets.map { measured.getBoundingBox(it) }
-                    Rect(bounds.minOf { it.left }, bounds.minOf { it.top },
-                        bounds.maxOf { it.right }, bounds.maxOf { it.bottom }) to direction.second
+                }.mapNotNull { (direction, offsets) ->
+                    val rect = mergeNormalizedLyricBounds(offsets.map { measured.getBoundingBox(it) })
+                    if (rect.width > 0f && rect.height > 0f) rect to direction.second else null
                 }
                 val width = boxes.sumOf { it.first.width.toDouble() }.toFloat()
-                var before = 0f
-                boxes.forEach { (rect, direction) ->
-                    if (width > 0f) add(LyricRegion(index, rect, before, width, direction == ResolvedTextDirection.Rtl))
-                    before += rect.width
+                if (width > 0f) {
+                    var before = 0f
+                    boxes.forEach { (rect, direction) ->
+                        add(LyricRegion(index, rect, before, width, direction == ResolvedTextDirection.Rtl))
+                        before += rect.width
+                    }
                 }
                 offset += word.text.length
             }
@@ -770,18 +791,22 @@ internal fun LyricText(
                 val now = playback.value()
                 completed.rewind()
                 regions.forEach { region ->
+                    val rectW = region.rect.width.coerceAtLeast(0f)
+                    if (rectW <= 0f) return@forEach
                     val word = words[region.word]
                     val progress = lyricWordProgress(word, words.getOrNull(region.word + 1)?.startMs, now, words.getOrNull(region.word - 1)?.endMs)
-                    val filled = (progress * region.width - region.before).coerceIn(0f, region.rect.width)
-                    if (filled >= region.rect.width) completed.addRect(region.rect)
+                    val filled = clampLyricRegionFill(progress, region.width, region.before, rectW)
+                    if (filled >= rectW) completed.addRect(region.rect)
                 }
                 clipPath(completed) { drawText(measured, color = colors.foreground, shadow = halo) }
                 regions.forEach { region ->
+                    val rectW = region.rect.width.coerceAtLeast(0f)
+                    if (rectW <= 0f) return@forEach
                     val word = words[region.word]
                     val end = word.endMs ?: words.getOrNull(region.word + 1)?.startMs
                     if (end != null && now >= end) return@forEach
                     val progress = lyricWordProgress(word, end, now, words.getOrNull(region.word - 1)?.endMs)
-                    val filled = (progress * region.width - region.before).coerceIn(0f, region.rect.width)
+                    val filled = clampLyricRegionFill(progress, region.width, region.before, rectW)
                     if (filled <= 0f) return@forEach
                     val edge = if (region.rtl) region.rect.right - filled else region.rect.left + filled
                     val direction = if (region.rtl) -1f else 1f

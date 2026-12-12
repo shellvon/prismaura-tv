@@ -328,6 +328,17 @@ class LyricsUnitTest {
         }
     }
 
+    @Test
+    fun invertedOrNegativeWidthWordGlyphBoundsNeverThrowInKaraokeRegionClamp() {
+        val inverted = androidx.compose.ui.geometry.Rect(100f, 12f, 99.875f, 42f) // width = -0.125f
+        val normalized = tv.prism.ui.playback.mergeNormalizedLyricBounds(listOf(inverted))
+        assertTrue("Normalized glyph rect width must be non-negative: $normalized", normalized.width >= 0f)
+        assertEquals(0.125f, normalized.width, 0.0001f)
+        assertEquals(0f, tv.prism.ui.playback.clampLyricRegionFill(0.5f, 120f, 0f, -0.125f), 0.0001f)
+        assertEquals(0f, tv.prism.ui.playback.clampLyricRegionFill(0.5f, 120f, 0f, 0f), 0.0001f)
+        assertEquals(30f, tv.prism.ui.playback.clampLyricRegionFill(0.5f, 60f, 0f, 40f), 0.0001f)
+    }
+
     private fun assertThrowsIoException(block: () -> Unit): IOException {
         try {
             block()

@@ -332,6 +332,7 @@ internal fun AmbientGallery(
             )
             ImmersionTopRightControls(
                 paused = paused,
+                resuming = stateHud != null && !paused,
                 touchFirst = touchFirst,
                 barVisible = barVisible,
                 barAlpha = barAlpha,
@@ -346,7 +347,6 @@ internal fun AmbientGallery(
             )
             ImmersionCenterHudOverlay(
                 skipHud = skipHud,
-                stateHud = stateHud,
                 paused = paused,
                 motion = motion,
                 onPlay = onPlay,

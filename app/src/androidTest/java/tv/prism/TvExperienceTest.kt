@@ -451,6 +451,11 @@ class TvExperienceTest {
             val resumedHud = label("暂停")
             val resumedBounds = Rect().also { resumedHud.getBoundsInScreen(it) }
             assertEquals("Resumed HUD should be a square circular emblem", resumedBounds.width(), resumedBounds.height())
+            assertTrue(
+                "Resumed HUD must also stay in the top-right corner so it never occludes center lyrics (bounds=$resumedBounds)",
+                resumedBounds.top < context.resources.displayMetrics.heightPixels / 4 &&
+                    resumedBounds.left > context.resources.displayMetrics.widthPixels * 2 / 3,
+            )
             assertTrue(nodes().none { it.text?.toString()?.contains("已暂停") == true })
             assertTrue(nodes().none { it.text?.toString() == "继续播放" })
 
