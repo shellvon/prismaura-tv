@@ -785,7 +785,7 @@ internal class PhoneRemoteCommands(
                 "searchType" -> search.type(value)
                 "searchSource" -> search.source(clientId, value)
                 "import", "importSheet", "sourceToggle", "sourcePinVersion", "sourceUpdate", "sourceRemove",
-                "sourceConfig", "sourceResetConfig", "sourcePlatform", "sourceAccountRefresh", "sourceReorder",
+                "sourceBatch", "sourceConfig", "sourceResetConfig", "sourcePlatform", "sourceAccountRefresh", "sourceReorder",
                 "subscriptionUpdate", "subscriptionRemove", "sourcesUpdate" ->
                     return@withContext sources.execute(type, value)
                 "accountFeedOpenSheet" -> return@withContext handleAccountFeedOpenSheet(value)

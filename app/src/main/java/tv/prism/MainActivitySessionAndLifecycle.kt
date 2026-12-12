@@ -419,7 +419,7 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
                 playbackDetail = ""
             }
             player.addListener(listener)
-            syncSessionQueueState(player)
+            if (ActiveQueue.isActiveHost(hostId)) syncSessionQueueState(player)
             streamSeekable = player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
             playing = player.playWhenReady
             playbackActive = player.isPlaying
@@ -431,7 +431,7 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
                 if (playbackPhase == PlaybackPhase.Connecting) {
                     playbackPhase = if (playbackState == Player.STATE_READY) PlaybackPhase.Ready else PlaybackPhase.Buffering
                 }
-                if (playbackState == Player.STATE_ENDED) finishCurrentTrack()
+                if (playbackState == Player.STATE_ENDED && ActiveQueue.isActiveHost(hostId)) finishCurrentTrack()
             } else if (playbackPhase == PlaybackPhase.Connecting) playbackPhase = PlaybackPhase.Idle
             /* Restore paused by default: reopening the app keeps where you stopped unless autoResume is enabled. */
             val at = resumePending
@@ -447,7 +447,7 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
             } else if (retryPlayback && queue.isNotEmpty()) {
                 playAt(queueIndex, openPlayer = false, startAt = positionMs, sourceSong = ephemeralSourceOverride())
             }
-            syncSessionQueueState(player)
+            if (ActiveQueue.isActiveHost(hostId)) syncSessionQueueState(player)
         } catch (e: Exception) {
             playbackPhase = PlaybackPhase.Failed
             playbackDetail = "播放器连接失败：${e.cause?.message ?: e.message}"
@@ -462,11 +462,13 @@ internal fun MainActivity.pauseSessionOnStop() {
     playerScreenOff = false
     screenOffSettled = true
     wakeKeys.clear()
-    if (isResumeStoreInitialized && !exitingAfterResumeSave) saveResume()
-    closePhoneSessions()
+    if (isResumeStoreInitialized && !exitingAfterResumeSave && ActiveQueue.isActiveHost(hostId)) saveResume()
+    if (!phoneSessions.keepAliveForLocalBrowser) closePhoneSessions()
 }
 
 internal fun MainActivity.tearDownOnDestroy() {
+    val wasActiveHost = ActiveQueue.isActiveHost(hostId)
+    closePhoneSessions()
     ActiveQueue.releaseHost(hostId)
     radioJob?.cancel(); radioAdvanceJob?.cancel()
     personalRadarJob?.cancel(); personalRadarAdvanceJob?.cancel()
@@ -476,7 +478,7 @@ internal fun MainActivity.tearDownOnDestroy() {
     lyricJob?.cancel(); resolving?.cancel(); resolvePlayIntent.clear()
     val previous = controller
     controller = null
-    syncSessionQueueState(previous, Triple(false, false, false))
+    if (wasActiveHost) syncSessionQueueState(previous, Triple(false, false, false))
     previous?.removeListener(listener)
     connection?.let { MediaController.releaseFuture(it); connection = null }
 }

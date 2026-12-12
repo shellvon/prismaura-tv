@@ -25,8 +25,8 @@
 .result-current{flex:none;color:var(--accent);font-weight:500}
 .result-duration{flex:none;font-size:11px;font-variant-numeric:tabular-nums;opacity:.85}
 #search-results-card .eyebrow{font-size:14px;color:var(--fg);font-weight:600}
-button:focus-visible{outline:none}
-body[data-kbd="true"] button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:focus-visible,input:focus-visible{outline:none}
+body[data-kbd="true"] button:focus-visible,body[data-kbd="true"] input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .search-result:active,.search-more-actions:active{background:var(--raised)}
 .input-wrap{position:relative;flex:1;min-width:0;display:flex;align-items:center}
 .input-wrap > svg{position:absolute;left:12px;width:17px;height:17px;fill:none;stroke:var(--muted);

@@ -264,6 +264,17 @@ class PreReleaseAuditUnitTest {
             assertEquals(6, encoded.getInt("totalCount"))
             assertEquals(5, encoded.getInt("remainingCount"))
             assertFalse(encoded.getBoolean("allowIndependentInstall"))
+
+            // Verify PhoneRemoteCommands dispatches "sourceBatch" to Sources.execute instead of falling into "未知操作"
+            val batchReply = runBlocking {
+                commands.execute(
+                    JSONObject()
+                        .put("type", "sourceBatch")
+                        .put("value", JSONObject().put("action", "disable").put("ids", org.json.JSONArray().put("non-existent")).toString())
+                        .toString(),
+                )
+            }
+            assertEquals("请先选择音源", JSONObject(batchReply).optString("error"))
         } finally {
             Dispatchers.resetMain()
             mainDispatcher.close()

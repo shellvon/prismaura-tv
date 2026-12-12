@@ -44,6 +44,7 @@ internal class PhoneSessions(
         private set
     internal var formSubmitted by mutableStateOf(false)
         private set
+    internal var keepAliveForLocalBrowser: Boolean = false
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val remoteClients = mutableMapOf<String, Long>()
@@ -106,7 +107,10 @@ internal class PhoneSessions(
 
     private fun closeSession(remote: Boolean, graceful: Boolean = false) {
         val session = if (remote) remoteSession else formSession
-        if (activeSession === session) dialogVisible = false
+        if (activeSession === session) {
+            dialogVisible = false
+            keepAliveForLocalBrowser = false
+        }
         val timeout = if (remote) remoteTimeout else formTimeout
         timeout?.let { handler.removeCallbacks(it) }
         if (graceful) session?.revoke() else session?.close()
@@ -282,6 +286,7 @@ internal class PhoneSessions(
     fun closeForm() = closeSession(false)
 
     fun close() {
+        keepAliveForLocalBrowser = false
         closeSession(false)
         closeSession(true)
     }

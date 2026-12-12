@@ -4,7 +4,7 @@ import { cloudState, sessionState, sourcesState } from "../store/state";
 import { $, toast } from "../views/dom";
 import { openAccountFeed } from "../views/account-feeds";
 import { renderFilters } from "../views/search";
-import { renderSources } from "../views/sources";
+import { applySourcesFold, renderSources } from "../views/sources";
 
 export function commitSourceOrder(orderedIds: string[]){
   if (!sessionState.snapshot || !orderedIds || orderedIds.length <= 1) return;
@@ -123,6 +123,10 @@ export function bindSourcesEvents() {
   if (batchBtn) batchBtn.addEventListener("click", function(){
     sourcesState.batchMode = true;
     sourcesState.batchSelected = {};
+    sourcesState.openConfig = null;
+    sourcesState.sourcesOpen = true;
+    try { sessionStorage.setItem("prism-sources-open", "1"); } catch (e) {}
+    applySourcesFold();
     rerenderSources();
   });
   var batchDone = $("sources-batch-done");

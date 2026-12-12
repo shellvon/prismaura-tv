@@ -25,7 +25,7 @@ export function jumpToSourceSettings(sourceId, openForm){
 
 export function applySourcesFold(){
   var box = $("sources");
-  var show = sourcesState.sourcesOpen || !box.querySelector(".src");
+  var show = sourcesState.sourcesOpen || sourcesState.batchMode || !box.querySelector(".src");
   box.hidden = !show;
   $("sources-fold").setAttribute("aria-expanded", show ? "true" : "false");
 }

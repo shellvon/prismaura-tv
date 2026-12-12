@@ -61,6 +61,7 @@ internal fun PhoneConnectionDialog(
     formSubmitted: Boolean = false,
     onDismiss: () -> Unit,
     onEndRemote: () -> Unit,
+    onOpenInBrowser: () -> Unit = {},
 ) {
     val c = LocalPrismColors.current
     val motion = LocalAuraMotion.current
@@ -78,12 +79,19 @@ internal fun PhoneConnectionDialog(
         !phoneRemoteMode && formOpened -> PrismQrState.Scanned
         else -> PrismQrState.Waiting
     }
+    val isHandset = LocalDeviceProfile.current.isHandset
+    val hideQrOnHandset = isHandset && !partyMode
     val liveStatus = when {
         phoneRemoteMode && autoDismissOnConnect && connectedCount > 0 -> "手机已连接 · 正在收起弹窗…"
         phoneRemoteMode && connectedCount > 0 ->
             if (partyMode) "已接入 $connectedCount 台点歌手机 · 其他朋友扫码即可加入"
+            else if (hideQrOnHandset) "已连接本地网页管理（$connectedCount 个会话）"
             else "已连接 $connectedCount 台手机 · 其他手机扫码也可加入"
-        phoneRemoteMode -> if (partyMode) "等待朋友扫码点歌…" else "等待手机扫码连接…"
+        phoneRemoteMode -> when {
+            partyMode -> "等待朋友扫码点歌…"
+            hideQrOnHandset -> "本地网页管理已就绪"
+            else -> "等待手机扫码连接…"
+        }
         formSubmitted -> "已收到手机填写内容…"
         formOpened -> "手机已打开输入页，等待提交…"
         else -> "等待手机扫码…"
@@ -113,7 +121,6 @@ internal fun PhoneConnectionDialog(
         val shape = RoundedCornerShape(20.dp)
         val effectiveEntry = if (partyMode) "search" else phoneRemoteEntry
         val link = if (phoneRemoteMode) "$url#$effectiveEntry" else url
-        val hideQrOnHandset = deviceProfile.isHandset && !partyMode
         val dialogCtx = androidx.compose.ui.platform.LocalContext.current
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val stackQr = maxWidth < 680.dp
@@ -226,6 +233,7 @@ internal fun PhoneConnectionDialog(
                             PrismAction(
                                 "在浏览器打开",
                                 {
+                                    onOpenInBrowser()
                                     val localLink = link.replace(Regex("^http://[^/:]+"), "http://127.0.0.1")
                                     runCatching {
                                         dialogCtx.startActivity(

@@ -1095,4 +1095,11 @@ test("unauthenticated cloud sources keep tab-cloud persistent with notice dot, a
   assert.ok(subsSheetHtml.includes('>同步中…</button>'), "Active subscription row button must read 同步中…");
   assert.ok(subsSheetHtml.includes('data-sub-sheet-sync="https://example.com/sub.json" disabled'), "Sync button must be disabled while syncing");
   assert.ok(subsSheetHtml.includes('data-sub-sheet-remove="https://example.com/sub.json" disabled'), "Remove button must be disabled while syncing");
+
+  // 5) Entering batch manage while #sources is folded automatically unfolds the list and renders checkboxes
+  getById("sources-fold").click();
+  assert.equal(getById("sources").hidden, true, "Fold click hides #sources");
+  getById("sources-batch-btn").click();
+  assert.equal(getById("sources").hidden, false, "Batch manage must unfold #sources so items can be checked");
+  assert.ok(getById("sources").innerHTML.includes('data-act="batch-toggle"'), "Batch manage must render checkboxes");
 });
