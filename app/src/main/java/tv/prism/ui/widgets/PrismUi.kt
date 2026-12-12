@@ -417,8 +417,12 @@ private class PrismPressIndicationNode(
     }
 }
 
-@Composable fun AuraBrand(modifier: Modifier = Modifier, compact: Boolean = false) {
+@Composable fun AuraBrand(modifier: Modifier = Modifier, compact: Boolean = false, iconOnly: Boolean = false) {
     val c = LocalPrismColors.current
+    if (iconOnly) {
+        AuraMark(modifier.size(32.dp))
+        return
+    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         AuraMark(Modifier.size(if (compact) 34.dp else 42.dp))
         Spacer(Modifier.width(8.dp))

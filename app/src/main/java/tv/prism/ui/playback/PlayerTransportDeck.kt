@@ -1,8 +1,6 @@
 package tv.prism.ui.playback
 
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -33,7 +31,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -57,6 +54,8 @@ internal fun PlayerTopChrome(
     isTv: Boolean,
     touchFirst: Boolean,
     showQuietBack: Boolean,
+    innerWidth: Dp,
+    ultraShort: Boolean = false,
     narrowChrome: Boolean,
     effPadX: Dp,
     effPadTop: Dp,
@@ -88,6 +87,18 @@ internal fun PlayerTopChrome(
     LaunchedEffect(galleryFocused, galleryHint) {
         if (galleryFocused) onHint(galleryHint)
     }
+    val ultraNarrow = innerWidth < 460.dp
+    val showQueueCount = queueSize > 0 && innerWidth >= (if (hasMv) 430.dp else 370.dp)
+    val topActionSize = when {
+        ultraNarrow || ultraShort -> 38.dp
+        touchFirst -> 48.dp
+        else -> 44.dp
+    }
+    val topActionGap = when {
+        ultraNarrow -> 5.dp
+        narrowChrome -> 6.dp
+        else -> 10.dp
+    }
     Row(
         Modifier.fillMaxWidth()
             .then(topChromeInsets)
@@ -95,9 +106,9 @@ internal fun PlayerTopChrome(
             .graphicsLayer { alpha = controlsAlpha() }.then(controlSemantics),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val backHitSize = if (touchFirst) 48.dp else 44.dp
+        val backHitSize = if (ultraNarrow || ultraShort) 38.dp else if (touchFirst) 48.dp else 44.dp
         if (isTv || showQuietBack) {
-            Box(Modifier.size(backHitSize)) {
+            Box(Modifier.size(backHitSize), contentAlignment = Alignment.Center) {
                 if (showQuietBack) {
                     PlayerQuietBackButton(
                         onClick = onBack,
@@ -105,20 +116,21 @@ internal fun PlayerTopChrome(
                     )
                 }
             }
-            Spacer(Modifier.width(if (narrowChrome) 6.dp else 8.dp))
+            Spacer(Modifier.width(if (ultraNarrow) 4.dp else if (narrowChrome) 6.dp else 8.dp))
         }
-        AuraBrand()
+        AuraBrand(compact = narrowChrome, iconOnly = ultraNarrow)
         if (!narrowChrome) {
             Spacer(Modifier.width(18.dp))
             Text("正在聆听", color = c.muted, fontSize = 12.sp)
         }
-        if (queueSize > 0) {
+        if (showQueueCount) {
             Spacer(Modifier.width(if (narrowChrome) 8.dp else 10.dp))
             Text(
                 "%02d / %d".format(queueIndex + 1, queueSize),
                 color = c.muted.copy(alpha = .7f),
                 fontSize = 11.sp,
                 style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
             )
         }
         Spacer(Modifier.weight(1f))
@@ -127,8 +139,9 @@ internal fun PlayerTopChrome(
                 Modifier.focusRequester(mvFocus).then(rememberControl(mvFocus)).then(controlFocus)
                     .focusProperties { left = FocusRequester.Cancel; down = railFocus; right = immersiveFocus },
                 onFocused = { onTopControl("mv"); onHint("观看 MV") },
-                text = if (mvResolving) "…" else "MV")
-            Spacer(Modifier.width(if (narrowChrome) 6.dp else 10.dp))
+                text = if (ultraNarrow) null else if (mvResolving) "…" else "MV",
+                size = topActionSize)
+            Spacer(Modifier.width(topActionGap))
         }
         PlayerIcon("immersion", "沉浸", onOpenImmersion,
             Modifier.focusRequester(immersiveFocus).then(rememberControl(immersiveFocus)).then(controlFocus)
@@ -137,13 +150,15 @@ internal fun PlayerTopChrome(
                     left = if (hasMv) mvFocus else FocusRequester.Cancel
                     right = galleryFocus
                 },
-            onFocused = { onTopControl("immersive"); onHint("沉浸播放 · 纯享居中歌词") })
-        Spacer(Modifier.width(if (narrowChrome) 6.dp else 10.dp))
+            onFocused = { onTopControl("immersive"); onHint("沉浸播放 · 纯享居中歌词") },
+            size = topActionSize)
+        Spacer(Modifier.width(topActionGap))
         PlayerIcon("gallery", "画框", onOpenGallery,
             Modifier.focusRequester(galleryFocus).then(rememberControl(galleryFocus)).then(controlFocus)
                 .onFocusChanged { galleryFocused = it.isFocused }
                 .focusProperties { down = railFocus; left = immersiveFocus; right = FocusRequester.Cancel },
-            onFocused = { onTopControl("gallery"); onHint(galleryHint) })
+            onFocused = { onTopControl("gallery"); onHint(galleryHint) },
+            size = topActionSize)
     }
 }
 
@@ -152,6 +167,9 @@ internal fun BoxScope.PlayerTransportDeck(
     songKey: String?,
     visualModeKey: Any,
     touchFirst: Boolean,
+    touchUi: Boolean,
+    innerWidth: Dp,
+    ultraShort: Boolean = false,
     narrowChrome: Boolean,
     effPadX: Dp,
     effPadBottom: Dp,
@@ -227,82 +245,23 @@ internal fun BoxScope.PlayerTransportDeck(
             .then(bottomChromeInsets)
             .padding(start = effPadX, end = effPadX, bottom = effPadBottom),
     ) {
-        val railHitHeight = if (touchFirst) 36.dp else 28.dp
+        val railHitHeight = if (ultraShort) 24.dp else if (touchFirst || touchUi) 36.dp else 28.dp
         Box(
             Modifier.fillMaxWidth().height(railHitHeight).focusRequester(railFocus).then(rememberControl(railFocus)).then(controlFocus)
                 .then(if (chromeEnabled && supportsSeek) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                 .onFocusChanged {
                     onProgressFocusedChange(it.isFocused)
                 }
-                .pointerInput(duration, chromeEnabled, supportsSeek) {
-                    detectTapGestures {
-                        if (chromeEnabled && supportsSeek && duration > 0 && currentSeekKey == null && size.width > 0) {
-                            currentOnInteraction()
-                            currentCommitSeek((duration * (it.x / size.width).coerceIn(0f, 1f)).toLong())
-                        }
-                    }
-                }
-                .pointerInput(songKey, visualModeKey) {
-                    // Track drag state synchronously inside this coroutine scope so sub-frame
-                    // flicks (start -> move -> end before recomposition) never drop move/commit.
-                    var scrubTarget: Long? = null
-                    try {
-                        detectHorizontalDragGestures(
-                            onDragStart = { startOffset ->
-                                val dur = currentDuration
-                                if (currentChromeEnabled && currentSupportsSeek && dur > 0L && currentSeekKey == null && size.width > 0) {
-                                    val target = (dur * (startOffset.x / size.width).coerceIn(0f, 1f)).toLong()
-                                    scrubTarget = target
-                                    preview.value = target
-                                    currentOnDraggingRailChange(true)
-                                    currentOnInteraction()
-                                }
-                            },
-                            onHorizontalDrag = { change, _ ->
-                                if (scrubTarget != null) {
-                                    val dur = currentDuration
-                                    if (!currentChromeEnabled || !currentSupportsSeek || dur <= 0L || currentSeekKey != null || size.width <= 0) {
-                                        scrubTarget = null
-                                        preview.value = null
-                                        currentOnDraggingRailChange(false)
-                                    } else {
-                                        change.consume()
-                                        val target = (dur * (change.position.x / size.width).coerceIn(0f, 1f)).toLong()
-                                        scrubTarget = target
-                                        preview.value = target
-                                    }
-                                }
-                            },
-                            onDragEnd = {
-                                val target = scrubTarget
-                                if (target != null) {
-                                    scrubTarget = null
-                                    val dur = currentDuration
-                                    if (currentChromeEnabled && currentSupportsSeek && dur > 0L && currentSeekKey == null) {
-                                        currentCommitSeek(target.coerceIn(0L, dur))
-                                    }
-                                    preview.value = null
-                                    currentOnDraggingRailChange(false)
-                                    currentOnInteraction()
-                                }
-                            },
-                            onDragCancel = {
-                                if (scrubTarget != null) {
-                                    scrubTarget = null
-                                    preview.value = null
-                                    currentOnDraggingRailChange(false)
-                                    currentOnInteraction()
-                                }
-                            },
-                        )
-                    } finally {
-                        if (scrubTarget != null) {
-                            scrubTarget = null
-                            preview.value = null
-                            currentOnDraggingRailChange(false)
-                        }
-                    }
-                }
+                .seekRailPointerInput(
+                    key1 = songKey,
+                    key2 = visualModeKey,
+                    canScrub = { currentChromeEnabled && currentSupportsSeek && currentSeekKey == null },
+                    durationMs = { currentDuration },
+                    onPreview = { preview.value = it },
+                    onDraggingChange = { currentOnDraggingRailChange(it) },
+                    onInteraction = { currentOnInteraction() },
+                    onCommitSeek = { currentCommitSeek(it) },
+                )
                 .focusProperties {
                     down = playFocus
                     up = when {
@@ -334,16 +293,21 @@ internal fun BoxScope.PlayerTransportDeck(
         }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ClockText(transportClock, duration, forward = true)
+            val centerHint = transportMessage.ifBlank {
+                when {
+                    draggingRail || seekHint.isNotEmpty() -> seekHint
+                    touchUi -> ""
+                    !progressFocused -> hint
+                    supportsSeek -> "← → 调进度 · 确定$playAction"
+                    else -> "确定$playAction"
+                }
+            }
             Text(
-                transportMessage.ifBlank {
-                    if (draggingRail || seekHint.isNotEmpty()) seekHint else if (!progressFocused) hint else {
-                        if (supportsSeek) "← → 调进度 · 确定$playAction" else "确定$playAction"
-                    }
-                },
+                centerHint,
                 color = if (transportMessage.isNotBlank()) c.foreground else c.accent.copy(alpha = .72f),
                 fontSize = 11.sp, letterSpacing = 1.1.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
             ClockText(transportClock, duration, forward = false)
         }
@@ -352,6 +316,32 @@ internal fun BoxScope.PlayerTransportDeck(
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         val showFailedSourceAction = phase == PlaybackPhase.Failed && onOtherSources != null
+        val availRowW = (innerWidth - effPadX * 2).coerceAtLeast(180.dp)
+        val iconBtnSize = when {
+            availRowW < 310.dp && showFailedSourceAction -> 33.dp
+            availRowW < 340.dp || ultraShort -> 38.dp
+            availRowW < 440.dp -> 40.dp
+            narrowChrome -> 42.dp
+            touchFirst -> 48.dp
+            else -> 44.dp
+        }
+        val playBtnSize = when {
+            availRowW < 310.dp && showFailedSourceAction -> 42.dp
+            availRowW < 340.dp || ultraShort -> 46.dp
+            availRowW < 440.dp -> 50.dp
+            narrowChrome -> 52.dp
+            else -> 58.dp
+        }
+        val clusterGap = when {
+            availRowW < 340.dp -> 5.dp
+            narrowChrome -> 8.dp
+            else -> 14.dp
+        }
+        val utilGap = when {
+            availRowW < 340.dp -> 4.dp
+            narrowChrome -> 6.dp
+            else -> 10.dp
+        }
         val favButton = @Composable {
             PlayerIcon(
                 if (favorite) "heartFilled" else "heart",
@@ -361,6 +351,7 @@ internal fun BoxScope.PlayerTransportDeck(
                 modifier = Modifier.focusRequester(favFocus).then(rememberControl(favFocus)).then(controlFocus)
                     .focusProperties { right = prevFocus; up = railFocus },
                 onFocused = { onHint(if (favorite) "取消收藏" else "收藏") },
+                size = iconBtnSize,
             )
         }
         val transportCluster = @Composable { spacing: Dp ->
@@ -368,12 +359,14 @@ internal fun BoxScope.PlayerTransportDeck(
                 PlayerIcon("prev", "上一首", onPrevious,
                     modifier = Modifier.focusRequester(prevFocus).then(rememberControl(prevFocus)).then(controlFocus)
                         .focusProperties { left = favFocus; right = playFocus; up = railFocus },
-                    onFocused = { onHint("上一首") })
+                    onFocused = { onHint("上一首") },
+                    size = iconBtnSize)
                 PlayButton(playing, onPlay,
                     Modifier.focusRequester(playFocus).then(rememberControl(playFocus)).then(controlFocus)
                         .onFocusChanged { onPlayFocusedChange(it.isFocused) }
                         .focusProperties { left = prevFocus; right = nextFocus; up = railFocus },
-                    onFocused = { onHint(if (playing) "暂停" else "播放") })
+                    onFocused = { onHint(if (playing) "暂停" else "播放") },
+                    size = playBtnSize)
                 PlayerIcon("next", "下一首", onNext,
                     modifier = Modifier.focusRequester(nextFocus).then(rememberControl(nextFocus)).then(controlFocus)
                         .focusProperties {
@@ -381,7 +374,8 @@ internal fun BoxScope.PlayerTransportDeck(
                             right = if (showFailedSourceAction) otherSourceFocus else queueFocus
                             up = railFocus
                         },
-                    onFocused = { onHint("下一首") })
+                    onFocused = { onHint("下一首") },
+                    size = iconBtnSize)
             }
         }
         val utilityCluster = @Composable { spacing: Dp ->
@@ -391,7 +385,8 @@ internal fun BoxScope.PlayerTransportDeck(
                         modifier = Modifier.focusRequester(otherSourceFocus).then(rememberControl(otherSourceFocus)).then(controlFocus)
                             .focusProperties { left = nextFocus; right = queueFocus; up = railFocus },
                         onFocused = { onHint("其他音源 · 切换可播放来源") },
-                        text = if (narrowChrome) null else "换源")
+                        text = if (narrowChrome) null else "换源",
+                        size = iconBtnSize)
                 }
                 PlayerIcon("list", "接下来播放", onQueue,
                     modifier = Modifier.focusRequester(queueFocus).then(rememberControl(queueFocus)).then(controlFocus)
@@ -400,33 +395,36 @@ internal fun BoxScope.PlayerTransportDeck(
                             right = dotsFocus
                             up = railFocus
                         },
-                    onFocused = { onHint("接下来播放 · 查看队列") })
+                    onFocused = { onHint("接下来播放 · 查看队列") },
+                    size = iconBtnSize)
                 MoreDots(
                     onClick = onOpenMoreMenu,
                     modifier = Modifier.focusRequester(dotsFocus).then(rememberControl(dotsFocus)).then(controlFocus)
                         .focusProperties { left = queueFocus; up = railFocus }
                         .onFocusChanged { if (it.isFocused) onHint("更多 · 歌手、专辑、音质与歌词") },
+                    size = iconBtnSize,
                 )
             }
         }
+        val buttonRowTopPad = if (ultraShort) 4.dp else 8.dp
         if (narrowChrome) {
             Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
+                Modifier.fillMaxWidth().padding(top = buttonRowTopPad),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 favButton()
-                transportCluster(8.dp)
-                utilityCluster(6.dp)
+                transportCluster(clusterGap)
+                utilityCluster(utilGap)
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = buttonRowTopPad), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     favButton()
                 }
-                transportCluster(14.dp)
+                transportCluster(clusterGap)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    utilityCluster(10.dp)
+                    utilityCluster(utilGap)
                 }
             }
         }

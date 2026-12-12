@@ -159,7 +159,9 @@ internal fun PrismPlayer(
     val popupOpen = overlayOpen
     var controlsVisible by remember { mutableStateOf(true) }
     var pointerSeen by remember { mutableStateOf(false) }
-    val showQuietBack = !isTv || pointerSeen
+    var touchSeen by remember { mutableStateOf(deviceProfile.touchFirst) }
+    val effectiveTouchUi = deviceProfile.touchFirst || inTouchMode || touchSeen
+    val showQuietBack = !isTv || pointerSeen || effectiveTouchUi
     var hint by remember { mutableStateOf("") }
     var wakeKey by remember { mutableStateOf<Key?>(null) }
     var progressFocused by remember { mutableStateOf(false) }
@@ -466,6 +468,10 @@ internal fun PrismPlayer(
             .pointerHoverWakeChrome(
                 enabled = visible && !mvOpen && !popupOpen && !menuOpen,
                 onPointerActivity = { if (!pointerSeen) pointerSeen = true },
+                onTouchActivity = {
+                    if (!pointerSeen) pointerSeen = true
+                    if (!touchSeen) touchSeen = true
+                },
                 isChromeHidden = {
                     if (visualMode != PlayerVisualMode.Standard) !l2Bar || l2Level > 0 else !controlsVisible
                 },
@@ -485,6 +491,9 @@ internal fun PrismPlayer(
             )
             .focusRequester(parkFocus)
             .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && !deviceProfile.touchFirst && touchSeen) {
+                    touchSeen = false
+                }
                 if (wakeKey == event.key) {
                     if (event.type == KeyEventType.KeyUp) wakeKey = null
                     return@onPreviewKeyEvent true
@@ -589,21 +598,38 @@ internal fun PrismPlayer(
         val innerW = if (insetStart == 0.dp && insetEnd == 0.dp) w else (w - insetStart - insetEnd).coerceAtLeast(240.dp)
         val innerH = if (insetTop == 0.dp && insetBottom == 0.dp) h else (h - insetTop - insetBottom).coerceAtLeast(180.dp)
         val compactHeight = innerH < 520.dp
+        val ultraShort = innerH < 360.dp
         val narrowChrome = innerW < 600.dp
-        val effPadX = if (narrowChrome) 16.dp else padX
-        val effPadTop = if (compactHeight) 10.dp else padTop
-        val effPadBottom = if (compactHeight) 12.dp else 20.dp
+        val ultraNarrow = innerW < 460.dp
+        val effPadX = when {
+            ultraNarrow -> 12.dp
+            narrowChrome -> 16.dp
+            else -> padX
+        }
+        val effPadTop = when {
+            ultraShort -> 6.dp
+            compactHeight -> 10.dp
+            else -> padTop
+        }
+        val effPadBottom = when {
+            ultraShort -> 6.dp
+            compactHeight -> 12.dp
+            else -> 20.dp
+        }
         val centeredCover = !showLyricPane
-        val topChromeReserve = effPadTop + (if (deviceProfile.touchFirst) 48.dp else 44.dp) + 8.dp
-        val bottomChromeReserve = (if (deviceProfile.touchFirst) 130.dp else 122.dp) + effPadBottom
+        val topChromeReserve = effPadTop + (if (ultraNarrow || ultraShort) 38.dp else if (deviceProfile.touchFirst) 48.dp else 44.dp) + (if (ultraShort) 4.dp else 8.dp)
+        val bottomChromeReserve = (if (ultraShort) 96.dp else if (ultraNarrow) 114.dp else if (deviceProfile.touchFirst) 130.dp else 122.dp) + effPadBottom
         val stageTop = insetTop + topChromeReserve
         val stageBottom = h - insetBottom - bottomChromeReserve
-        val stageH = (stageBottom - stageTop).coerceAtLeast(120.dp)
+        val stageH = (stageBottom - stageTop).coerceAtLeast(88.dp)
+        val portraitStack = ultraNarrow && stageH >= 190.dp
+        val compactLyricsHeader = ultraNarrow && showLyricPane
+        val compactIdentity = stageH < 215.dp
         val identityGap = if (compactHeight) 8.dp else 14.dp
-        val sleeveBig = if (compactHeight) {
-            minOf(innerW * .29f, (stageH - 12.dp).coerceAtLeast(112.dp))
-        } else {
-            minOf(innerW * .29f, innerH * .50f)
+        val sleeveBig = when {
+            portraitStack -> minOf(innerW * .48f, (stageH - 118.dp).coerceAtLeast(80.dp)).coerceIn(80.dp, 192.dp)
+            compactHeight -> minOf(innerW * .29f, (stageH - 12.dp).coerceAtLeast(96.dp))
+            else -> minOf(innerW * .29f, innerH * .50f)
         }
         val sleeveSmall = if (compactHeight) {
             minOf(innerW * .292f, (stageH - 74.dp - identityGap).coerceAtLeast(96.dp))
@@ -621,23 +647,27 @@ internal fun PrismPlayer(
             if (centeredCover) sleeveBig else sleeveSmall,
             tween(if (motion) 460 else 0, easing = FastOutSlowInEasing), label = "sleeve",
         )
-        val textMax = minOf(innerW * .33f, 420.dp)
+        val textMax = minOf(innerW * .36f, 420.dp)
         val title = song?.title ?: "音乐，即将响起"
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val centeredTitleStyle = TextStyle(fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium)
-        val lockupText = remember(measurer, density, title, artistName, qualityText, sourceSong?.platform != null, textMax) {
+        val centeredTitleStyle = TextStyle(
+            fontSize = if (compactIdentity) 21.sp else 27.sp,
+            lineHeight = if (compactIdentity) 26.sp else 34.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        val lockupText = remember(measurer, density, title, artistName, qualityText, sourceSong?.platform != null, textMax, compactIdentity) {
             with(density) {
                 val constraints = Constraints(maxWidth = textMax.roundToPx())
-                val titleWidth = measurer.measure(title, centeredTitleStyle, maxLines = 2, constraints = constraints).size.width
+                val titleWidth = measurer.measure(title, centeredTitleStyle, maxLines = if (compactIdentity) 1 else 2, constraints = constraints).size.width
                 val artistWidth = artistName?.let {
-                    measurer.measure(it, TextStyle(fontSize = 13.sp), maxLines = 1, constraints = constraints).size.width
+                    measurer.measure(it, TextStyle(fontSize = if (compactIdentity) 12.sp else 13.sp), maxLines = 1, constraints = constraints).size.width
                 } ?: 0
                 val pillWidth = if (qualityText.isNotBlank()) {
                     measurer.measure(qualityText, TextStyle(fontSize = 11.sp), maxLines = 1, constraints = constraints).size.width +
                         (if (sourceSong?.platform != null) 44.dp else 26.dp).roundToPx()
                 } else 0
-                maxOf(titleWidth.toDp(), artistWidth.toDp(), pillWidth.toDp(), 168.dp).coerceAtMost(textMax)
+                maxOf(titleWidth.toDp(), artistWidth.toDp(), pillWidth.toDp(), 148.dp).coerceAtMost(textMax)
             }
         }
         val identityMargin = insetStart + innerW * .10f
@@ -646,7 +676,11 @@ internal fun PrismPlayer(
             tween(if (motion) 460 else 0, easing = FastOutSlowInEasing), label = "cover layout",
         )
         val centerX = (insetStart + (innerW - (sleeveBig + 40.dp + lockupText)) / 2).coerceAtLeast(insetStart + 16.dp)
-        val identityX = identityMargin + (centerX - identityMargin) * layoutFraction
+        val identityX = if (portraitStack && centeredCover) {
+            insetStart + (innerW - sleeveBig) / 2
+        } else {
+            identityMargin + (centerX - identityMargin) * layoutFraction
+        }
         val identityY by animateDpAsState(
             if (centeredCover) {
                 if (compactHeight) stageTop + ((stageH - sleeveBig) / 2).coerceAtLeast(0.dp)
@@ -657,10 +691,18 @@ internal fun PrismPlayer(
         val freeLeft = identityMargin + columnWidth
         val freeRight = w - insetEnd - effPadX
         val freeWidth = (freeRight - freeLeft).coerceAtLeast(160.dp)
-        val lyricWidth = minOf(freeWidth * .94f, innerW * .56f)
-        val lyricLeft = freeLeft + (freeWidth - lyricWidth) / 2
-        val lyricTop = if (compactHeight) stageTop else (insetTop + innerH * .16f).coerceAtLeast(stageTop)
-        val lyricHeight = if (compactHeight) stageH else (innerH * .62f).coerceAtMost((stageBottom - lyricTop).coerceAtLeast(96.dp))
+        val lyricWidth = if (compactLyricsHeader) (innerW - effPadX * 2).coerceAtLeast(160.dp) else minOf(freeWidth * .94f, innerW * .56f)
+        val lyricLeft = if (compactLyricsHeader) insetStart + effPadX else freeLeft + (freeWidth - lyricWidth) / 2
+        val lyricTop = when {
+            compactLyricsHeader -> stageTop + 60.dp
+            compactHeight -> stageTop
+            else -> (insetTop + innerH * .16f).coerceAtLeast(stageTop)
+        }
+        val lyricHeight = when {
+            compactLyricsHeader -> (stageH - 60.dp).coerceAtLeast(72.dp)
+            compactHeight -> stageH
+            else -> (innerH * .62f).coerceAtMost((stageBottom - lyricTop).coerceAtLeast(96.dp))
+        }
 
         PlayerBackdrop(
             song = song,
@@ -672,6 +714,8 @@ internal fun PrismPlayer(
             isTv = isTv,
             touchFirst = deviceProfile.touchFirst,
             showQuietBack = showQuietBack,
+            innerWidth = innerW,
+            ultraShort = ultraShort,
             narrowChrome = narrowChrome,
             effPadX = effPadX,
             effPadTop = effPadTop,
@@ -714,11 +758,17 @@ internal fun PrismPlayer(
             lyricPending = lyricPending,
             lyricStatus = lyricStatus,
             centeredCover = centeredCover,
+            portraitStack = portraitStack,
+            compactLyricsHeader = compactLyricsHeader,
+            compactIdentity = compactIdentity,
             playing = playing && !fullVisualSettled,
             motion = motion,
             occluded = fullVisual,
             stageWidth = w,
             stageHeight = h,
+            stageTop = stageTop,
+            availStageHeight = stageH,
+            effPadX = effPadX,
             identityX = identityX,
             identityY = identityY,
             artSize = artSize,
@@ -732,6 +782,9 @@ internal fun PrismPlayer(
             songKey = song?.key,
             visualModeKey = visualMode,
             touchFirst = deviceProfile.touchFirst,
+            touchUi = effectiveTouchUi,
+            innerWidth = innerW,
+            ultraShort = ultraShort,
             narrowChrome = narrowChrome,
             effPadX = effPadX,
             effPadBottom = effPadBottom,
@@ -860,7 +913,9 @@ internal fun PrismPlayer(
                 onScrubPreview = { preview.value = it },
                 onScrubDragging = { draggingRail = it },
                 externalSeekVersion = externalSeekVersion + seekRevision,
-                onPlay = onPlay, onInteraction = { l2Bar = true; l2Level = 0; l2Tick++ }, seekHint = seekHint,
+                onPlay = onPlay, onPrevious = onPrevious, onNext = onNext,
+                touchUi = effectiveTouchUi,
+                onInteraction = { l2Bar = true; l2Level = 0; l2Tick++ }, seekHint = seekHint,
                 message = transportMessage,
                 skipHud = skipNotice?.let { it.second to it.third },
                 oledPixelShift = oledPixelShift && visible,
@@ -893,7 +948,9 @@ internal fun PrismPlayer(
                 canSeek = supportsSeek, onSeek = commitSeek,
                 onScrubPreview = { preview.value = it },
                 onScrubDragging = { draggingRail = it },
-                onPlay = onPlay, onInteraction = { l2Bar = true; l2Level = 0; l2Tick++ }, seekHint = seekHint,
+                onPlay = onPlay, onPrevious = onPrevious, onNext = onNext,
+                touchUi = effectiveTouchUi,
+                onInteraction = { l2Bar = true; l2Level = 0; l2Tick++ }, seekHint = seekHint,
                 message = transportMessage,
                 skipHud = skipNotice?.let { it.second to it.third },
                 oledPixelShift = oledPixelShift && visible,

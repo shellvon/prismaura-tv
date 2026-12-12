@@ -95,6 +95,7 @@ import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.Glyph
 import tv.prism.ui.widgets.LocalAuraVisualTier
 import tv.prism.ui.widgets.LocalPrismColors
+import tv.prism.ui.widgets.pointerTapWithPress
 import tv.prism.ui.widgets.rememberAmbience
 import kotlin.math.PI
 import kotlin.math.sin
@@ -220,11 +221,89 @@ internal fun computeFullVisualStageMetrics(
     )
 }
 
-/**
- * Shared bottom progress deck for [Immersion] and [AmbientGallery]:
- * renders the scrubbable [AuraProgress] rail, play/pause indicator, forward/remaining [ClockText],
- * and contextual bottom hint that fades gracefully across idle levels 0 -> 1 -> 2.
- */
+@Composable
+private fun ImmersionTouchDeckButton(
+    icon: String,
+    label: String,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val c = LocalPrismColors.current
+    val currentOnClick by rememberUpdatedState(onClick)
+    val size = if (primary) 38.dp else 34.dp
+    Box(
+        Modifier.size(size)
+            .focusProperties { canFocus = false }
+            .clip(CircleShape)
+            .background(if (primary) c.accent.copy(alpha = .16f) else c.panel.copy(alpha = .58f))
+            .border(1.dp, c.accent.copy(alpha = if (primary) .52f else .22f), CircleShape)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                onClick(label = label) { currentOnClick(); true }
+            }
+            .pointerTapWithPress { currentOnClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(icon, Modifier.size(if (primary) 15.dp else 14.dp), if (primary) c.accent else c.foreground.copy(alpha = .86f))
+    }
+}
+
+@Composable
+internal fun ImmersionTopRightControls(
+    paused: Boolean,
+    touchFirst: Boolean,
+    barVisible: Boolean,
+    barAlpha: Float,
+    motion: Boolean,
+    onPlay: () -> Unit,
+    onPrevious: (() -> Unit)?,
+    onNext: (() -> Unit)?,
+    onInteraction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnInteraction by rememberUpdatedState(onInteraction)
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ImmersionPausedBadge(
+            paused = paused,
+            touchFirst = touchFirst,
+            motion = motion,
+            onPlay = onPlay,
+        )
+        if (touchFirst && barVisible) {
+            Row(
+                Modifier.graphicsLayer { alpha = barAlpha },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onPrevious != null) {
+                    ImmersionTouchDeckButton("prev", "上一首") {
+                        currentOnInteraction()
+                        onPrevious()
+                    }
+                }
+                ImmersionTouchDeckButton(
+                    icon = if (paused) "play" else "pause",
+                    label = if (paused) "播放" else "暂停",
+                    primary = true,
+                ) {
+                    currentOnInteraction()
+                    onPlay()
+                }
+                if (onNext != null) {
+                    ImmersionTouchDeckButton("next", "下一首") {
+                        currentOnInteraction()
+                        onNext()
+                    }
+                }
+            }
+        }
+    }
+}
 @Composable
 internal fun BoxScope.ImmersionBottomDeck(
     songKey: String?,
@@ -243,6 +322,10 @@ internal fun BoxScope.ImmersionBottomDeck(
     onInteraction: () -> Unit,
     onScrubPreview: (Long?) -> Unit,
     onScrubDragging: (Boolean) -> Unit,
+    onPlay: (() -> Unit)? = null,
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
+    horizontalPadding: Dp = 32.dp,
     bottomPadding: Dp = 24.dp,
     enterAlpha: () -> Float = { 1f },
     labelPrefix: String = "immersion",
@@ -273,78 +356,23 @@ internal fun BoxScope.ImmersionBottomDeck(
     Column(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .then(bottomChromeInsets)
-            .padding(start = 32.dp, end = 32.dp, bottom = bottomPadding)
+            .padding(start = horizontalPadding, end = horizontalPadding, bottom = bottomPadding)
             .graphicsLayer { alpha = railAlpha * enterAlpha() },
     ) {
         Box(
             Modifier.fillMaxWidth().height(if (touchFirst) 32.dp else 20.dp)
                 .then(if (barVisible && canSeek) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-                .pointerInput(canSeek, duration, barVisible) {
-                    detectTapGestures {
-                        if (barVisible && canSeek && duration > 0 && size.width > 0) {
-                            currentOnSeek((duration * (it.x / size.width).coerceIn(0f, 1f)).toLong())
-                        } else currentOnInteraction()
-                    }
-                }
-                .pointerInput(songKey) {
-                    var scrubTarget: Long? = null
-                    try {
-                        detectHorizontalDragGestures(
-                            onDragStart = { start ->
-                                val dur = currentDuration
-                                if (currentBarVisible && currentCanSeek && dur > 0L && size.width > 0) {
-                                    val target = (dur * (start.x / size.width).coerceIn(0f, 1f)).toLong()
-                                    scrubTarget = target
-                                    currentOnScrubDragging(true)
-                                    currentOnScrubPreview(target)
-                                    currentOnInteraction()
-                                }
-                            },
-                            onHorizontalDrag = { change, _ ->
-                                if (scrubTarget != null) {
-                                    val dur = currentDuration
-                                    if (!currentBarVisible || !currentCanSeek || dur <= 0L || size.width <= 0) {
-                                        scrubTarget = null
-                                        currentOnScrubPreview(null)
-                                        currentOnScrubDragging(false)
-                                    } else {
-                                        change.consume()
-                                        val target = (dur * (change.position.x / size.width).coerceIn(0f, 1f)).toLong()
-                                        scrubTarget = target
-                                        currentOnScrubPreview(target)
-                                    }
-                                }
-                            },
-                            onDragEnd = {
-                                val target = scrubTarget
-                                if (target != null) {
-                                    scrubTarget = null
-                                    val dur = currentDuration
-                                    if (currentBarVisible && currentCanSeek && dur > 0L) {
-                                        currentOnSeek(target.coerceIn(0L, dur))
-                                    }
-                                    currentOnScrubPreview(null)
-                                    currentOnScrubDragging(false)
-                                    currentOnInteraction()
-                                }
-                            },
-                            onDragCancel = {
-                                if (scrubTarget != null) {
-                                    scrubTarget = null
-                                    currentOnScrubPreview(null)
-                                    currentOnScrubDragging(false)
-                                    currentOnInteraction()
-                                }
-                            },
-                        )
-                    } finally {
-                        if (scrubTarget != null) {
-                            scrubTarget = null
-                            currentOnScrubPreview(null)
-                            currentOnScrubDragging(false)
-                        }
-                    }
-                },
+                .seekRailPointerInput(
+                    key1 = songKey,
+                    key2 = labelPrefix,
+                    canScrub = { currentBarVisible && currentCanSeek },
+                    durationMs = { currentDuration },
+                    onTapWhenDisabled = { currentOnInteraction() },
+                    onPreview = { currentOnScrubPreview(it) },
+                    onDraggingChange = { currentOnScrubDragging(it) },
+                    onInteraction = { currentOnInteraction() },
+                    onCommitSeek = { currentOnSeek(it) },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             AuraProgress(
@@ -371,7 +399,7 @@ internal fun BoxScope.ImmersionBottomDeck(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             )
             ClockText(clock, duration, forward = false)
         }
@@ -489,11 +517,14 @@ internal fun Immersion(
     lyricOffsetMs: Long = 0L,
     onSeekUnavailable: () -> Unit = {},
     onBrowseActivity: () -> Unit = {},
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
+    touchUi: Boolean? = null,
 ) {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
     val deviceProfile = LocalDeviceProfile.current
-    val touchFirst = deviceProfile.touchFirst
+    val touchFirst = touchUi ?: deviceProfile.touchFirst
     val isTv = deviceProfile.isTv
     val safeInsets = if (!isTv) WindowInsets.systemBars.union(WindowInsets.displayCutout) else null
     val topChromeInsets = if (safeInsets != null) {
@@ -645,10 +676,11 @@ internal fun Immersion(
             translationX = shiftX.toPx()
             translationY = shiftY.toPx()
         }) {
+            val edgePadX = if (stageW < 460.dp) 16.dp else 32.dp
             Row(
                 Modifier.align(Alignment.TopStart)
                     .then(topChromeInsets)
-                    .padding(start = 32.dp, top = stageMetrics.topChromePadding)
+                    .padding(start = edgePadX, top = stageMetrics.topChromePadding)
                     .fillMaxWidth(.72f)
                     .graphicsLayer { alpha = identityAlpha * beat(.55f, 1f) },
                 verticalAlignment = Alignment.CenterVertically,
@@ -761,7 +793,9 @@ internal fun Immersion(
                 RollingLyrics(
                     lyrics, active, lyricStatus, lyricClock,
                     sizes.text, sizes.line, sizes.support, subLyrics,
-                    Modifier.align(Alignment.Center).fillMaxWidth(.72f).fillMaxHeight(.62f)
+                    Modifier.align(Alignment.Center)
+                        .fillMaxWidth(if (stageW < 480.dp) .86f else .72f)
+                        .fillMaxHeight(if (compactStage) .54f else .62f)
                         .graphicsLayer {
                             val e = beat(.16f, 1f)
                             alpha = e
@@ -808,18 +842,27 @@ internal fun Immersion(
                 onInteraction = onInteraction,
                 onScrubPreview = onScrubPreview,
                 onScrubDragging = onScrubDragging,
+                onPlay = onPlay,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                horizontalPadding = edgePadX,
                 bottomPadding = stageMetrics.bottomDeckPadding,
                 enterAlpha = { beat(.34f, 1f) },
                 labelPrefix = "immersion",
             )
-            ImmersionPausedBadge(
+            ImmersionTopRightControls(
                 paused = paused,
                 touchFirst = touchFirst,
+                barVisible = barVisible,
+                barAlpha = barAlpha,
                 motion = motion,
                 onPlay = onPlay,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onInteraction = onInteraction,
                 modifier = Modifier.align(Alignment.TopEnd)
                     .then(topChromeInsets)
-                    .padding(end = 32.dp, top = stageMetrics.topChromePadding),
+                    .padding(end = edgePadX, top = stageMetrics.topChromePadding),
             )
             ImmersionCenterHudOverlay(
                 skipHud = skipHud,

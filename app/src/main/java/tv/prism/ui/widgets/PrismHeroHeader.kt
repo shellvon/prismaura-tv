@@ -413,6 +413,7 @@ fun PrismPageHead(title: String, trailing: @Composable RowScope.() -> Unit = {})
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeSourceGuide(
     installed: Boolean,
@@ -424,49 +425,91 @@ internal fun HomeSourceGuide(
 ) {
     val c = LocalPrismColors.current
     val shape = RoundedCornerShape(18.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(lerp(c.panel, c.glow, .06f), c.panel)), shape)
-            .border(1.dp, c.line, shape).padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Spacer(Modifier.size(5.dp).background(c.accent, CircleShape))
-                    Text("欢迎来到 PrismAura", color = c.accent, fontSize = 12.sp, letterSpacing = .6.sp)
-                }
-                Text(if (installed) "启用音源，继续听歌" else "先添加音源，开始听歌",
-                    color = c.foreground, fontSize = 28.sp, letterSpacing = (-.6).sp, fontWeight = FontWeight.Medium)
-                Text(if (installed) "已安装的音源均已停用，可在设置中重新启用。"
-                    else "音源连接音乐服务。添加后，就能探索它提供的歌曲和歌单。",
-                    color = c.muted, fontSize = 14.sp)
-                Spacer(Modifier.height(3.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PrismAction(if (installed) "管理音源" else "添加音源", onAdd, actionModifier, primary = true)
-                    PrismAction(if (installed) "查看使用指南" else "我还没有音源", onHelp, helpModifier)
-                }
-            }
-            GuideRecordSleeve()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compactGuide = maxWidth < 600.dp
+        val showSleeve = maxWidth >= 560.dp
+        val titleSp = when {
+            maxWidth < 400.dp -> 20.sp
+            compactGuide -> 23.sp
+            else -> 28.sp
         }
-        if (!installed && showOnboardingSteps) {
-            Text("三步开始听歌", color = c.foreground, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GuideStep("01", "找到可信的音源", "到可信的 MusicFree 插件作者主页，复制插件或订阅地址。")
-                GuideStep("02", "添加到电视", "进入设置 → 音源。长地址可以用手机扫码代填。")
-                GuideStep("03", "开始探索音乐", "打开搜索，输入歌名或歌手，选中歌曲按确定播放。")
+        val titleLineSp = when {
+            maxWidth < 400.dp -> 26.sp
+            compactGuide -> 30.sp
+            else -> 35.sp
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(lerp(c.panel, c.glow, .06f), c.panel)), shape)
+                    .border(1.dp, c.line, shape)
+                    .padding(horizontal = if (compactGuide) 16.dp else 24.dp, vertical = if (compactGuide) 14.dp else 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Spacer(Modifier.size(5.dp).background(c.accent, CircleShape))
+                        Text("欢迎来到 PrismAura", color = c.accent, fontSize = 12.sp, letterSpacing = .6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                        if (installed) "启用音源，继续听歌" else "先添加音源，开始听歌",
+                        color = c.foreground,
+                        fontSize = titleSp,
+                        lineHeight = titleLineSp,
+                        letterSpacing = (-.4).sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        if (installed) "已安装的音源均已停用，可在设置中重新启用。"
+                        else "音源连接音乐服务。添加后，就能探索它提供的歌曲和歌单。",
+                        color = c.muted,
+                        fontSize = if (compactGuide) 13.sp else 14.sp,
+                        lineHeight = if (compactGuide) 18.sp else 20.sp,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PrismAction(if (installed) "管理音源" else "添加音源", onAdd, actionModifier, primary = true)
+                        PrismAction(if (installed) "查看使用指南" else "我还没有音源", onHelp, helpModifier)
+                    }
+                }
+                if (showSleeve) {
+                    Spacer(Modifier.width(16.dp))
+                    GuideRecordSleeve()
+                }
             }
-            Spacer(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .65f)))
-            Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("音源是什么？", color = c.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text("音源是帮 PrismAura 从音乐服务里找歌、播放歌曲的插件。添加时请用插件作者提供的地址。",
-                    color = c.foreground, fontSize = 14.sp, lineHeight = 20.sp)
+            if (!installed && showOnboardingSteps) {
+                Text("三步开始听歌", color = c.foreground, fontSize = if (compactGuide) 16.sp else 18.sp, fontWeight = FontWeight.Medium)
+                if (compactGuide) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GuideStepCard("01", "找到可信的音源", "到可信的 MusicFree 插件作者主页，复制插件或订阅地址。", Modifier.fillMaxWidth())
+                        GuideStepCard("02", "添加到电视", "进入设置 → 音源。长地址可以用手机扫码代填。", Modifier.fillMaxWidth())
+                        GuideStepCard("03", "开始探索音乐", "打开搜索，输入歌名或歌手，选中歌曲按确定播放。", Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GuideStepCard("01", "找到可信的音源", "到可信的 MusicFree 插件作者主页，复制插件或订阅地址。", Modifier.weight(1f).fillMaxHeight())
+                        GuideStepCard("02", "添加到电视", "进入设置 → 音源。长地址可以用手机扫码代填。", Modifier.weight(1f).fillMaxHeight())
+                        GuideStepCard("03", "开始探索音乐", "打开搜索，输入歌名或歌手，选中歌曲按确定播放。", Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+                Spacer(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .65f)))
+                Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("音源是什么？", color = c.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("音源是帮 PrismAura 从音乐服务里找歌、播放歌曲的插件。添加时请用插件作者提供的地址。",
+                        color = c.foreground, fontSize = if (compactGuide) 13.sp else 14.sp, lineHeight = 20.sp)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.GuideStep(number: String, title: String, detail: String) {
+private fun GuideStepCard(number: String, title: String, detail: String, modifier: Modifier = Modifier) {
     val c = LocalPrismColors.current
-    Row(Modifier.weight(1f).fillMaxHeight().background(c.panel, RoundedCornerShape(12.dp))
+    Row(modifier.background(c.panel, RoundedCornerShape(12.dp))
         .border(1.dp, c.line.copy(alpha = .75f), RoundedCornerShape(12.dp)).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(26.dp).background(lerp(c.panel, c.glow, .16f), RoundedCornerShape(8.dp)),

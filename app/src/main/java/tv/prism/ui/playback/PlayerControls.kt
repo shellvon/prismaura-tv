@@ -197,6 +197,7 @@ internal fun Modifier.pointerHoverWakeChrome(
     onWakeChrome: () -> Unit,
     onRenewChrome: () -> Unit,
     onPointerActivity: (() -> Unit)? = null,
+    onTouchActivity: (() -> Unit)? = null,
     renewIntervalMs: Long = 500L,
 ): Modifier = pointerInput(enabled, renewIntervalMs) {
     if (!enabled) return@pointerInput
@@ -208,6 +209,9 @@ internal fun Modifier.pointerHoverWakeChrome(
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.type == PointerEventType.Press || event.type == PointerEventType.Move) {
                 onPointerActivity?.invoke()
+                if (event.changes.any { it.type == PointerType.Touch }) {
+                    onTouchActivity?.invoke()
+                }
             }
             if (event.type == PointerEventType.Exit) {
                 lastHoverAnchor = null
@@ -607,6 +611,7 @@ internal fun PlayButton(
     onFocused: () -> Unit = {},
     enabled: Boolean = true,
     cinemaSurface: Boolean = false,
+    size: Dp = 58.dp,
 ) {
     val c = LocalPrismColors.current
     var focused by remember { mutableStateOf(false) }
@@ -631,7 +636,7 @@ internal fun PlayButton(
     val iconColor = if (cinemaSurface && !enabled) c.muted.copy(alpha = .35f) else lerp(c.foreground, c.accent, focusAmt)
     val iconFadeMs = if (anim.motion && anim.tier != AuraVisualTier.Lite) 120 else 0
     Box(
-        modifier.size(58.dp)
+        modifier.size(size)
             .then(
                 if (cinemaSurface) {
                     Modifier.focusProperties { canFocus = enabled }
@@ -651,7 +656,7 @@ internal fun PlayButton(
                 if (haloAlpha > .005f) {
                     drawCircle(
                         c.accent.copy(alpha = haloAlpha),
-                        radius = (size.minDimension / 2f) * haloScale,
+                        radius = (this.size.minDimension / 2f) * haloScale,
                         style = Stroke(2.2.dp.toPx()),
                     )
                 }

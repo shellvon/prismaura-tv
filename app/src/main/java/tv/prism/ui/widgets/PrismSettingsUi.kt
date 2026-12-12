@@ -235,51 +235,90 @@ internal fun SettingsButton(
     }
 }
 
-@Composable fun AuraThemeCard(label: String, subtitle: String, colors: PrismColors, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+@Composable
+private fun ThemePreviewStage(colors: PrismColors, modifier: Modifier = Modifier) {
+    Box(
+        modifier.background(colors.background).drawBehind {
+            drawRect(
+                Brush.linearGradient(
+                    0f to colors.glow.copy(alpha = .24f),
+                    .45f to colors.glow.copy(alpha = .06f),
+                    1f to Color.Transparent,
+                    start = Offset.Zero,
+                    end = Offset(size.width * .84f, size.height),
+                ),
+            )
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(colors.glow.copy(alpha = .16f), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * .46f,
+                ),
+                radius = size.minDimension * .46f,
+                center = center,
+            )
+        },
+    ) {
+        Canvas(Modifier.align(Alignment.Center).size(22.dp)) {
+            val prism = Path().apply {
+                moveTo(size.width / 2, size.height * .16f)
+                lineTo(size.width * .17f, size.height * .84f)
+                lineTo(size.width * .83f, size.height * .84f)
+                close()
+            }
+            drawPath(prism, colors.accent, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 7.dp, bottom = 5.dp)) {
+            Box(Modifier.size(28.dp, 2.dp).background(colors.accent.copy(alpha = .34f)))
+            Spacer(Modifier.height(2.5.dp))
+            Box(Modifier.size(17.dp, 2.dp).background(colors.accent.copy(alpha = .18f)))
+        }
+    }
+}
+
+@Composable fun AuraThemeCard(
+    label: String,
+    subtitle: String,
+    colors: PrismColors,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalCompact: Boolean = false,
+) {
     val c = LocalPrismColors.current
     val shape = RoundedCornerShape(10.dp)
-    Column(modifier.keepFocusVisible().auraFocus(shape, 1f).clip(shape)
+    val baseMod = modifier.keepFocusVisible().auraFocus(shape, 1f).clip(shape)
         .background(if (selected) c.accent.copy(alpha = .07f) else c.background.copy(alpha = .5f))
         .border(1.dp, if (selected) c.accent.copy(alpha = .65f) else c.line.copy(alpha = .6f), shape)
         .semantics { this.selected = selected }
         .tvClickable(onClick = onClick)
-    ) {
-        Box(
-            Modifier.fillMaxWidth().height(86.dp).background(colors.background).drawBehind {
-                drawRect(
-                    Brush.linearGradient(
-                        0f to colors.glow.copy(alpha = .24f),
-                        .45f to colors.glow.copy(alpha = .06f),
-                        1f to Color.Transparent,
-                        start = Offset.Zero,
-                        end = Offset(size.width * .84f, size.height),
-                    ),
-                )
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(colors.glow.copy(alpha = .16f), Color.Transparent),
-                        center = center,
-                        radius = size.minDimension * .46f,
-                    ),
-                    radius = size.minDimension * .46f,
-                    center = center,
-                )
-            },
+    if (horizontalCompact) {
+        Row(
+            baseMod.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Canvas(Modifier.align(Alignment.Center).size(26.dp)) {
-                val prism = Path().apply {
-                    moveTo(size.width / 2, size.height * .16f)
-                    lineTo(size.width * .17f, size.height * .84f)
-                    lineTo(size.width * .83f, size.height * .84f)
-                    close()
+            val thumbShape = RoundedCornerShape(7.dp)
+            ThemePreviewStage(
+                colors,
+                Modifier.size(72.dp, 48.dp).clip(thumbShape).border(1.dp, c.line.copy(alpha = .55f), thumbShape),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, color = c.foreground, fontSize = 15.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = c.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (selected) {
+                Box(Modifier.size(18.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                    Glyph("check", Modifier.size(11.dp), c.onAccent)
                 }
-                drawPath(prism, colors.accent, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 5.dp)) {
-                Box(Modifier.size(35.dp, 2.dp).background(colors.accent.copy(alpha = .34f)))
-                Spacer(Modifier.height(3.dp))
-                Box(Modifier.size(21.dp, 2.dp).background(colors.accent.copy(alpha = .18f)))
-            }
+        }
+        return
+    }
+    Column(baseMod) {
+        Box(Modifier.fillMaxWidth().height(86.dp)) {
+            ThemePreviewStage(colors, Modifier.fillMaxSize())
             if (selected) Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(14.dp).clip(CircleShape).background(c.accent),
                 contentAlignment = Alignment.Center) {
                 Glyph("check", Modifier.size(9.dp), c.onAccent)
@@ -294,6 +333,199 @@ internal fun SettingsButton(
 }
 
 @Composable
+private fun GalleryStylePreviewStage(styleId: String, compactThumb: Boolean, modifier: Modifier = Modifier) {
+    val c = LocalPrismColors.current
+    val isLight = c.background.luminance() > .5f
+    val stageBg = if (isLight) c.background else Color(0xFF07080B)
+    Box(modifier.background(stageBg)) {
+        when (styleId) {
+            "vinyl" -> {
+                Canvas(Modifier.fillMaxSize()) {
+                    val discCenter = Offset(size.width * (if (compactThumb) .36f else .30f), size.height * .52f)
+                    val discR = size.height * (if (compactThumb) .34f else .30f)
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(c.glow.copy(alpha = .24f), Color.Transparent),
+                            center = discCenter,
+                            radius = discR * 1.65f,
+                        ),
+                        radius = discR * 1.65f,
+                        center = discCenter,
+                    )
+                    drawCircle(Color(0xFF0E1014), radius = discR, center = discCenter)
+                    drawCircle(
+                        Brush.sweepGradient(
+                            0f to Color.Transparent,
+                            .10f to Color.White.copy(alpha = .11f),
+                            .20f to Color.Transparent,
+                            .50f to Color.Transparent,
+                            .60f to c.accent.copy(alpha = .09f),
+                            .70f to Color.Transparent,
+                            1f to Color.Transparent,
+                            center = discCenter,
+                        ),
+                        radius = discR * .96f,
+                        center = discCenter,
+                    )
+                    for (g in listOf(.56f, .70f, .84f)) {
+                        drawCircle(
+                            Color.White.copy(alpha = .08f),
+                            radius = discR * g,
+                            center = discCenter,
+                            style = Stroke(0.7.dp.toPx()),
+                        )
+                    }
+                    drawCircle(Color.White.copy(alpha = .15f), radius = discR, center = discCenter, style = Stroke(0.9.dp.toPx()))
+                    drawCircle(
+                        Brush.linearGradient(
+                            listOf(c.glow.copy(alpha = .85f), c.accent.copy(alpha = .75f)),
+                            start = Offset(discCenter.x - discR * .38f, discCenter.y - discR * .38f),
+                            end = Offset(discCenter.x + discR * .38f, discCenter.y + discR * .38f),
+                        ),
+                        radius = discR * .38f,
+                        center = discCenter,
+                    )
+                    drawCircle(Color(0xFF141311), radius = 1.5.dp.toPx(), center = discCenter)
+                    val pivot = Offset(discCenter.x + discR * 1.15f, size.height * .23f)
+                    drawCircle(c.panel, radius = 3.2.dp.toPx(), center = pivot)
+                    drawCircle(c.accent.copy(alpha = .65f), radius = 3.2.dp.toPx(), center = pivot, style = Stroke(0.9.dp.toPx()))
+                    val arm = Path().apply {
+                        moveTo(pivot.x, pivot.y)
+                        lineTo(pivot.x - 2.5.dp.toPx(), pivot.y + discR * .76f)
+                        lineTo(pivot.x - 7.dp.toPx(), pivot.y + discR * .98f)
+                    }
+                    drawPath(arm, c.accent.copy(alpha = .88f), style = Stroke(1.3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                if (!compactThumb) {
+                    Column(
+                        Modifier.align(Alignment.CenterEnd).fillMaxWidth(.46f).padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            "21:48",
+                            color = c.foreground.copy(alpha = .82f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = .8.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Box(Modifier.size(15.dp, 1.dp).background(c.accent.copy(alpha = .45f)))
+                        Box(Modifier.fillMaxWidth(.88f).height(2.5.dp).clip(CircleShape).background(c.foreground.copy(alpha = .58f)))
+                        Box(Modifier.fillMaxWidth(.58f).height(2.dp).clip(CircleShape).background(c.muted.copy(alpha = .38f)))
+                    }
+                }
+            }
+            "poster" -> {
+                Canvas(Modifier.fillMaxSize()) {
+                    val mid = Offset(size.width * .5f, size.height * .43f)
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(c.glow.copy(alpha = .28f), Color.Transparent),
+                            center = mid,
+                            radius = size.height * .52f,
+                        ),
+                        radius = size.height * .52f,
+                        center = mid,
+                    )
+                }
+                val boxSide = if (compactThumb) 24.dp else 38.dp
+                Column(
+                    Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (compactThumb) 3.dp else 5.dp),
+                ) {
+                    val miniShape = RoundedCornerShape(if (compactThumb) 5.dp else 7.dp)
+                    Box(
+                        Modifier.size(boxSide)
+                            .clip(miniShape)
+                            .background(c.panel.copy(alpha = .7f))
+                            .border(1.dp, c.accent.copy(alpha = .38f), miniShape)
+                            .padding(2.dp),
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().clip(RoundedCornerShape(if (compactThumb) 3.5.dp else 5.dp)).background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        lerp(c.panel, c.glow, .35f),
+                                        lerp(c.glow, c.accent, .55f),
+                                    ),
+                                ),
+                            ),
+                        )
+                    }
+                    Box(Modifier.size(if (compactThumb) 22.dp else 34.dp, 2.dp).clip(CircleShape).background(c.foreground.copy(alpha = .66f)))
+                    Box(Modifier.size(if (compactThumb) 32.dp else 50.dp, 1.6.dp).clip(CircleShape).background(c.accent.copy(alpha = .52f)))
+                }
+            }
+            else -> {
+                Row(
+                    Modifier.fillMaxSize().padding(start = if (compactThumb) 8.dp else 14.dp, end = if (compactThumb) 6.dp else 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (compactThumb) 2.5.dp else 4.dp)) {
+                        Text(
+                            "21:48",
+                            color = c.foreground.copy(alpha = .88f),
+                            fontSize = if (compactThumb) 12.sp else 18.sp,
+                            lineHeight = if (compactThumb) 14.sp else 20.sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = if (compactThumb) .6.sp else 1.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Box(Modifier.size(if (compactThumb) 12.dp else 18.dp, 1.dp).background(c.accent.copy(alpha = .45f)))
+                        Box(Modifier.size(if (compactThumb) 22.dp else 36.dp, 2.dp).clip(CircleShape).background(c.foreground.copy(alpha = .46f)))
+                    }
+                    val outerSide = if (compactThumb) 28.dp else 48.dp
+                    val innerSide = if (compactThumb) 20.dp else 34.dp
+                    Box(Modifier.size(outerSide), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val orbitR = size.minDimension * .45f
+                            drawCircle(
+                                Brush.radialGradient(
+                                    listOf(c.glow.copy(alpha = .24f), Color.Transparent),
+                                    center = center,
+                                    radius = orbitR * 1.35f,
+                                ),
+                                radius = orbitR * 1.35f,
+                                center = center,
+                            )
+                            drawCircle(
+                                c.accent.copy(alpha = .32f),
+                                radius = orbitR,
+                                center = center,
+                                style = Stroke(0.8.dp.toPx()),
+                            )
+                        }
+                        val miniShape = RoundedCornerShape(if (compactThumb) 5.dp else 7.dp)
+                        Box(
+                            Modifier.size(innerSide)
+                                .clip(miniShape)
+                                .background(c.panel.copy(alpha = .65f))
+                                .border(1.dp, c.accent.copy(alpha = .36f), miniShape)
+                                .padding(2.dp),
+                        ) {
+                            Box(
+                                Modifier.fillMaxSize().clip(RoundedCornerShape(if (compactThumb) 3.5.dp else 5.dp)).background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            lerp(c.panel, c.glow, .30f),
+                                            lerp(c.glow, c.accent, .58f),
+                                        ),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun AuraGalleryStyleCard(
     styleId: String,
     label: String,
@@ -301,195 +533,43 @@ internal fun AuraGalleryStyleCard(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    horizontalCompact: Boolean = false,
 ) {
     val c = LocalPrismColors.current
-    val isLight = c.background.luminance() > .5f
-    val stageBg = if (isLight) c.background else Color(0xFF07080B)
     val shape = RoundedCornerShape(10.dp)
-    Column(
-        modifier.keepFocusVisible().auraFocus(shape, 1f).clip(shape)
-            .background(if (selected) c.accent.copy(alpha = .07f) else c.background.copy(alpha = .5f))
-            .border(1.dp, if (selected) c.accent.copy(alpha = .65f) else c.line.copy(alpha = .6f), shape)
-            .semantics { this.selected = selected }
-            .tvClickable(onClick = onClick),
-    ) {
-        Box(Modifier.fillMaxWidth().height(86.dp).background(stageBg)) {
-            when (styleId) {
-                "vinyl" -> {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val discCenter = Offset(size.width * .32f, size.height * .52f)
-                        val discR = size.height * .30f
-                        drawCircle(
-                            Brush.radialGradient(
-                                listOf(c.glow.copy(alpha = .24f), Color.Transparent),
-                                center = discCenter,
-                                radius = discR * 1.65f,
-                            ),
-                            radius = discR * 1.65f,
-                            center = discCenter,
-                        )
-                        drawCircle(Color(0xFF0E1014), radius = discR, center = discCenter)
-                        drawCircle(
-                            Brush.sweepGradient(
-                                0f to Color.Transparent,
-                                .10f to Color.White.copy(alpha = .11f),
-                                .20f to Color.Transparent,
-                                .50f to Color.Transparent,
-                                .60f to c.accent.copy(alpha = .09f),
-                                .70f to Color.Transparent,
-                                1f to Color.Transparent,
-                                center = discCenter,
-                            ),
-                            radius = discR * .96f,
-                            center = discCenter,
-                        )
-                        for (g in listOf(.56f, .70f, .84f)) {
-                            drawCircle(
-                                Color.White.copy(alpha = .08f),
-                                radius = discR * g,
-                                center = discCenter,
-                                style = Stroke(0.7.dp.toPx()),
-                            )
-                        }
-                        drawCircle(Color.White.copy(alpha = .15f), radius = discR, center = discCenter, style = Stroke(0.9.dp.toPx()))
-                        drawCircle(
-                            Brush.linearGradient(
-                                listOf(c.glow.copy(alpha = .85f), c.accent.copy(alpha = .75f)),
-                                start = Offset(discCenter.x - discR * .38f, discCenter.y - discR * .38f),
-                                end = Offset(discCenter.x + discR * .38f, discCenter.y + discR * .38f),
-                            ),
-                            radius = discR * .38f,
-                            center = discCenter,
-                        )
-                        drawCircle(Color(0xFF141311), radius = 1.6.dp.toPx(), center = discCenter)
-                        // Tonearm from upper-right gimbal onto the outer groove.
-                        val pivot = Offset(size.width * .47f, size.height * .23f)
-                        drawCircle(c.panel, radius = 3.6.dp.toPx(), center = pivot)
-                        drawCircle(c.accent.copy(alpha = .65f), radius = 3.6.dp.toPx(), center = pivot, style = Stroke(0.9.dp.toPx()))
-                        val arm = Path().apply {
-                            moveTo(pivot.x, pivot.y)
-                            lineTo(pivot.x - 3.dp.toPx(), pivot.y + discR * .78f)
-                            lineTo(pivot.x - 8.dp.toPx(), pivot.y + discR * 1.02f)
-                        }
-                        drawPath(arm, c.accent.copy(alpha = .88f), style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    }
-                    Column(
-                        Modifier.align(Alignment.CenterEnd).fillMaxWidth(.45f).padding(end = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            "21:48",
-                            color = c.foreground.copy(alpha = .82f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Light,
-                            letterSpacing = 1.sp,
-                        )
-                        Box(Modifier.size(16.dp, 1.dp).background(c.accent.copy(alpha = .45f)))
-                        Box(Modifier.fillMaxWidth(.88f).height(2.5.dp).clip(CircleShape).background(c.foreground.copy(alpha = .58f)))
-                        Box(Modifier.fillMaxWidth(.58f).height(2.dp).clip(CircleShape).background(c.muted.copy(alpha = .38f)))
-                    }
-                }
-                "poster" -> {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val mid = Offset(size.width * .5f, size.height * .43f)
-                        drawCircle(
-                            Brush.radialGradient(
-                                listOf(c.glow.copy(alpha = .28f), Color.Transparent),
-                                center = mid,
-                                radius = size.height * .52f,
-                            ),
-                            radius = size.height * .52f,
-                            center = mid,
-                        )
-                    }
-                    Column(
-                        Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        val miniShape = RoundedCornerShape(7.dp)
-                        Box(
-                            Modifier.size(38.dp)
-                                .clip(miniShape)
-                                .background(c.panel.copy(alpha = .7f))
-                                .border(1.dp, c.accent.copy(alpha = .38f), miniShape)
-                                .padding(2.5.dp),
-                        ) {
-                            Box(
-                                Modifier.fillMaxSize().clip(RoundedCornerShape(5.dp)).background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            lerp(c.panel, c.glow, .35f),
-                                            lerp(c.glow, c.accent, .55f),
-                                        ),
-                                    ),
-                                ),
-                            )
-                        }
-                        Box(Modifier.size(34.dp, 2.2.dp).clip(CircleShape).background(c.foreground.copy(alpha = .66f)))
-                        Box(Modifier.size(50.dp, 1.8.dp).clip(CircleShape).background(c.accent.copy(alpha = .52f)))
-                    }
-                }
-                else -> {
-                    Row(
-                        Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "21:48",
-                                color = c.foreground.copy(alpha = .88f),
-                                fontSize = 19.sp,
-                                lineHeight = 21.sp,
-                                fontWeight = FontWeight.Light,
-                                letterSpacing = 1.2.sp,
-                            )
-                            Box(Modifier.size(18.dp, 1.dp).background(c.accent.copy(alpha = .45f)))
-                            Box(Modifier.size(40.dp, 2.2.dp).clip(CircleShape).background(c.foreground.copy(alpha = .46f)))
-                        }
-                        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val orbitR = 23.dp.toPx()
-                                drawCircle(
-                                    Brush.radialGradient(
-                                        listOf(c.glow.copy(alpha = .24f), Color.Transparent),
-                                        center = center,
-                                        radius = orbitR * 1.35f,
-                                    ),
-                                    radius = orbitR * 1.35f,
-                                    center = center,
-                                )
-                                drawCircle(
-                                    c.accent.copy(alpha = .32f),
-                                    radius = orbitR,
-                                    center = center,
-                                    style = Stroke(0.8.dp.toPx()),
-                                )
-                            }
-                            val miniShape = RoundedCornerShape(7.dp)
-                            Box(
-                                Modifier.size(36.dp)
-                                    .clip(miniShape)
-                                    .background(c.panel.copy(alpha = .65f))
-                                    .border(1.dp, c.accent.copy(alpha = .36f), miniShape)
-                                    .padding(2.5.dp),
-                            ) {
-                                Box(
-                                    Modifier.fillMaxSize().clip(RoundedCornerShape(5.dp)).background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                lerp(c.panel, c.glow, .30f),
-                                                lerp(c.glow, c.accent, .58f),
-                                            ),
-                                        ),
-                                    ),
-                                )
-                            }
-                        }
-                    }
+    val baseMod = modifier.keepFocusVisible().auraFocus(shape, 1f).clip(shape)
+        .background(if (selected) c.accent.copy(alpha = .07f) else c.background.copy(alpha = .5f))
+        .border(1.dp, if (selected) c.accent.copy(alpha = .65f) else c.line.copy(alpha = .6f), shape)
+        .semantics { this.selected = selected }
+        .tvClickable(onClick = onClick)
+    if (horizontalCompact) {
+        Row(
+            baseMod.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val thumbShape = RoundedCornerShape(7.dp)
+            GalleryStylePreviewStage(
+                styleId = styleId,
+                compactThumb = true,
+                modifier = Modifier.size(72.dp, 48.dp).clip(thumbShape).border(1.dp, c.line.copy(alpha = .55f), thumbShape),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, color = c.foreground, fontSize = 15.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = c.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (selected) {
+                Box(Modifier.size(18.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                    Glyph("check", Modifier.size(11.dp), c.onAccent)
                 }
             }
+        }
+        return
+    }
+    Column(baseMod) {
+        Box(Modifier.fillMaxWidth().height(86.dp)) {
+            GalleryStylePreviewStage(styleId = styleId, compactThumb = false, modifier = Modifier.fillMaxSize())
             if (selected) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(7.dp).size(14.dp).clip(CircleShape).background(c.accent),

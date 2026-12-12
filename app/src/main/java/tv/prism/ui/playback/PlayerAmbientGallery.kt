@@ -111,11 +111,14 @@ internal fun AmbientGallery(
     galleryStyle: String = GalleryStyle.Architect.id,
     onExit: () -> Unit = {},
     showQuietBack: Boolean = false,
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
+    touchUi: Boolean? = null,
 ) {
     val c = LocalPrismColors.current
     val style = galleryStyleOf(galleryStyle)
     val deviceProfile = LocalDeviceProfile.current
-    val touchFirst = deviceProfile.touchFirst
+    val touchFirst = touchUi ?: deviceProfile.touchFirst
     val isTv = deviceProfile.isTv
     val safeInsets = if (!isTv) WindowInsets.systemBars.union(WindowInsets.displayCutout) else null
     val topChromeInsets = if (safeInsets != null) {
@@ -224,13 +227,14 @@ internal fun AmbientGallery(
                 alpha = enter.value
             },
         ) {
+            val edgePadX = if (w < 460.dp) 16.dp else 32.dp
             if (showQuietBack) {
                 PlayerQuietBackButton(
                     onClick = onExit,
                     enabled = barVisible,
                     modifier = Modifier.align(Alignment.TopStart)
                         .then(topChromeInsets)
-                        .padding(start = 32.dp, top = stageMetrics.topChromePadding)
+                        .padding(start = edgePadX, top = stageMetrics.topChromePadding)
                         .graphicsLayer { alpha = barAlpha },
                 )
             }
@@ -319,17 +323,26 @@ internal fun AmbientGallery(
                 onInteraction = onInteraction,
                 onScrubPreview = onScrubPreview,
                 onScrubDragging = onScrubDragging,
+                onPlay = onPlay,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                horizontalPadding = edgePadX,
                 bottomPadding = stageMetrics.bottomDeckPadding,
                 labelPrefix = "gallery",
             )
-            ImmersionPausedBadge(
+            ImmersionTopRightControls(
                 paused = paused,
                 touchFirst = touchFirst,
+                barVisible = barVisible,
+                barAlpha = barAlpha,
                 motion = motion,
                 onPlay = onPlay,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onInteraction = onInteraction,
                 modifier = Modifier.align(Alignment.TopEnd)
                     .then(topChromeInsets)
-                    .padding(end = 32.dp, top = stageMetrics.topChromePadding),
+                    .padding(end = edgePadX, top = stageMetrics.topChromePadding),
             )
             ImmersionCenterHudOverlay(
                 skipHud = skipHud,
@@ -399,37 +412,77 @@ private fun ArchitectGalleryStage(
                 Box(Modifier.width(42.dp).height(1.dp).background(c.accent.copy(alpha = .32f)))
                 Spacer(Modifier.height(if (!compactGallery) 18.dp else (18.dp * clockScale).coerceAtLeast(6.dp)))
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val maxArtistWidth = (maxWidth * .42f).coerceAtLeast(96.dp)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        NowPlayingBars(
-                            color = c.accent.copy(alpha = .78f),
-                            height = 12.dp,
-                            barWidth = 2.5.dp,
-                            active = playing,
-                        )
-                        Text(
-                            song?.title.orEmpty().ifBlank { "等待播放" },
-                            color = c.foreground.copy(alpha = .86f),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (artistName.isNotBlank()) {
-                            Text("·", color = c.muted.copy(alpha = .45f), fontSize = 15.sp)
+                    val stackTrackLines = maxWidth < 260.dp
+                    val maxArtistWidth = maxWidth * .40f
+                    if (stackTrackLines) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                NowPlayingBars(
+                                    color = c.accent.copy(alpha = .78f),
+                                    height = 12.dp,
+                                    barWidth = 2.5.dp,
+                                    active = playing,
+                                )
+                                Text(
+                                    song?.title.orEmpty().ifBlank { "等待播放" },
+                                    color = c.foreground.copy(alpha = .86f),
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (artistName.isNotBlank()) {
+                                Text(
+                                    artistName,
+                                    color = c.muted.copy(alpha = .82f),
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            NowPlayingBars(
+                                color = c.accent.copy(alpha = .78f),
+                                height = 12.dp,
+                                barWidth = 2.5.dp,
+                                active = playing,
+                            )
                             Text(
-                                artistName,
-                                color = c.muted.copy(alpha = .82f),
-                                fontSize = 14.sp,
+                                song?.title.orEmpty().ifBlank { "等待播放" },
+                                color = c.foreground.copy(alpha = .86f),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = maxArtistWidth),
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            if (artistName.isNotBlank()) {
+                                Text("·", color = c.muted.copy(alpha = .45f), fontSize = 15.sp)
+                                Text(
+                                    artistName,
+                                    color = c.muted.copy(alpha = .82f),
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = maxArtistWidth),
+                                )
+                            }
                         }
                     }
                 }

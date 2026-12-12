@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -485,29 +486,71 @@ internal fun IdentityText(
     textAlpha: () -> Float, modifier: Modifier = Modifier,
     quietCaption: QuietLyricCaption? = null,
     playing: Boolean = false,
+    compact: Boolean = false,
+    centeredAlign: Boolean = false,
 ) {
     val c = LocalPrismColors.current
-    Column(modifier.graphicsLayer { alpha = textAlpha() }) {
+    Column(
+        modifier.graphicsLayer { alpha = textAlpha() },
+        horizontalAlignment = if (centeredAlign) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
         if (stacked) {
             Text(
-                title, color = c.foreground, fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                title,
+                color = c.foreground,
+                fontSize = if (compact) 21.sp else 27.sp,
+                lineHeight = if (compact) 26.sp else 34.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = if (compact && !centeredAlign) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = if (centeredAlign) TextAlign.Center else TextAlign.Start,
             )
             if (artistName != null) {
-                Spacer(Modifier.height(9.dp))
+                Spacer(Modifier.height(if (compact) 4.dp else 9.dp))
                 Text(
-                    artistName, color = c.muted, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1,
+                    artistName,
+                    color = c.muted,
+                    fontSize = if (compact) 12.sp else 13.sp,
+                    lineHeight = if (compact) 16.sp else 18.sp,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = if (centeredAlign) TextAlign.Center else TextAlign.Start,
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            StreamPill(platform, stream)
-            if (quietCaption != null) {
-                Spacer(Modifier.height(14.dp))
-                QuietListeningPill(caption = quietCaption, playing = playing, centered = false)
-            } else if (status.isNotBlank()) {
-                Spacer(Modifier.height(14.dp))
-                Text(status, color = c.muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (stream.isNotBlank() || quietCaption != null || status.isNotBlank()) {
+                if (compact && !centeredAlign && stream.isNotBlank() && (quietCaption != null || status.isNotBlank())) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StreamPill(platform, stream)
+                        if (quietCaption != null) {
+                            QuietListeningPill(caption = quietCaption, playing = playing, centered = false)
+                        } else {
+                            Text(status, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                } else {
+                    if (stream.isNotBlank()) {
+                        Spacer(Modifier.height(if (compact) 7.dp else 16.dp))
+                        StreamPill(platform, stream)
+                    }
+                    if (quietCaption != null) {
+                        Spacer(Modifier.height(if (compact) 7.dp else 14.dp))
+                        QuietListeningPill(caption = quietCaption, playing = playing, centered = centeredAlign)
+                    } else if (status.isNotBlank()) {
+                        Spacer(Modifier.height(if (compact) 7.dp else 14.dp))
+                        Text(
+                            status,
+                            color = c.muted,
+                            fontSize = 11.sp,
+                            maxLines = if (compact) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = if (centeredAlign) TextAlign.Center else TextAlign.Start,
+                        )
+                    }
+                }
             }
         } else {
             /* 左对齐，贴住封面的左边线：这块是偏轴的（封面在左、歌词在右），居中会多出一条

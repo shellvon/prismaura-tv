@@ -515,6 +515,9 @@ internal fun AppearanceSettings(
     val themeTargets = remember(themes.size) { List(themes.size) { FocusRequester() } }
     val galleryTargets = remember { List(galleryStyles.size) { FocusRequester() } }
     val showCustomHue = customThemeUnlocked && theme == tv.prism.ui.CUSTOM_THEME_ID
+    val pageBodyW = LocalPageBodyWidth.current
+    val panelWidth = pageBodyW - (if (pageBodyW < 680.dp) 144.dp else 200.dp)
+    val stackPreviewCards = panelWidth < 410.dp
     SettingsCard("主题") {
         var customHueRowFocused by remember { mutableStateOf(false) }
         LaunchedEffect(showCustomHue) {
@@ -524,29 +527,60 @@ internal fun AppearanceSettings(
                 runCatching { themeTargets.first().requestFocus() }
             }
         }
-        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            themes.forEachIndexed { index, (id, label, subtitle) ->
-                val anchorMod = if (index == 0) Modifier.focusAnchor(entry) else Modifier
-                AuraThemeCard(
-                    label = label,
-                    subtitle = subtitle,
-                    colors = prismColors(id, customThemeHue),
-                    selected = theme == id,
-                    onClick = { updatePreference("theme", id) },
-                    modifier = Modifier.weight(1f)
-                        .then(anchorMod)
-                        .focusRequester(themeTargets[index])
-                        .focusProperties {
-                            left = if (index > 0) themeTargets[index - 1] else rail
-                            right = themeTargets.getOrNull(index + 1) ?: FocusRequester.Cancel
-                            up = pluginsFocus
-                            if (!showCustomHue) {
-                                down = galleryTargets[index.coerceAtMost(galleryTargets.lastIndex)]
+        if (stackPreviewCards) {
+            Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                themes.forEachIndexed { index, (id, label, subtitle) ->
+                    val anchorMod = if (index == 0) Modifier.focusAnchor(entry) else Modifier
+                    AuraThemeCard(
+                        label = label,
+                        subtitle = subtitle,
+                        colors = prismColors(id, customThemeHue),
+                        selected = theme == id,
+                        onClick = { updatePreference("theme", id) },
+                        horizontalCompact = true,
+                        modifier = Modifier.fillMaxWidth()
+                            .then(anchorMod)
+                            .focusRequester(themeTargets[index])
+                            .focusProperties {
+                                left = rail
+                                right = FocusRequester.Cancel
+                                up = if (index == 0) pluginsFocus else themeTargets[index - 1]
+                                if (index < themes.lastIndex) {
+                                    down = themeTargets[index + 1]
+                                } else if (!showCustomHue) {
+                                    down = galleryTargets.first()
+                                }
                             }
-                        }
-                        .then(entryUpScrollsBack)
-                        .rememberFocus(bodyFocusMemory),
-                )
+                            .then(if (index == 0) entryUpScrollsBack else Modifier)
+                            .rememberFocus(bodyFocusMemory),
+                    )
+                }
+            }
+        } else {
+            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                themes.forEachIndexed { index, (id, label, subtitle) ->
+                    val anchorMod = if (index == 0) Modifier.focusAnchor(entry) else Modifier
+                    AuraThemeCard(
+                        label = label,
+                        subtitle = subtitle,
+                        colors = prismColors(id, customThemeHue),
+                        selected = theme == id,
+                        onClick = { updatePreference("theme", id) },
+                        modifier = Modifier.weight(1f)
+                            .then(anchorMod)
+                            .focusRequester(themeTargets[index])
+                            .focusProperties {
+                                left = if (index > 0) themeTargets[index - 1] else rail
+                                right = themeTargets.getOrNull(index + 1) ?: FocusRequester.Cancel
+                                up = pluginsFocus
+                                if (!showCustomHue) {
+                                    down = galleryTargets[index.coerceAtMost(galleryTargets.lastIndex)]
+                                }
+                            }
+                            .then(entryUpScrollsBack)
+                            .rememberFocus(bodyFocusMemory),
+                    )
+                }
             }
         }
         if (showCustomHue) {
@@ -572,26 +606,56 @@ internal fun AppearanceSettings(
             }
         }
     }
-    SettingsCard("氛围画框", hint = "播放页点「画框」直接进入所选风格") {
-        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            galleryStyles.forEachIndexed { index, style ->
-                AuraGalleryStyleCard(
-                    styleId = style.id,
-                    label = style.label,
-                    subtitle = style.subtitle,
-                    selected = galleryStyle == style.id,
-                    onClick = { updatePreference("galleryStyle", style.id) },
-                    modifier = Modifier.weight(1f)
-                        .focusRequester(galleryTargets[index])
-                        .focusProperties {
-                            left = if (index > 0) galleryTargets[index - 1] else rail
-                            right = galleryTargets.getOrNull(index + 1) ?: FocusRequester.Cancel
-                            if (!showCustomHue) {
-                                up = themeTargets[index.coerceAtMost(themeTargets.lastIndex)]
+    SettingsCard("氛围画框", hint = if (stackPreviewCards) null else "播放页点「画框」直接进入所选风格") {
+        if (stackPreviewCards) {
+            Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                galleryStyles.forEachIndexed { index, style ->
+                    AuraGalleryStyleCard(
+                        styleId = style.id,
+                        label = style.label,
+                        subtitle = style.subtitle,
+                        selected = galleryStyle == style.id,
+                        onClick = { updatePreference("galleryStyle", style.id) },
+                        horizontalCompact = true,
+                        modifier = Modifier.fillMaxWidth()
+                            .focusRequester(galleryTargets[index])
+                            .focusProperties {
+                                left = rail
+                                right = FocusRequester.Cancel
+                                if (index > 0) {
+                                    up = galleryTargets[index - 1]
+                                } else if (!showCustomHue) {
+                                    up = themeTargets.last()
+                                }
+                                if (index < galleryStyles.lastIndex) {
+                                    down = galleryTargets[index + 1]
+                                }
                             }
-                        }
-                        .rememberFocus(bodyFocusMemory),
-                )
+                            .rememberFocus(bodyFocusMemory),
+                    )
+                }
+            }
+        } else {
+            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                galleryStyles.forEachIndexed { index, style ->
+                    AuraGalleryStyleCard(
+                        styleId = style.id,
+                        label = style.label,
+                        subtitle = style.subtitle,
+                        selected = galleryStyle == style.id,
+                        onClick = { updatePreference("galleryStyle", style.id) },
+                        modifier = Modifier.weight(1f)
+                            .focusRequester(galleryTargets[index])
+                            .focusProperties {
+                                left = if (index > 0) galleryTargets[index - 1] else rail
+                                right = galleryTargets.getOrNull(index + 1) ?: FocusRequester.Cancel
+                                if (!showCustomHue) {
+                                    up = themeTargets[index.coerceAtMost(themeTargets.lastIndex)]
+                                }
+                            }
+                            .rememberFocus(bodyFocusMemory),
+                    )
+                }
             }
         }
     }

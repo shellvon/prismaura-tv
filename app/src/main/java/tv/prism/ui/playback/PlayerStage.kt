@@ -3,10 +3,17 @@ package tv.prism.ui.playback
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -22,11 +29,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.tv.material3.Text
 import tv.prism.library.Song
 import tv.prism.lyrics.LyricStatus
 import tv.prism.sources.MusicPlatform
@@ -47,11 +58,17 @@ internal fun PlayerCoverAndIdentityStage(
     lyricPending: Boolean,
     lyricStatus: LyricStatus,
     centeredCover: Boolean,
+    portraitStack: Boolean,
+    compactLyricsHeader: Boolean,
+    compactIdentity: Boolean,
     playing: Boolean,
     motion: Boolean,
     occluded: Boolean = false,
     stageWidth: Dp,
     stageHeight: Dp,
+    stageTop: Dp,
+    availStageHeight: Dp,
+    effPadX: Dp,
     identityX: Dp,
     identityY: Dp,
     artSize: Dp,
@@ -103,6 +120,84 @@ internal fun PlayerCoverAndIdentityStage(
         val s = textSettleProgress()
         translationY = 10.dp.toPx() * (1f - s)
     }
+    val occludedSemantics = if (occluded) Modifier.clearAndSetSemantics {} else Modifier
+
+    // 1) Ultra-narrow portrait window WITH lyrics: compact horizontal track header above full-width RollingLyrics.
+    if (compactLyricsHeader) {
+        Row(
+            Modifier.offset { IntOffset(effPadX.roundToPx(), stageTop.roundToPx()) }
+                .fillMaxWidth()
+                .padding(end = effPadX * 2)
+                .height(52.dp)
+                .then(identityTextMotion)
+                .then(occludedSemantics),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CoverPlate(song, Modifier.size(48.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = c.foreground, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = listOfNotNull(artistName, qualityText.takeIf(String::isNotBlank)).joinToString(" · ")
+                if (sub.isNotBlank()) {
+                    Text(sub, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        return
+    }
+
+    // 2) Narrow portrait / split-screen WITHOUT lyrics: vertical centerpiece stack (cover above centered metadata).
+    if (portraitStack && centeredCover) {
+        Box(
+            Modifier.offset { IntOffset(0, stageTop.roundToPx()) }
+                .fillMaxWidth()
+                .height(availStageHeight)
+                .padding(horizontal = effPadX)
+                .then(occludedSemantics),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (auraAlpha > 0.01f) {
+                QuietBreathingAura(
+                    song = song,
+                    active = playing,
+                    intensity = auraAlpha * .82f,
+                    modifier = Modifier.size(artSize * 1.85f),
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                CoverPlate(
+                    song,
+                    Modifier.size(artSize).graphicsLayer {
+                        val pulse = if (quietBreathing && playing && motion && tier != AuraVisualTier.Lite) {
+                            1f + .014f * sin(breathPhase.floatValue) * auraAlpha
+                        } else 1f
+                        scaleX = pulse
+                        scaleY = pulse
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                IdentityText(
+                    title = title,
+                    artistName = artistName,
+                    stream = qualityText,
+                    platform = platform,
+                    status = if (lyricPending) "" else lyricStatus.message,
+                    stacked = true,
+                    textAlpha = textAlpha,
+                    quietCaption = quietCaption,
+                    playing = playing,
+                    compact = true,
+                    centeredAlign = true,
+                )
+            }
+        }
+        return
+    }
+
+    // 3) Standard landscape TV / tablet / wide car layout.
     val sleeveMotion = Modifier.graphicsLayer {
         val e = entranceProgress()
         val appear = (e / .34f).coerceIn(0f, 1f)
@@ -143,14 +238,20 @@ internal fun PlayerCoverAndIdentityStage(
         )
     }
 
-    val occludedSemantics = if (occluded) Modifier.clearAndSetSemantics {} else Modifier
     Box(Modifier.offset { IntOffset(identityX.roundToPx(), identityY.roundToPx()) }.size(artSize).then(sleeveMotion).then(occludedSemantics)) {
         CoverPlate(song, Modifier.fillMaxSize())
     }
     if (centeredCover) {
+        // Use the full available stage height rather than clipping to artSize so ultra-wide short
+        // car displays (e.g. 960x300 dp) never truncate the bottom quality or lyric status pill.
+        val boxHeight = maxOf(artSize, availStageHeight)
+        val boxTop = (identityY + artSize / 2 - boxHeight / 2).coerceAtLeast(stageTop)
         Box(
-            Modifier.offset { IntOffset((identityX + artSize + 40.dp).roundToPx(), identityY.roundToPx()) }
-                .width(lockupText).height(artSize).then(identityTextMotion).then(occludedSemantics),
+            Modifier.offset { IntOffset((identityX + artSize + 40.dp).roundToPx(), boxTop.roundToPx()) }
+                .width(lockupText)
+                .heightIn(min = artSize, max = boxHeight)
+                .then(identityTextMotion)
+                .then(occludedSemantics),
             contentAlignment = Alignment.CenterStart,
         ) {
             IdentityText(
@@ -160,6 +261,7 @@ internal fun PlayerCoverAndIdentityStage(
                 stacked = true, textAlpha = textAlpha,
                 quietCaption = quietCaption,
                 playing = playing,
+                compact = compactIdentity,
             )
         }
     } else {

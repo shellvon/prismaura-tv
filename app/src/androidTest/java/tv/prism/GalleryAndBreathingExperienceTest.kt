@@ -21,7 +21,10 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,12 +64,20 @@ import tv.prism.library.Song
 import tv.prism.lyrics.LyricLine
 import tv.prism.lyrics.LyricStatus
 import tv.prism.playback.ActiveQueue
+import tv.prism.playback.PlaybackMode
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.ResumeStore
+import tv.prism.ui.DeviceProfile
+import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.playback.AmbientGallery
 import tv.prism.ui.playback.GalleryStyle
 import tv.prism.ui.playback.Immersion
+import tv.prism.ui.playback.PrismPlayer
 import tv.prism.ui.playback.lyricSizes
+import tv.prism.ui.settings.AppearanceSettings
+import tv.prism.ui.widgets.FocusAnchor
+import tv.prism.ui.widgets.HomeSourceGuide
+import tv.prism.ui.widgets.LocalPageBodyWidth
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.prismColors
 import java.io.ByteArrayOutputStream
@@ -407,29 +418,25 @@ class GalleryAndBreathingExperienceTest {
             val railBounds = Rect().also(railNode::getBoundsInScreen)
             assertTrue("Rail must have valid width: $railBounds", railBounds.width() > 200)
 
-            // Inject a sub-30ms fast horizontal swipe from 18% -> 52% -> 78% of rail width.
+            // Inject a sub-30ms swipe where MOVE stops at 52% and ACTION_UP jumps directly to 78% (P1-1)!
             val startX = railBounds.left + railBounds.width() * 0.18f
             val midX = railBounds.left + railBounds.width() * 0.52f
             val endX = railBounds.left + railBounds.width() * 0.78f
             val railY = railBounds.exactCenterY()
             val downAt = SystemClock.uptimeMillis()
             injectTouch(downAt, downAt, MotionEvent.ACTION_DOWN, startX, railY)
-            injectTouch(downAt, downAt + 8L, MotionEvent.ACTION_MOVE, midX, railY)
-            injectTouch(downAt, downAt + 16L, MotionEvent.ACTION_MOVE, endX, railY)
-            injectTouch(downAt, downAt + 24L, MotionEvent.ACTION_UP, endX, railY)
+            injectTouch(downAt, downAt + 10L, MotionEvent.ACTION_MOVE, midX, railY)
+            injectTouch(downAt, downAt + 20L, MotionEvent.ACTION_UP, endX, railY)
 
-            val expectedSeekMs = (180_000L * 0.78).toLong() // 140_400ms
-            await("fast 24ms drag commits target ~78% ($expectedSeekMs ms)") {
+            val expectedSeekMs = (180_000L * 0.78).toLong() // 140_400ms (vs 52% = 93_600ms)
+            await("fast drag commits terminal ACTION_UP coordinate ~78% ($expectedSeekMs ms)") {
                 true.takeIf { abs(activity.positionMs - expectedSeekMs) <= 6_500L }
             }
-            instrumentation.setInTouchMode(false)
-            instrumentation.waitForIdleSync()
 
-            // Restore D-pad focus to 画框 and verify live hint sync when Phone H5 changes galleryStyle!
-            val galleryBtn = await("gallery button focusable") {
-                nodes().firstOrNull { it.contentDescription?.toString() == "画框" && it.isFocusable }
-            }
-            assertTrue(galleryBtn.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            // Send hardware D-pad Up -> Right to natively exit touch mode back into TV remote focus on 画框!
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            label("沉浸", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
             label("画框", focused = true)
             label("氛围画框 · 黑胶唱机")
 
@@ -699,5 +706,252 @@ class GalleryAndBreathingExperienceTest {
             assertFalse(activity.swallowedBackDown)
         }
         assertEquals("Second focus-loss BACK must not be eaten", 2, backCount.get())
+    }
+
+    @Test
+    fun carNarrowUltraWideAndTouchFullVisualLayoutsStayCompleteAndActionable() = runBlocking<Unit> {
+        val activity = startIsolated()
+        await("appReady") { true.takeIf { activity.appReady } }
+
+        val symSong = Song(
+            "local",
+            JSONObject()
+                .put("id", "sym-9")
+                .put("title", "第九交响曲")
+                .put("artist", "伦敦交响乐团 / 伦敦交响合唱团 / 维也纳爱乐乐团")
+                .put("duration", 180),
+            "本地音乐",
+        )
+        val scene = mutableStateOf("car_320_player")
+        val touchPlaying = mutableStateOf(true)
+        val touchNextCount = AtomicInteger(0)
+        val clockState = mutableLongStateOf(30_000L)
+
+        instrumentation.runOnMainSync {
+            activity.setContent {
+                val base = LocalDensity.current
+                val touchCarProfile = DeviceProfile(isTv = false, touchFirst = true)
+                CompositionLocalProvider(
+                    LocalDeviceProfile provides touchCarProfile,
+                    LocalPrismColors provides prismColors("gold"),
+                ) {
+                    MaterialTheme {
+                        when (scene.value) {
+                            "car_320_player" -> Box(Modifier.size(320.dp, 480.dp)) {
+                                PrismPlayer(
+                                    song = symSong,
+                                    lyrics = emptyList(),
+                                    lyricStatus = LyricStatus.Empty("纯音乐 · 暂无歌词"),
+                                    position = { 30_000L },
+                                    duration = 180_000L,
+                                    playing = false,
+                                    playMode = PlaybackMode.SEQUENTIAL,
+                                    favorite = false,
+                                    quality = "standard",
+                                    playingQuality = "standard",
+                                    queueIndex = 0,
+                                    queueSize = 1,
+                                    phase = PlaybackPhase.Ready,
+                                    playbackDetail = "",
+                                    streamFormat = "AAC · 44.1 kHz · 320 kbps",
+                                    streamSeekable = true,
+                                    hasMv = true,
+                                    readPosition = { 30_000L },
+                                    onScreenOff = {},
+                                    onBack = {},
+                                    onPlay = {},
+                                    onPrevious = {},
+                                    onNext = {},
+                                    onShuffle = {},
+                                    onFavorite = {},
+                                    onQueue = {},
+                                    onMv = {},
+                                    onSeek = {},
+                                    onSongMenu = { _, _ -> },
+                                )
+                            }
+                            "car_960x300_player" -> Box(Modifier.size(960.dp, 300.dp)) {
+                                PrismPlayer(
+                                    song = symSong,
+                                    lyrics = emptyList(),
+                                    lyricStatus = LyricStatus.Empty("纯音乐 · 暂无歌词"),
+                                    position = { 30_000L },
+                                    duration = 180_000L,
+                                    playing = false,
+                                    playMode = PlaybackMode.SEQUENTIAL,
+                                    favorite = false,
+                                    quality = "standard",
+                                    playingQuality = "standard",
+                                    queueIndex = 0,
+                                    queueSize = 1,
+                                    phase = PlaybackPhase.Ready,
+                                    playbackDetail = "",
+                                    streamFormat = "AAC · 44.1 kHz · 320 kbps",
+                                    streamSeekable = true,
+                                    hasMv = false,
+                                    readPosition = { 30_000L },
+                                    onScreenOff = {},
+                                    onBack = {},
+                                    onPlay = {},
+                                    onPrevious = {},
+                                    onNext = {},
+                                    onShuffle = {},
+                                    onFavorite = {},
+                                    onQueue = {},
+                                    onMv = {},
+                                    onSeek = {},
+                                    onSongMenu = { _, _ -> },
+                                )
+                            }
+                            "car_360_home_guide" -> Box(Modifier.size(340.dp, 600.dp)) {
+                                HomeSourceGuide(
+                                    installed = false,
+                                    actionModifier = Modifier,
+                                    helpModifier = Modifier,
+                                    onAdd = {},
+                                    onHelp = {},
+                                )
+                            }
+                            "car_400_settings" -> CompositionLocalProvider(LocalPageBodyWidth provides 352.dp) {
+                                Column(
+                                    Modifier.size(220.dp, 540.dp).verticalScroll(rememberScrollState()),
+                                ) {
+                                    val entry = remember { FocusAnchor() }
+                                    val rail = remember { FocusRequester() }
+                                    val nav = remember { FocusRequester() }
+                                    val mem = remember { mutableStateOf<FocusRequester?>(null) }
+                                    AppearanceSettings(
+                                        theme = "gold",
+                                        customThemeUnlocked = false,
+                                        customThemeHue = 195,
+                                        galleryStyle = "vinyl",
+                                        reduceMotion = false,
+                                        oledPixelShift = true,
+                                        playerIdleEnabled = false,
+                                        playerIdleMinutes = 5,
+                                        playerIdleAction = "gallery",
+                                        entry = entry,
+                                        rail = rail,
+                                        pluginsFocus = nav,
+                                        entryUpScrollsBack = Modifier,
+                                        edgeToRail = Modifier,
+                                        bodyFocusMemory = mem,
+                                        updatePreference = { _, _ -> },
+                                    )
+                                }
+                            }
+                            "car_400_arch_gallery" -> CompositionLocalProvider(
+                                LocalDensity provides Density(base.density, fontScale = 1.15f),
+                            ) {
+                                Box(Modifier.size(400.dp, 480.dp)) {
+                                    val focus = remember { FocusRequester() }
+                                    AmbientGallery(
+                                        song = symSong,
+                                        lyrics = emptyList(),
+                                        lyricStatus = LyricStatus.Empty(),
+                                        active = -1,
+                                        clock = clockState,
+                                        duration = 180_000L,
+                                        playing = touchPlaying.value,
+                                        phase = PlaybackPhase.Ready,
+                                        level = 0,
+                                        barVisible = true,
+                                        motion = false,
+                                        focus = focus,
+                                        onPlay = { touchPlaying.value = !touchPlaying.value },
+                                        onPrevious = {},
+                                        onNext = { touchNextCount.incrementAndGet() },
+                                        touchUi = true,
+                                        onInteraction = {},
+                                        seekHint = "",
+                                        message = "",
+                                        canSeek = true,
+                                        oledPixelShift = false,
+                                        galleryStyle = GalleryStyle.Architect.id,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val density = context.resources.displayMetrics.density
+        // A) 320x480 ultra-narrow player: triangle logo only (no "PrismAura" text), 画框 & 更多 unclipped, full metadata visible!
+        val galleryIcon = label("画框")
+        val moreDots = label("更多")
+        assertTrue("PrismAura wordmark should collapse to triangle mark on 320dp", nodes().none { it.text?.toString() == "PrismAura" })
+        val galleryRect = Rect().also(galleryIcon::getBoundsInScreen)
+        val moreRect = Rect().also(moreDots::getBoundsInScreen)
+        val minCirclePx = (32 * density).roundToInt()
+        assertTrue("320dp top 画框 button must not be clipped: $galleryRect", galleryRect.width() >= minCirclePx)
+        assertTrue("320dp bottom 更多 button must not be crushed: $moreRect", moreRect.width() >= minCirclePx)
+        label("第九交响曲")
+        label("AAC 320 kbps")
+        label("纯音乐 · 静听此刻")
+
+        // B) 960x300 ultra-wide short car player: quiet status pill must stay visible above progress rail!
+        instrumentation.runOnMainSync { scene.value = "car_960x300_player" }
+        instrumentation.waitForIdleSync()
+        await("960x300 layout settled") {
+            val rail = nodes().firstOrNull { it.contentDescription?.toString() == "播放进度" }
+            val r = rail?.let { Rect().also(it::getBoundsInScreen) }
+            true.takeIf { r != null && r.width() > (500 * density).roundToInt() }
+        }
+        val wideQuiet = label("纯音乐 · 静听此刻")
+        val wideRail = label("播放进度")
+        val wideQuietRect = Rect().also(wideQuiet::getBoundsInScreen)
+        val wideRailRect = Rect().also(wideRail::getBoundsInScreen)
+        assertTrue(
+            "960x300 status pill ($wideQuietRect) must not be clipped or overlap rail ($wideRailRect)",
+            wideQuietRect.height() >= (12 * density).roundToInt() && wideQuietRect.bottom <= wideRailRect.top,
+        )
+
+        // C) 340dp narrow HomeSourceGuide: both onboarding CTA buttons must render full width without vanishing!
+        instrumentation.runOnMainSync { scene.value = "car_360_home_guide" }
+        instrumentation.waitForIdleSync()
+        label("先添加音源，开始听歌")
+        val addBtn = label("添加音源")
+        val helpBtn = label("我还没有音源")
+        assertTrue("添加音源 button must be wide & unclipped", Rect().also(addBtn::getBoundsInScreen).width() >= (64 * density).roundToInt())
+        assertTrue("我还没有音源 button must remain visible & unclipped", Rect().also(helpBtn::getBoundsInScreen).width() >= (80 * density).roundToInt())
+
+        // D) 400dp narrow AppearanceSettings: stacked horizontal preview rows show full titles!
+        instrumentation.runOnMainSync { scene.value = "car_400_settings" }
+        instrumentation.waitForIdleSync()
+        val goldNode = label("极夜暖金")
+        val vinylNode = label("黑胶唱机")
+        label("静夜画报")
+        assertFalse("Stacked theme label must not truncate to ellipsis", goldNode.text?.toString().orEmpty().contains("…"))
+        assertFalse("Stacked gallery label must not truncate to ellipsis", vinylNode.text?.toString().orEmpty().contains("…"))
+
+        // E) 400dp @ 115% Architect gallery + Touch transport controls (P2-2, P2-4, P2-5)!
+        instrumentation.runOnMainSync { scene.value = "car_400_arch_gallery" }
+        instrumentation.waitForIdleSync()
+        val archTitle = label("第九交响曲")
+        assertTrue(
+            "400dp @ 115% Architect title must remain wide & readable",
+            Rect().also(archTitle::getBoundsInScreen).width() >= (72 * density).roundToInt(),
+        )
+        assertTrue(
+            "Touch gallery must not display remote D-pad hint",
+            nodes().none { it.text?.toString().orEmpty().contains("↑ ↓ 切歌") },
+        )
+        val pauseDeckBtn = label("暂停")
+        val nextDeckBtn = label("下一首")
+        val pauseCenter = Rect().also(pauseDeckBtn::getBoundsInScreen)
+        val tapTime = SystemClock.uptimeMillis()
+        injectTouch(tapTime, tapTime, MotionEvent.ACTION_DOWN, pauseCenter.exactCenterX(), pauseCenter.exactCenterY())
+        injectTouch(tapTime, tapTime + 15L, MotionEvent.ACTION_UP, pauseCenter.exactCenterX(), pauseCenter.exactCenterY())
+        await("Touch pause button pauses playback in AmbientGallery") { true.takeIf { !touchPlaying.value } }
+        label("已暂停 · 轻点继续")
+
+        val nextCenter = Rect().also(nextDeckBtn::getBoundsInScreen)
+        val tapNext = SystemClock.uptimeMillis()
+        injectTouch(tapNext, tapNext, MotionEvent.ACTION_DOWN, nextCenter.exactCenterX(), nextCenter.exactCenterY())
+        injectTouch(tapNext, tapNext + 15L, MotionEvent.ACTION_UP, nextCenter.exactCenterX(), nextCenter.exactCenterY())
+        await("Touch next button advances track in AmbientGallery") { true.takeIf { touchNextCount.get() == 1 } }
+        assertEquals(1, touchNextCount.get())
     }
 }
