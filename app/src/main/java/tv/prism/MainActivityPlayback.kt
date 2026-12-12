@@ -327,6 +327,7 @@ internal fun MainActivity.removeQueueItemImpl(index: Int) {
             leavePersonalRadar()
             queueIndex = queue.lastIndex
             ActiveQueue.source = null
+            lyricSongKey = ""
             lyrics = emptyList(); lyricStatus = LyricStatus.Empty()
             positionMs = 0; durationMs = 0
             playbackPhase = PlaybackPhase.Idle
@@ -407,6 +408,9 @@ internal fun MainActivity.playAtImpl(
         recovery?.ready?.cancel(); recovery = null; recoveryMemory = null
         resolving?.cancel(); resolvePlayIntent.clear(); streamSwap?.cancel()
         qualitySwap = null; qualitySwitching = ""
+        // Clear preloadedNext before seekTo so a synchronous onMediaItemTransition(REASON_SEEK)
+        // never adopts the same preloaded track twice alongside the explicit call below.
+        preloadedNext = null
         player.seekTo(preloadedIdx, 0L)
         if (!player.playWhenReady) player.play()
         adoptPreloadedTransition(preloadedHit, player.duration.coerceAtLeast(0L), expectedQueueIndex = index)
@@ -445,6 +449,7 @@ internal fun MainActivity.playAtImpl(
     resetStream(player)
     stallWatchdog.reset(song.key, clearRetries = true)
     if (preloadedHit?.lyricResolved != true) {
+        lyricSongKey = ""
         lyrics = emptyList()
         lyricStatus = LyricStatus.Loading
     }
@@ -479,10 +484,11 @@ internal fun MainActivity.playAtImpl(
             player.prepare()
             loadedKey = song.key
             if (autoplay && activeMv == null) player.play()
-            val hasEmbeddedLyric = song.data.optString("rawLrc").isNotBlank() || song.data.optString("lrc").isNotBlank()
+            val hasEmbeddedLyric = inlineSuppliedLyric(song).isNotBlank()
             if (hasEmbeddedLyric || enabledExternalLyricSources().isNotEmpty()) {
                 loadLyrics(null, song)
             } else {
+                lyricSongKey = song.key
                 lyricStatus = LyricStatus.Empty("本地文件暂无歌词", local = true)
             }
             reportPlayback(when {

@@ -229,7 +229,7 @@ internal fun RollingLyrics(
             }
         }
     }
-    val targetIndex by remember(cues, position, motion) {
+    val targetIndex by remember(cues, lyrics, position, motion) {
         derivedStateOf(structuralEqualityPolicy()) {
             val gap = cues[playingCueIndex] as? LyricCue.Gap
             // Let the dots grow and hold in place. Move the lyrics only as they shrink away.

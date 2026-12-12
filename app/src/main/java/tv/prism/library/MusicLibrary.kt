@@ -143,6 +143,19 @@ data class LibraryState(
         .thenByDescending { it.first.lastPlayed }).take(20).map { it.first.song }
 }
 
+/** Process-wide MusicLibrary singleton so Activity recreation never creates competing writers on music-library.json. */
+object AppLibrary {
+    private var instance: MusicLibrary? = null
+
+    fun get(context: Context): MusicLibrary = synchronized(this) {
+        instance ?: MusicLibrary(context.applicationContext).also { instance = it }
+    }
+
+    internal fun resetForTesting() = synchronized(this) {
+        instance = null
+    }
+}
+
 /** MusicFree's original item JSON must survive storage because plugins may add their own fields. */
 class MusicLibrary(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "music-library.json"))

@@ -245,6 +245,7 @@ internal fun MainActivity.ensureRadioTailImpl(force: Boolean = false): Job? {
             }
             if (added.isNotEmpty()) {
                 val drop = (queueIndex - 15).coerceAtLeast(0)
+                if (drop > 0) clearPreload()
                 queue = queue.drop(drop) + added; queueIndex -= drop
                 radioStatus = if (failed) "发现内容暂不可用，继续收听熟悉的旋律" else "熟悉的旋律，穿插一些新发现"
                 saveResume()
@@ -339,6 +340,7 @@ internal fun MainActivity.ensurePersonalRadarTailImpl(force: Boolean = false): J
                             .filter { it in queue.indices && it != queueIndex }
                             .distinct()
                             .sortedDescending()
+                        if (staleIndices.isNotEmpty()) clearPreload()
                         staleIndices.forEach { removeIdx ->
                             ActiveQueue.removeAt(removeIdx)
                             if (removeIdx < queueIndex) queueIndex -= 1
@@ -347,6 +349,7 @@ internal fun MainActivity.ensurePersonalRadarTailImpl(force: Boolean = false): J
                     queue = queue + batchToAppend
                 } else {
                     val drop = (queueIndex - 15).coerceAtLeast(0)
+                    if (drop > 0) clearPreload()
                     queue = queue.drop(drop) + batchToAppend
                     queueIndex -= drop
                 }

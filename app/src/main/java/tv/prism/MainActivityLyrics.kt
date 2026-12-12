@@ -78,6 +78,15 @@ internal suspend fun MainActivity.resolveLyricsForTrack(
     }
 }
 
+internal fun inlineSuppliedLyric(song: Song): String {
+    val raw = song.data.optString("rawLrc").trim()
+    if (raw.isNotBlank()) return raw
+    val lrc = song.data.optString("lrc").trim()
+    if (lrc.isBlank()) return ""
+    if (lrc.startsWith("http://", ignoreCase = true) || lrc.startsWith("https://", ignoreCase = true)) return ""
+    return lrc
+}
+
 internal fun MainActivity.applyPreloadedLyrics(pre: PreloadedTrack) {
     if (pre.lyricResolved) {
         lyricJob?.cancel()
@@ -89,6 +98,7 @@ internal fun MainActivity.applyPreloadedLyrics(pre: PreloadedTrack) {
             lyricProbes = emptyMap()
             lyricProbeKey = ""
         }
+        lyricSongKey = pre.streamSong.key
         lyrics = pre.parsedLyrics
         lyricSourceLabel = pre.lyrics?.source.orEmpty()
         lyricActiveSource = pre.lyrics?.sourceId.orEmpty()
@@ -101,6 +111,7 @@ internal fun MainActivity.applyPreloadedLyrics(pre: PreloadedTrack) {
 internal fun MainActivity.loadLyricsImpl(plugin: Plugin?, song: Song) {
     lyricJob?.cancel()
     val token = ++lyricToken
+    lyricSongKey = song.key
     if (lyricOverrideKey != song.key) { lyricSourceOverride = null; lyricOverrideKey = song.key }
     if (lyricProbeKey != song.key) {
         lyricProbeJob?.cancel()
@@ -115,7 +126,7 @@ internal fun MainActivity.loadLyricsImpl(plugin: Plugin?, song: Song) {
         try {
             val externalSources = enabledExternalLyricSources()
             val override = lyricSourceOverride?.takeIf { it == LyricSources.PLUGIN || it in externalSources }
-            val supplied = song.data.optString("rawLrc").ifBlank { song.data.optString("lrc") }
+            val supplied = inlineSuppliedLyric(song)
             val payload = when {
                 override == LyricSources.PLUGIN -> {
                     if (supplied.isNotBlank()) {
@@ -195,7 +206,7 @@ private suspend fun MainActivity.pluginLyric(
     song: Song,
     priority: CallPriority = CallPriority.PLAYBACK,
 ): LyricPayload? {
-    val supplied = song.data.optString("rawLrc").ifBlank { song.data.optString("lrc") }
+    val supplied = inlineSuppliedLyric(song)
     if (supplied.isNotBlank()) return LyricPayload(supplied,
         source = LyricSources.label(LyricSources.PLUGIN), sourceId = LyricSources.PLUGIN)
     if (!plugin.capabilities.has("lyric")) return null
@@ -257,6 +268,7 @@ internal fun MainActivity.selectLyricSourceImpl(source: String?) {
     if (cached == null) { loadLyrics(plugin, song); return }
     lyricJob?.cancel()
     val token = ++lyricToken
+    lyricSongKey = song.key
     lyricJob = lifecycleScope.launch {
         lyrics = emptyList()
         lyricSourceLabel = ""
@@ -293,7 +305,7 @@ internal fun MainActivity.probeLyricSourcesImpl() {
     val pending = lyricProbes.filterValues { it.state == LyricProbeState.LOADING }.keys
     lyricProbeJob = lifecycleScope.launch {
         if (LyricSources.PLUGIN in pending) launch {
-            val supplied = song.data.optString("rawLrc").ifBlank { song.data.optString("lrc") }
+            val supplied = inlineSuppliedLyric(song)
             val probe = if (supplied.isNotBlank()) {
                 LyricProbe(
                     LyricProbeState.READY,

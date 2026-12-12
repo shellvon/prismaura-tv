@@ -105,8 +105,12 @@ internal fun MainActivity.PrismApp() {
     }
 
     val track = queue.getOrNull(queueIndex)
-    val visibleLyrics = remember(lyrics, hideHeading, track) {
-        if (hideHeading && track != null) lyrics.withoutOpeningHeading(track.title, track.artist) else lyrics
+    val activePlaybackSong = playbackSong()
+    val lyricsMatchCurrentTrack = lyricSongKey.isEmpty() || activePlaybackSong == null || lyricSongKey == activePlaybackSong.key
+    val visibleLyrics = remember(lyrics, hideHeading, track, lyricsMatchCurrentTrack) {
+        if (!lyricsMatchCurrentTrack) emptyList()
+        else if (hideHeading && track != null) lyrics.withoutOpeningHeading(track.title, track.artist)
+        else lyrics
     }
     var observedPlugins by remember { mutableStateOf(plugins) }
     var observedLibrary by remember { mutableStateOf(library) }

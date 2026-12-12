@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 import tv.prism.diagnostics.AudioFormatSnapshot
 import tv.prism.diagnostics.DiagnosticEventCategory
 import tv.prism.diagnostics.RuntimeDiagnostics
-import tv.prism.library.MusicLibrary
+import tv.prism.library.AppLibrary
 import tv.prism.lyrics.LyricCalibration
 import tv.prism.playback.ACTION_OPEN_PLAYER
 import tv.prism.playback.ActiveQueue
@@ -123,6 +123,7 @@ internal fun MainActivity.createPlayerListener(): Player.Listener = object : Pla
         }
     }
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (!ActiveQueue.isActiveHost(hostId)) return
         seekHold.clear()
         val pre = preloadedNext
         if (pre != null && mediaItem?.mediaId == pre.item.mediaId &&
@@ -177,6 +178,7 @@ internal fun MainActivity.handleSessionIntent(intent: Intent?) {
 }
 
 internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
+    ActiveQueue.claimHost(hostId)
     appReady = false
     pendingOpenPlayer = false
     if (savedInstanceState == null) handleSessionIntent(intent)
@@ -188,7 +190,7 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
     pinnedSources = PinnedSources(this)
     val restoreQueue = queue.isEmpty()
     val localLoad = if (isLibraryInitialized) null else lifecycleScope.async(Dispatchers.IO) {
-        MusicLibrary(applicationContext) to if (restoreQueue) resumeStore.read() else null
+        AppLibrary.get(applicationContext) to if (restoreQueue) resumeStore.read() else null
     }
     AppPreferences.purgeLegacyDisplayPreferences(this)
     applyAppPreferences(AppPreferences.load(this), onPartyChanged = false)
@@ -302,6 +304,7 @@ internal fun MainActivity.startPlaybackAndMaintenanceImpl() {
         var nextResumeSave = SystemClock.elapsedRealtime() + 15_000L
         while (isActive) {
             val p = controller
+            val activeHost = ActiveQueue.isActiveHost(hostId)
             /* While a restored track is still being prepared, the controller reports 0 and
                would overwrite the saved position with it. */
             if (p != null && ActiveQueue.attempt.accepts(p.currentMediaItem?.mediaId)) {
@@ -310,14 +313,16 @@ internal fun MainActivity.startPlaybackAndMaintenanceImpl() {
                 if (duration > 0 && playbackState == Player.STATE_READY && qualitySwap?.replaced != true && recovery?.ready == null) {
                     if (durationMs != duration) durationMs = duration
                 }
-                if (ActiveQueue.radio && p.isPlaying) ensureRadioTail()
-                if (ActiveQueue.personalRadar != null && p.isPlaying) ensurePersonalRadarTail()
-                checkPlaybackStall(p)
-                maybePreloadNext(p)
+                if (activeHost) {
+                    if (ActiveQueue.radio && p.isPlaying) ensureRadioTail()
+                    if (ActiveQueue.personalRadar != null && p.isPlaying) ensurePersonalRadarTail()
+                    checkPlaybackStall(p)
+                    maybePreloadNext(p)
+                }
             }
-            sampleListen(p)
+            if (activeHost) sampleListen(p)
             val now = SystemClock.elapsedRealtime()
-            if (now >= nextResumeSave) {
+            if (activeHost && now >= nextResumeSave) {
                 saveResume()
                 nextResumeSave = now + 15_000L
             }
@@ -392,7 +397,7 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
             }
 
             override fun onCustomCommand(controller: MediaController, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
-                if (activity.controller === controller) {
+                if (activity.controller === controller && ActiveQueue.isActiveHost(hostId)) {
                     when (command.customAction) {
                         playbackAttemptCommand.customAction -> onAttemptEvent(args)
                         playbackSessionStepCommand.customAction -> {
@@ -462,6 +467,7 @@ internal fun MainActivity.pauseSessionOnStop() {
 }
 
 internal fun MainActivity.tearDownOnDestroy() {
+    ActiveQueue.releaseHost(hostId)
     radioJob?.cancel(); radioAdvanceJob?.cancel()
     personalRadarJob?.cancel(); personalRadarAdvanceJob?.cancel()
     if (isAppUpdatesInitialized) { updateJob?.cancel(); appUpdates.cancelNetwork() }

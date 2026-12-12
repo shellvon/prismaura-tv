@@ -77,4 +77,27 @@ class PlaybackHttpAndIntentUnitTest {
         assertEquals(0L, HttpUtil.getDocumentSize("bytes */0"))
         assertEquals(C.LENGTH_UNSET.toLong(), HttpUtil.getDocumentSize("bytes */*"))
     }
+
+    @Test
+    fun activeQueueSingleHostOwnershipSupersedesOlderHostAndIgnoresStaleRelease() {
+        val hostA = ActiveQueue.nextHostId()
+        val hostB = ActiveQueue.nextHostId()
+        assertTrue(hostB > hostA)
+
+        ActiveQueue.claimHost(hostA)
+        assertTrue(ActiveQueue.isActiveHost(hostA))
+        assertFalse(ActiveQueue.isActiveHost(hostB))
+
+        // A newly created or resumed Activity claims ownership; the older instance must yield immediately.
+        ActiveQueue.claimHost(hostB)
+        assertFalse(ActiveQueue.isActiveHost(hostA))
+        assertTrue(ActiveQueue.isActiveHost(hostB))
+
+        // Older Activity's onDestroy must never clear the newer Activity's ownership.
+        ActiveQueue.releaseHost(hostA)
+        assertTrue(ActiveQueue.isActiveHost(hostB))
+
+        ActiveQueue.releaseHost(hostB)
+        assertFalse(ActiveQueue.isActiveHost(hostB))
+    }
 }

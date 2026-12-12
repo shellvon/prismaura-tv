@@ -296,4 +296,137 @@ class PreReleaseAuditPlaybackTest {
         assertEquals("After B exhausts its remaining tiers, SourceRecovery must race back to healthy Primary A instead of marching to slow C", pluginA.id, second!!.plugin.id)
         assertTrue("Expected recovery to Primary A in < 1500ms without waiting for C's 2500ms search, took ${elapsedMs}ms", elapsedMs < 1_500L)
     }
+
+    @Test
+    fun relaunchingMainActivityWhilePlayingKeepsSingleHostAndUpdatesLyricsOnAutoAdvance() = runBlocking {
+        val shortWave = pcm16Wave(seconds = 3)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/s1.wav", "/s2.wav" -> MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "audio/wav")
+                    .setBody(Buffer().write(shortWave))
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val store = isolatedStorage()
+        val repo = Plugins(store, PluginClient(context))
+        val url1 = server.url("/s1.wav").toString()
+        val url2 = server.url("/s2.wav").toString()
+        repo.importSource(
+            """
+            module.exports = {
+              platform: 'LyricSwitchSource',
+              version: '1.0.0',
+              async getMediaSource(item) {
+                return { url: item.id === 's1' ? '$url1' : '$url2' };
+              },
+              async getLyric(item) {
+                return { rawLrc: item.id === 's1' ? '[00:00.10]第一首歌词' : '[00:00.10]第二首歌词' };
+              }
+            };
+            """.trimIndent(),
+        )
+        val plugin = repo.state.value.plugins.first { it.name == "LyricSwitchSource" }
+        val song1 = plugin.song(JSONObject().put("id", "s1").put("title", "第一首").put("artist", "歌手甲").put("duration", 3))
+        val song2 = plugin.song(JSONObject().put("id", "s2").put("title", "第二首").put("artist", "歌手乙").put("duration", 3))
+
+        val activity = instrumentation.startActivitySync(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        suspend fun await(label: String, check: () -> Boolean) {
+            withTimeout(20_000) {
+                while (true) {
+                    var ok = false
+                    instrumentation.runOnMainSync { ok = check() }
+                    if (ok) return@withTimeout
+                    delay(50)
+                }
+            }
+        }
+        await("controller connected") { activity.controller != null && activity.appReady }
+        val originalPlugins = activity.plugins
+        val originalLibrary = activity.library
+        val originalResume = activity.resumeStore
+        val originalPinned = activity.pinnedSources
+        val originalFallback = activity.autoSourceFallback
+        val originalLrclib = activity.lyricLrclib
+        val originalKugou = activity.lyricKugou
+        val originalNetease = activity.lyricNetease
+        try {
+            val isolatedLib = MusicLibrary(store)
+            instrumentation.runOnMainSync {
+                activity.plugins = repo
+                activity.library = isolatedLib
+                activity.resumeStore = ResumeStore(store)
+                activity.pinnedSources = PinnedSources(store)
+                activity.setAutoSourceFallback(false, false)
+                activity.lyricLrclib = false
+                activity.lyricKugou = false
+                activity.lyricNetease = false
+                activity.playQueue(listOf(song1, song2), index = 0)
+            }
+            await("song1 playing with song1 lyrics") {
+                activity.loadedKey == song1.key &&
+                    activity.lyricSongKey == song1.key &&
+                    activity.lyrics.any { it.text.contains("第一首歌词") }
+            }
+
+            // Simulate launcher / media-card re-launching MainActivity without FLAG_ACTIVITY_SINGLE_TOP.
+            // With singleTask, Android must deliver onNewIntent to the existing instance instead of stacking a duplicate host.
+            context.startActivity(
+                Intent(context, MainActivity::class.java)
+                    .setAction(tv.prism.playback.ACTION_OPEN_PLAYER)
+                    .putExtra(tv.prism.playback.EXTRA_OPEN_PLAYER, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            await("singleTask delivers onNewIntent without creating a second MainActivity") {
+                val monitor = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                val alive = listOf(
+                    androidx.test.runner.lifecycle.Stage.CREATED,
+                    androidx.test.runner.lifecycle.Stage.STARTED,
+                    androidx.test.runner.lifecycle.Stage.RESUMED,
+                    androidx.test.runner.lifecycle.Stage.PAUSED,
+                    androidx.test.runner.lifecycle.Stage.STOPPED,
+                ).flatMap { monitor.getActivitiesInStage(it) }.filterIsInstance<MainActivity>()
+                activity.playerOpen && alive.size == 1 && alive.single() === activity
+            }
+            assertTrue("Active host ownership must stay with the sole MainActivity", ActiveQueue.isActiveHost(activity.hostId))
+
+            // Let song1 finish naturally (3s WAV) and auto-advance to song2; lyrics and recent must both update.
+            await("song2 auto-advances with song2 lyrics") {
+                activity.queueIndex == 1 &&
+                    activity.loadedKey == song2.key &&
+                    activity.lyricSongKey == song2.key &&
+                    activity.lyrics.any { it.text.contains("第二首歌词") } &&
+                    activity.lyrics.none { it.text.contains("第一首歌词") }
+            }
+            await("both songs recorded in recent") {
+                val keys = isolatedLib.state.value.recent.map { it.key }
+                song1.key in keys && song2.key in keys
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                activity.pauseRecoveryIfPending()
+                activity.exitingAfterResumeSave = true
+                activity.resetStream(activity.controller)
+                activity.playbackPhase = PlaybackPhase.Idle
+                activity.queue = emptyList()
+                activity.queueIndex = -1
+                activity.plugins = originalPlugins
+                activity.library = originalLibrary
+                activity.resumeStore = originalResume
+                activity.pinnedSources = originalPinned
+                activity.setAutoSourceFallback(originalFallback, false)
+                activity.lyricLrclib = originalLrclib
+                activity.lyricKugou = originalKugou
+                activity.lyricNetease = originalNetease
+                activity.finish()
+            }
+            server.shutdown()
+        }
+    }
 }

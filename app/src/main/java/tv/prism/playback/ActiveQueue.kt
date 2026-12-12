@@ -67,6 +67,22 @@ internal object ActiveQueue {
     var listenCounted = false
     var radioRecent: List<String> = emptyList()
     var source by mutableStateOf<PlayingSource?>(null)
+    @Volatile private var activeHostId: Long = 0L
+    private var nextHostSeq = 0L
+
+    internal fun nextHostId(): Long = synchronized(this) { ++nextHostSeq }
+
+    internal fun claimHost(hostId: Long) {
+        activeHostId = hostId
+    }
+
+    internal fun isActiveHost(hostId: Long): Boolean = activeHostId == hostId
+
+    internal fun releaseHost(hostId: Long) {
+        synchronized(this) {
+            if (activeHostId == hostId) activeHostId = 0L
+        }
+    }
 
     fun replace(
         items: List<Song>,

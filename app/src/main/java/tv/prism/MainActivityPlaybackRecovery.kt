@@ -320,6 +320,7 @@ internal fun MainActivity.trustedPositionImpl(player: Player? = controller): Lon
 }
 
 internal fun MainActivity.onAttemptEventImpl(data: Bundle) {
+    if (!ActiveQueue.isActiveHost(hostId)) return
     val id = data.getString("mediaId") ?: return
     if (data.getBoolean("autoTransition")) {
         val pre = preloadedNext
@@ -734,7 +735,8 @@ internal fun MainActivity.continueRecoveryImpl(pass: PlaybackRecovery, startAt: 
     resolving = lifecycleScope.launch {
         val player = controller ?: return@launch
         val original = pass.sources.original
-        fun current() = recovery === pass &&
+        fun current() = ActiveQueue.isActiveHost(hostId) &&
+            recovery === pass &&
             (autoSourceFallback || !pass.sources.allowCrossSource) &&
             queue.getOrNull(queueIndex)?.key == original.key
         var keepPlayerError = false
@@ -781,7 +783,7 @@ internal fun MainActivity.continueRecoveryImpl(pass: PlaybackRecovery, startAt: 
                     /* Abandoned mid-prepare: stop the orphan here. Letting it run leaves the
                        player on one track while the display names another. */
                     if (!current()) {
-                        if (ActiveQueue.attempt.accepts(pass.mediaId)) resetStream(player)
+                        if (ActiveQueue.isActiveHost(hostId) && ActiveQueue.attempt.accepts(pass.mediaId)) resetStream(player)
                         return@withTimeoutOrNull false
                     }
                     if (started) {
@@ -838,7 +840,7 @@ internal fun MainActivity.continueRecoveryImpl(pass: PlaybackRecovery, startAt: 
                     resetStream(player)
                 }
                 pass.onFailure()
-            } else if (!succeeded && ActiveQueue.attempt.accepts(pass.mediaId)) {
+            } else if (!succeeded && ActiveQueue.isActiveHost(hostId) && ActiveQueue.attempt.accepts(pass.mediaId)) {
                 resetStream(player)
             } else if (succeeded && current()) {
                 recovery = null

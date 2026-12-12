@@ -410,6 +410,19 @@ internal fun MainActivity.PrismFullscreenPlayerHost(
         val plugin = currentPlaybackPlugin ?: return@LaunchedEffect
         availableTiers = qualityOptions(plugin, currentPlaybackSong)
     }
+    LaunchedEffect(
+        firstFrameDrawn,
+        currentPlaybackSong?.key,
+        playbackPhase,
+        lyricSongKey,
+    ) {
+        if (!firstFrameDrawn || playbackPhase != tv.prism.playback.PlaybackPhase.Ready) return@LaunchedEffect
+        val target = currentPlaybackSong ?: return@LaunchedEffect
+        if (lyricSongKey.isNotEmpty() && lyricSongKey != target.key && lyricJob?.isActive != true && resolving?.isActive != true) {
+            lyricCalibrationMs = LyricCalibration.load(this@PrismFullscreenPlayerHost, target.key)
+            loadLyrics(currentPlaybackPlugin, target)
+        }
+    }
 
     val playerMotion = motionEnabled && visualTier != AuraVisualTier.Lite
     AnimatedVisibility(

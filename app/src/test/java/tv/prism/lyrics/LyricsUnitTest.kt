@@ -339,6 +339,36 @@ class LyricsUnitTest {
         assertEquals(30f, tv.prism.ui.playback.clampLyricRegionFill(0.5f, 60f, 0f, 40f), 0.0001f)
     }
 
+    @Test
+    fun inlineSuppliedLyricIgnoresHttpUrlsAndPreservesEmbeddedLrc() {
+        val withUrl = tv.prism.library.Song(
+            pluginId = "p1",
+            data = JSONObject().put("id", "1").put("lrc", "https://example.com/song.lrc"),
+        )
+        assertEquals("", tv.prism.inlineSuppliedLyric(withUrl))
+
+        val withHttpUrl = tv.prism.library.Song(
+            pluginId = "p1",
+            data = JSONObject().put("id", "2").put("lrc", "HTTP://example.com/song.lrc"),
+        )
+        assertEquals("", tv.prism.inlineSuppliedLyric(withHttpUrl))
+
+        val withInlineLrc = tv.prism.library.Song(
+            pluginId = "p1",
+            data = JSONObject().put("id", "3").put("lrc", "[00:01.00]Hello"),
+        )
+        assertEquals("[00:01.00]Hello", tv.prism.inlineSuppliedLyric(withInlineLrc))
+
+        val withRawAndUrl = tv.prism.library.Song(
+            pluginId = "p1",
+            data = JSONObject()
+                .put("id", "4")
+                .put("rawLrc", "[00:02.00]Priority")
+                .put("lrc", "https://example.com/ignored.lrc"),
+        )
+        assertEquals("[00:02.00]Priority", tv.prism.inlineSuppliedLyric(withRawAndUrl))
+    }
+
     private fun assertThrowsIoException(block: () -> Unit): IOException {
         try {
             block()

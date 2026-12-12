@@ -65,6 +65,7 @@ import tv.prism.updates.AppUpdates
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : ComponentActivity() {
+    internal val hostId: Long = ActiveQueue.nextHostId()
     internal lateinit var appUpdates: AppUpdates
     internal val isAppUpdatesInitialized: Boolean get() = ::appUpdates.isInitialized
     internal var repeatedDirection by mutableIntStateOf(KeyEvent.KEYCODE_UNKNOWN)
@@ -277,6 +278,7 @@ class MainActivity : ComponentActivity() {
 
     internal var lyricJob: Job? = null
     internal var lyrics by mutableStateOf<List<LyricLine>>(emptyList())
+    internal var lyricSongKey by mutableStateOf("")
     internal var lyricStatus by mutableStateOf<LyricStatus>(LyricStatus.Empty())
     internal var lyricToken = 0
     /* 歌词字号档位与副歌词开关全机共享；校准是当前这首歌的（换歌即重载）。 */
@@ -357,6 +359,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bootstrapOnCreate(savedInstanceState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ActiveQueue.claimHost(hostId)
     }
 
     internal fun startPlaybackAndMaintenance() = startPlaybackAndMaintenanceImpl()
