@@ -289,7 +289,7 @@ internal fun QuietListeningPill(
 }
 
 @Composable
-internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float) {
+internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambientAlpha: Float = 1f) {
     val c = LocalPrismColors.current
     /* 房间的底子还是这张封面：模糊后铺满，光晕叠在它上面。两者都不能省——只留模糊图，
        页脚是一块能认出内容的糊影；只留光，房间又空得没有来处。 */
@@ -316,7 +316,9 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float) {
         song,
         centerX = centerX,
         centerY = centerY,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(
+            if (ambientAlpha < .999f) Modifier.graphicsLayer { alpha = ambientAlpha } else Modifier
+        ),
     )
 }
 

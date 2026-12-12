@@ -4,18 +4,22 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -23,9 +27,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -37,14 +44,17 @@ import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.FocusAnchor
 import tv.prism.ui.widgets.Input
 import tv.prism.ui.widgets.LocalAuraVisualTier
+import tv.prism.ui.widgets.LocalPageBodyWidth
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.PhoneFillButton
 import tv.prism.ui.widgets.PlatformAction
+import tv.prism.ui.widgets.PlatformIcon
 import tv.prism.ui.widgets.PrismAction
 import tv.prism.ui.widgets.PrismLink
 import tv.prism.ui.widgets.focusAnchor
 import tv.prism.ui.widgets.horizontalStripWheelScroll
 import tv.prism.ui.widgets.requestIfAttached
+import tv.prism.ui.widgets.tvClickable
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -74,6 +84,174 @@ internal fun SearchInputAndFilters(
     actions: SearchPageActions,
 ) {
     val c = LocalPrismColors.current
+    val pageBodyWidth = LocalPageBodyWidth.current
+    val mobileSearch = pageBodyWidth < 540.dp
+    val sourceRowState = rememberLazyListState()
+    if (mobileSearch) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Input(
+                keyword,
+                onEditDraft,
+                "搜索歌曲、歌手、专辑或歌单",
+                Modifier.weight(1f).focusAnchor(focus.input).focusProperties {
+                    if (searchContentFocus.attached) down = searchContentFocus.requester
+                    else chipRequester(searchType)?.let { down = it }
+                    up = focus.nav
+                },
+                manualKeyboard = true,
+                onSubmit = { if (!busy && keyword.isNotBlank()) onSubmitSearch(keyword) },
+                downTarget =
+                    if (searchContentFocus.attached) searchContentFocus
+                    else chipAnchor(searchType),
+            )
+            val searchBtnShape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier.height(42.dp)
+                    .clip(searchBtnShape)
+                    .background(c.accent)
+                    .tvClickable(
+                        onClick = {
+                            if (!busy) {
+                                ime?.hide()
+                                if (keyword.isBlank()) {
+                                    if (shouldAutoFocus()) focus.input.requestIfAttached()
+                                } else onSubmitSearch(keyword)
+                            }
+                        },
+                    )
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (busy) "搜索中" else "搜索",
+                    color = c.onAccent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            PhoneFillButton(
+                "手机代填搜索词",
+                {
+                    actions.fillOnPhone(keyword) {
+                        pageScope.launch {
+                            repeat(2) { withFrameNanos {} }
+                            if (shouldAutoFocus() && !phoneFillFocus.requestIfAttached()) focus.input.requestIfAttached()
+                        }
+                    }
+                },
+                Modifier.focusAnchor(phoneFillFocus),
+            )
+        }
+        // Row 1: Type underline tabs (歌曲 / 歌手 / 专辑 / 歌单)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            searchTypeOptions.forEach { (type, label) ->
+                val isSelected = searchType == type
+                Column(
+                    Modifier.focusAnchor(chipAnchor(type))
+                        .clip(RoundedCornerShape(8.dp))
+                        .tvClickable(
+                            onClick = {
+                                if (searchType != type && !actionBlocked) {
+                                    actions.changeType(type, false)
+                                }
+                            },
+                        )
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        label,
+                        color = if (isSelected) c.foreground else c.muted,
+                        fontSize = 15.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Box(
+                        Modifier.width(20.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (isSelected) c.accent else androidx.compose.ui.graphics.Color.Transparent),
+                    )
+                }
+            }
+        }
+        // Row 2: Always-visible horizontal source strip (全部 / 网易云 / QQ音乐 ...)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            state = sourceRowState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
+        ) {
+            item {
+                val allSelected = searchSources.isEmpty()
+                val chipShape = RoundedCornerShape(999.dp)
+                Box(
+                    Modifier.focusAnchor(focus.source)
+                        .clip(chipShape)
+                        .background(if (allSelected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .75f))
+                        .border(1.dp, if (allSelected) c.accent.copy(alpha = .48f) else c.line.copy(alpha = .6f), chipShape)
+                        .tvClickable(onClick = { if (!actionBlocked) actions.selectSource(null) })
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "全部",
+                        color = if (allSelected) c.accent else c.muted,
+                        fontSize = 12.sp,
+                        fontWeight = if (allSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
+            }
+            itemsIndexed(activePlugins) { idx, p ->
+                val isSelected = p.id in searchSources
+                val chipShape = RoundedCornerShape(999.dp)
+                Row(
+                    Modifier.then(if (idx == 0) Modifier.focusAnchor(focus.chips) else Modifier)
+                        .clip(chipShape)
+                        .background(if (isSelected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .75f))
+                        .border(1.dp, if (isSelected) c.accent.copy(alpha = .48f) else c.line.copy(alpha = .6f), chipShape)
+                        .tvClickable(onClick = { if (!actionBlocked) actions.toggleSource(p.id) })
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    PlatformIcon(p.platform, Modifier.size(14.dp))
+                    Text(
+                        p.displayName,
+                        color = if (isSelected) c.foreground else c.muted,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (activePlugins.isEmpty()) {
+                item {
+                    val chipShape = RoundedCornerShape(999.dp)
+                    Box(
+                        Modifier.clip(chipShape)
+                            .background(c.panel)
+                            .border(1.dp, c.line, chipShape)
+                            .tvClickable(onClick = actions.addSource)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("添加音源", color = c.accent, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+        return
+    }
     /* Input first, then the source row. The source is a filter on the
        search, not a separate page — you pick it before you type, because
        switching it afterwards silently changes what you're looking at. */
@@ -144,7 +322,6 @@ internal fun SearchInputAndFilters(
     /* Filters are footnotes: source sits at the left edge so pressing Up -> Left
        from song results reaches it in one step, and type pills switch on OK rather than
        focus traversal so crossing 歌手 / 专辑 / 歌单 never fires unwanted searches. */
-    val sourceRowState = rememberLazyListState()
     val firstSelectedSourceIndex =
         remember(activePlugins, searchSources) {
             if (searchSources.isEmpty()) -1
@@ -259,11 +436,14 @@ internal fun SearchInputAndFilters(
             Spacer(Modifier.width(4.dp))
         }
         Spacer(Modifier.weight(1f))
-        if (searchFiltersOpen && activePlugins.size > 1) {
+        if (searchFiltersOpen && activePlugins.size > 1 && pageBodyWidth >= 620.dp) {
             Text(
                 "可多选 · 再按一次取消",
                 color = c.muted,
                 fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

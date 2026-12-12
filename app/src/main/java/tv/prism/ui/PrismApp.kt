@@ -813,7 +813,138 @@ internal fun MainActivity.PrismApp() {
             )
             CompositionLocalProvider(LocalPlaybackActive provides shellPlaybackActive) {
             Box(Modifier.fillMaxSize().focusProperties { canFocus = !playerOpen }) {
+                val handsetPortrait = deviceProfile.isHandset && rootSafeWidthDp < 540.dp
+                val imeOpen = WindowInsets.ime.getBottom(shellDensity) > 0
                 PrismBackground {
+                    if (handsetPortrait) {
+                        Column(
+                            Modifier.fillMaxSize()
+                                .prismSafeDrawingPadding(includeIme = true),
+                        ) {
+                            Column(
+                                Modifier.weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(start = shellPagePadX, end = shellPagePadX, top = shellPagePadY),
+                            ) {
+                                val inSubPage = when (page) {
+                                    "discover" -> browseItem != null || discoverySession.chartSelection != null
+                                    "library" -> true
+                                    "plugins" -> configured != null || pluginActiveFeed != null
+                                    else -> false
+                                }
+                                if (!inSubPage) {
+                                    HandsetPageTitleBar(page = page)
+                                }
+                                if (state.error != null || libraryState.error != null) {
+                                    Text(
+                                        state.error ?: libraryState.error.orEmpty(),
+                                        fontSize = 12.sp,
+                                        color = c.danger,
+                                        modifier = Modifier.padding(bottom = 8.dp),
+                                        maxLines = 2,
+                                    )
+                                }
+                                CompositionLocalProvider(LocalMiniPlayerClearance provides 12.dp) {
+                                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                                        PrismActivePageHost(
+                                            state = state,
+                                            activePlugins = activePlugins,
+                                            pluginSignature = pluginSignature,
+                                            recommendationSource = recommendationSource,
+                                            chartSource = chartSource,
+                                            artistSeeds = artistSeeds,
+                                            savedArtists = savedArtists,
+                                            savedAlbums = savedAlbums,
+                                            discoverChartsOffset = discoverChartsOffset,
+                                            discoverChartCols = discoverChartCols,
+                                            readyCloudPlugins = readyCloudPlugins,
+                                            needsLoginCloudPlugins = needsLoginCloudPlugins,
+                                            accountInfos = accountInfos,
+                                            libraryActiveFeed = libraryActiveFeed,
+                                            pluginActiveFeed = pluginActiveFeed,
+                                            returningFeed = returningFeed,
+                                            feedRefreshNonce = feedRefreshNonce,
+                                            configured = configured,
+                                            settingsSection = settingsSection,
+                                            libraryState = libraryState,
+                                            mvCapableIds = mvCapableIds,
+                                            sheetGridCols = sheetGridCols,
+                                            accountFeedCols = accountFeedCols,
+                                            updateState = updateState,
+                                            showUpdatePrompt = showUpdatePrompt,
+                                            cacheBytes = cacheBytes,
+                                            clearingCache = clearingCache,
+                                            shellFocus = shellFocus,
+                                            overlays = overlays,
+                                            pageScope = pageScope,
+                                            returningHomePlaylist = returningHomePlaylist,
+                                            shouldAutoFocus = ::shouldAutoFocus,
+                                            entryFocus = ::entryFocus,
+                                            onSetHomePlaylistOrigin = { homePlaylistOrigin = it },
+                                            onSetHomeChartOrigin = { homeChartOrigin = it },
+                                            onClearReturningHomePlaylist = { returningHomePlaylist = null },
+                                            onOpenSources = ::openSources,
+                                            onOpenAppearanceSettings = ::openAppearanceSettings,
+                                            onResetDiscoveryRoot = ::resetDiscoveryRoot,
+                                            onCloseChartDetail = ::closeChartDetail,
+                                            onCloseAccountFeed = closeAccountFeed,
+                                            onCloseConfig = closeConfig,
+                                            onOpenPlaylistTable = ::openPlaylistTable,
+                                            onClosePlaylistTable = ::closePlaylistTable,
+                                            onEnterLibraryManage = ::enterLibraryManage,
+                                            onExitLibraryManage = ::exitLibraryManage,
+                                            onClearCache = ::clearCache,
+                                            onOpenBackupHub = { openPhoneHub("settings", it) },
+                                            onShowSubjectMenu = ::showSubjectMenu,
+                                            onOpenSubject = { song, kind, origin, menu ->
+                                                openSubject(song, kind, originFocus = origin, menu = menu)
+                                            },
+                                            onSyncRepositories = syncRepositories,
+                                        )
+                                    }
+                                }
+                            }
+                            if (!imeOpen && !playerOpen && activeMv == null) {
+                                val miniSong = queue.getOrNull(queueIndex)
+                                val miniTier = playingQuality.ifBlank { tierFor(miniSong) }
+                                val miniQualityBadge = if (miniSong != null && miniSong.pluginId != "local") {
+                                    tv.prism.playback.audioQualityLabel(miniTier)
+                                } else ""
+                                HandsetDockedMiniPlayer(
+                                    song = miniSong,
+                                    playing = (if (resolving?.isActive == true) effectivePlayIntent() else playing) && !playerOpen && activeMv == null,
+                                    qualityBadge = miniQualityBadge,
+                                    playbackMessage = playbackPhase.takeIf { it.holdControls }?.message.orEmpty(),
+                                    positionMs = { positionMs },
+                                    durationMs = { durationMs },
+                                    lyrics = visibleLyrics,
+                                    lyricPosition = { positionMs - lyricCalibrationMs },
+                                    showLyric = showMiniLyrics,
+                                    openFocus = shellFocus.miniFocus,
+                                    onOpen = {
+                                        if (miniSong == null) {
+                                            enterPage("search")
+                                        } else {
+                                            overlays.playerOrigin = page to shellFocus.miniFocus
+                                            playerMenuRestoreRow = null
+                                            playerOpen = true
+                                        }
+                                    },
+                                    onTogglePlay = { togglePlayback() },
+                                    onOpenQueue = { queueOpen = true },
+                                )
+                                HandsetBottomNavBar(
+                                    currentPage = page,
+                                    navTabs = shellFocus.navTabs,
+                                    onSelectPage = { target ->
+                                        if (target != "plugins") appearanceOriginReturn = null
+                                        if (target == "discover") resetDiscoveryRoot()
+                                        enterPage(target)
+                                    },
+                                )
+                            }
+                        }
+                    } else {
                     Column(
                         Modifier.fillMaxSize()
                             .prismSafeDrawingPadding(includeIme = true)
@@ -916,6 +1047,7 @@ internal fun MainActivity.PrismApp() {
                             pageScope = pageScope,
                             entryFocus = ::entryFocus,
                         )
+                    }
                     }
                 }
             }

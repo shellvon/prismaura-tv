@@ -3,6 +3,8 @@ package tv.prism.ui.playback
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,19 +18,25 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -45,6 +53,7 @@ import tv.prism.ui.widgets.AuraOrbit
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.LocalAuraVisualTier
 import tv.prism.ui.widgets.LocalPrismColors
+import tv.prism.ui.widgets.pointerTapWithPress
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -76,6 +85,7 @@ internal fun PlayerCoverAndIdentityStage(
     lockupText: Dp,
     columnWidth: Dp,
     entranceProgress: () -> Float,
+    onTogglePortraitCover: (() -> Unit)? = null,
 ) {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
@@ -121,6 +131,7 @@ internal fun PlayerCoverAndIdentityStage(
         translationY = 10.dp.toPx() * (1f - s)
     }
     val occludedSemantics = if (occluded) Modifier.clearAndSetSemantics {} else Modifier
+    val currentToggleCover by rememberUpdatedState(onTogglePortraitCover)
 
     // 1) Ultra-narrow portrait window WITH lyrics: compact horizontal track header above full-width RollingLyrics.
     if (compactLyricsHeader) {
@@ -128,7 +139,14 @@ internal fun PlayerCoverAndIdentityStage(
             Modifier.offset { IntOffset(effPadX.roundToPx(), stageTop.roundToPx()) }
                 .fillMaxWidth()
                 .padding(end = effPadX * 2)
-                .height(52.dp)
+                .height(54.dp)
+                .then(
+                    if (onTogglePortraitCover != null) {
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .semantics(mergeDescendants = true) { contentDescription = "封面" }
+                            .pointerTapWithPress { currentToggleCover?.invoke() }
+                    } else Modifier
+                )
                 .then(identityTextMotion)
                 .then(occludedSemantics),
             verticalAlignment = Alignment.CenterVertically,
@@ -142,11 +160,21 @@ internal fun PlayerCoverAndIdentityStage(
                     Text(sub, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (onTogglePortraitCover != null) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(c.panel.copy(alpha = .75f))
+                        .border(0.75.dp, c.line.copy(alpha = .7f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text("封面", color = c.muted, fontSize = 11.sp, maxLines = 1)
+                }
+            }
         }
         return
     }
 
-    // 2) Narrow portrait / split-screen WITHOUT lyrics: vertical centerpiece stack (cover above centered metadata).
+    // 2) Narrow portrait / split-screen WITHOUT lyrics (or toggled to big cover view): vertical centerpiece stack.
     if (portraitStack && centeredCover) {
         Box(
             Modifier.offset { IntOffset(0, stageTop.roundToPx()) }
@@ -170,28 +198,43 @@ internal fun PlayerCoverAndIdentityStage(
             ) {
                 CoverPlate(
                     song,
-                    Modifier.size(artSize).graphicsLayer {
-                        val pulse = if (quietBreathing && playing && motion && tier != AuraVisualTier.Lite) {
-                            1f + .014f * sin(breathPhase.floatValue) * auraAlpha
-                        } else 1f
-                        scaleX = pulse
-                        scaleY = pulse
-                    },
+                    Modifier.size(artSize)
+                        .then(if (onTogglePortraitCover != null) Modifier.pointerTapWithPress { currentToggleCover?.invoke() } else Modifier)
+                        .graphicsLayer {
+                            val pulse = if (quietBreathing && playing && motion && tier != AuraVisualTier.Lite) {
+                                1f + .014f * sin(breathPhase.floatValue) * auraAlpha
+                            } else 1f
+                            scaleX = pulse
+                            scaleY = pulse
+                        },
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 IdentityText(
                     title = title,
                     artistName = artistName,
                     stream = qualityText,
                     platform = platform,
-                    status = if (lyricPending) "" else lyricStatus.message,
+                    status = if (onTogglePortraitCover != null || lyricPending) "" else lyricStatus.message,
                     stacked = true,
                     textAlpha = textAlpha,
-                    quietCaption = quietCaption,
+                    quietCaption = if (onTogglePortraitCover != null) null else quietCaption,
                     playing = playing,
                     compact = true,
                     centeredAlign = true,
                 )
+                if (onTogglePortraitCover != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(c.panel.copy(alpha = .78f))
+                            .border(0.75.dp, c.accent.copy(alpha = .38f), RoundedCornerShape(999.dp))
+                            .semantics(mergeDescendants = true) { contentDescription = "查看歌词" }
+                            .pointerTapWithPress { currentToggleCover?.invoke() }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text("查看歌词", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                }
             }
         }
         return

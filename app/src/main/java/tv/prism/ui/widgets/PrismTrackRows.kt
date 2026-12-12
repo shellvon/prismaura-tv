@@ -179,6 +179,36 @@ fun PrismTrackHeader(
     selectAllModifier: Modifier = Modifier,
 ) {
     val c = LocalPrismColors.current
+    val compactMobile = LocalPageBodyWidth.current < 540.dp
+    if (compactMobile) {
+        if (!managing) return
+        Row(
+            modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val boxShape = RoundedCornerShape(8.dp)
+            Row(
+                selectAllModifier
+                    .auraFocus(boxShape, 1f)
+                    .clip(boxShape)
+                    .then(
+                        if (onToggleSelectAll != null) {
+                            Modifier.semantics {
+                                contentDescription = if (allSelected) "取消全选" else "全选"
+                            }.tvClickable(onClick = onToggleSelectAll, role = Role.Checkbox)
+                        } else Modifier,
+                    )
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PrismCheckmark(allSelected, size = 16.dp)
+                Text(if (allSelected) "取消全选" else "全选", color = c.foreground, fontSize = 13.sp)
+            }
+        }
+        return
+    }
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (managing) {
             Box(Modifier.width(ColIndex), contentAlignment = Alignment.CenterStart) {
@@ -224,11 +254,133 @@ fun PrismTrackRow(song: Song, index: Int, onClick: () -> Unit, modifier: Modifie
                   selected: Boolean? = null, showAlbum: Boolean = true, showDuration: Boolean = false, highlight: String = "") {
     val c = LocalPrismColors.current
     val touchFirst = LocalDeviceProfile.current.touchFirst
+    val compactMobile = LocalPageBodyWidth.current < 540.dp
     var focused by remember { mutableStateOf(false) }
     val rowInteraction = remember { MutableInteractionSource() }
     val rawRowHovered by rowInteraction.collectIsHoveredAsState()
     val rowHovered = rawRowHovered && PointerHoverGate.active
     val lit = focused || current || selected == true
+    if (compactMobile) {
+        Row(
+            modifier.fillMaxWidth().height(64.dp)
+                .hoverable(rowInteraction)
+                .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
+                .prismRowVisual(
+                    focused = focused,
+                    persistentLight = if (selected == true) .85f else if (current) .45f else 0f,
+                    cornerRadius = 12.dp,
+                )
+                .tvClickable(onClick, onLongPress)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                when {
+                    selected != null -> PrismCheckmark(selected)
+                    current -> NowPlayingBars(c.accent)
+                    else -> Text(
+                        "${index + 1}",
+                        color = if (lit) c.accent else c.muted,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.width(4.dp))
+            CoverArt(song, Modifier.size(44.dp), 9.dp, sampleSize = 128)
+            Spacer(Modifier.width(10.dp))
+            Column(
+                Modifier.weight(1f).padding(end = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        trackMatchText(song.title, highlight, c.accent),
+                        color = if (current) c.accent else c.foreground,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).focusedMarquee(focused),
+                    )
+                    if (song.isVip) {
+                        Spacer(Modifier.width(5.dp))
+                        VipBadge()
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    PlatformIcon(song.platform, Modifier.size(13.dp))
+                    if (qualityTag != null) {
+                        Box(
+                            Modifier.border(0.75.dp, c.accent.copy(alpha = .42f), RoundedCornerShape(3.dp))
+                                .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                        ) {
+                            Text(qualityTag, color = c.accent, fontSize = 9.sp, maxLines = 1)
+                        }
+                    }
+                    if (showMv && song.hasMv) {
+                        Box(
+                            Modifier.border(0.75.dp, c.accent.copy(alpha = .42f), RoundedCornerShape(3.dp))
+                                .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                        ) {
+                            Text("MV", color = c.accent, fontSize = 9.sp, maxLines = 1)
+                        }
+                    }
+                    val artistAlbum = remember(song.artist, song.album, showAlbum) {
+                        val artist = song.artist.ifBlank { "未知" }
+                        val album = song.album.takeIf { showAlbum && it.isNotBlank() && it != artist }
+                        if (album != null) "$artist · $album" else artist
+                    }
+                    Text(
+                        trackMatchText(artistAlbum, highlight, c.accent),
+                        color = c.muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (song.durationSeconds > 0) {
+                Text(
+                    song.durationLabel,
+                    color = c.muted.copy(alpha = .82f),
+                    fontSize = 11.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+            }
+            if (favorite) {
+                Glyph(
+                    "heartFilled",
+                    Modifier.padding(horizontal = 3.dp).size(15.dp).semantics { contentDescription = "已收藏" },
+                    c.accent,
+                )
+            }
+            if (onLongPress != null && selected == null && (touchFirst || rowHovered)) {
+                val currentLongPress by rememberUpdatedState(onLongPress)
+                Box(
+                    Modifier.size(34.dp)
+                        .focusProperties { canFocus = false }
+                        .clip(CircleShape)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "更多操作"
+                            onClick { currentLongPress(); true }
+                        }
+                        .pointerTapWithPress { currentLongPress() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph("more", Modifier.size(16.dp), c.muted.copy(alpha = .78f))
+                }
+            }
+        }
+        return
+    }
     Row(
         modifier.fillMaxWidth().height(56.dp)
             .hoverable(rowInteraction)

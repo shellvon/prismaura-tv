@@ -223,6 +223,7 @@ fun PrismDetailHero(
     val showBack = onBack != null && !isTv
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val compact = maxWidth < 640.dp
+        val ultraCompact = maxWidth < 460.dp
         val desktopHeight = when {
             showBack && description.isNotBlank() -> 276.dp
             description.isNotBlank() -> 258.dp
@@ -230,7 +231,7 @@ fun PrismDetailHero(
         }
         Box(
             Modifier.fillMaxWidth()
-                .heightIn(min = if (compact) 248.dp else desktopHeight)
+                .heightIn(min = if (ultraCompact) 186.dp else if (compact) 248.dp else desktopHeight)
                 .clip(shape),
         ) {
             Box(Modifier.matchParentSize().clip(shape).background(Brush.linearGradient(listOf(c.panel, c.background))))
@@ -292,10 +293,10 @@ fun PrismDetailHero(
                     Text(
                         title,
                         color = c.foreground,
-                        fontSize = if (compact) 28.sp else 34.sp,
-                        lineHeight = if (compact) 34.sp else 42.sp,
+                        fontSize = if (ultraCompact) 21.sp else if (compact) 28.sp else 34.sp,
+                        lineHeight = if (ultraCompact) 27.sp else if (compact) 34.sp else 42.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = if (ultraCompact) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (opticalTitleOffset != 0.dp) Modifier.offset(x = opticalTitleOffset) else Modifier,
                     )
@@ -329,8 +330,13 @@ fun PrismDetailHero(
                 }
             }
             if (compact) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(
+                        horizontal = if (ultraCompact) 16.dp else 22.dp,
+                        vertical = if (ultraCompact) 16.dp else 22.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     bodyContent(Modifier.weight(1f))
                 }
             } else {

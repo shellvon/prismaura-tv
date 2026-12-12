@@ -20,15 +20,23 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -68,6 +76,9 @@ import tv.prism.playback.PlaybackMode
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.ResumeStore
 import tv.prism.ui.DeviceProfile
+import tv.prism.ui.HandsetBottomNavBar
+import tv.prism.ui.HandsetDockedMiniPlayer
+import tv.prism.ui.HandsetPageTitleBar
 import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.TopNavigation
 import tv.prism.ui.playback.AmbientGallery
@@ -75,6 +86,9 @@ import tv.prism.ui.playback.GalleryStyle
 import tv.prism.ui.playback.Immersion
 import tv.prism.ui.playback.PrismPlayer
 import tv.prism.ui.playback.lyricSizes
+import tv.prism.ui.search.SearchInputAndFilters
+import tv.prism.ui.search.SearchPageActions
+import tv.prism.ui.search.SearchPageFocus
 import tv.prism.ui.settings.AppearanceSettings
 import tv.prism.ui.settings.SettingsPage
 import tv.prism.ui.widgets.FocusAnchor
@@ -82,6 +96,10 @@ import tv.prism.ui.widgets.HomeSourceGuide
 import tv.prism.ui.widgets.LocalPageBodyWidth
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.PhoneFillButton
+import tv.prism.ui.widgets.PrismAction
+import tv.prism.ui.widgets.PrismDetailHero
+import tv.prism.ui.widgets.PrismTrackHeader
+import tv.prism.ui.widgets.PrismTrackRow
 import tv.prism.ui.widgets.prismColors
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -929,6 +947,263 @@ class GalleryAndBreathingExperienceTest {
                                     }
                                 }
                             }
+                            "phone_playlist_and_dock" -> CompositionLocalProvider(
+                                LocalDeviceProfile provides DeviceProfile(isTv = false, touchFirst = true, isHandset = true),
+                                LocalPageBodyWidth provides 348.dp,
+                            ) {
+                                val navTabs = remember {
+                                    listOf("home", "search", "library", "discover", "plugins").map { it to FocusRequester() }
+                                }
+                                val miniFocus = remember { FocusRequester() }
+                                val activeTab = remember { mutableStateOf("discover") }
+                                val sampleSongs = remember {
+                                    listOf(
+                                        Song("qq", JSONObject().put("id", "s1").put("title", "我好像在哪见过你").put("artist", "薛之谦").put("album", "初学者").put("duration", 268).put("mv", "m1"), "QQ音乐", symSong.artwork),
+                                        Song("qq", JSONObject().put("id", "s2").put("title", "遗憾总是贯穿人生始终").put("artist", "供销社乐队").put("album", "遗憾总是贯穿人生").put("duration", 211), "QQ音乐", symSong.artwork),
+                                        Song("qq", JSONObject().put("id", "s3").put("title", "可是我的人生遗憾才是常态").put("artist", "門图MOOTOO").put("album", "人生遗憾").put("duration", 190), "QQ音乐", symSong.artwork),
+                                    )
+                                }
+                                Column(
+                                    Modifier.size(376.dp, 540.dp).background(prismColors("gold").background),
+                                ) {
+                                    Column(
+                                        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    ) {
+                                        PrismDetailHero(
+                                            title = "2026抖音超火超好听的粤语经典歌单",
+                                            eyebrow = "推荐歌单",
+                                            meta = "85 首 · QQ音乐",
+                                            description = "",
+                                            artwork = symSong.artwork,
+                                            onBack = {},
+                                        ) {
+                                            PrismAction("播放全部", {}, primary = true, icon = "play")
+                                            PrismAction("随机播放", {}, icon = "shuffle")
+                                            PrismAction("收藏", {}, icon = "heart")
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        PrismTrackHeader(showAlbum = true, showDuration = true)
+                                        sampleSongs.forEachIndexed { idx, s ->
+                                            PrismTrackRow(
+                                                song = s,
+                                                index = idx,
+                                                onClick = {},
+                                                qualityTag = "无损",
+                                                showMv = true,
+                                                favorite = idx == 0,
+                                                onLongPress = {},
+                                                showAlbum = true,
+                                                showDuration = true,
+                                            )
+                                        }
+                                    }
+                                    HandsetDockedMiniPlayer(
+                                        song = Song("wy", JSONObject().put("id", "m0").put("title", "有点甜").put("artist", "汪苏泷, BY2"), "网易云音乐", symSong.artwork),
+                                        playing = true,
+                                        qualityBadge = "无损 FLAC",
+                                        playbackMessage = "",
+                                        positionMs = { 62_000L },
+                                        durationMs = { 211_000L },
+                                        lyrics = emptyList(),
+                                        lyricPosition = { 62_000L },
+                                        showLyric = false,
+                                        openFocus = miniFocus,
+                                        onOpen = {},
+                                        onTogglePlay = { touchPlaying.value = !touchPlaying.value },
+                                        onOpenQueue = {},
+                                    )
+                                    HandsetBottomNavBar(
+                                        currentPage = activeTab.value,
+                                        navTabs = navTabs,
+                                        onSelectPage = { activeTab.value = it },
+                                    )
+                                }
+                            }
+                            "phone_search_dock" -> CompositionLocalProvider(
+                                LocalDeviceProfile provides DeviceProfile(isTv = false, touchFirst = true, isHandset = true),
+                                LocalPageBodyWidth provides 348.dp,
+                            ) {
+                                val navTabs = remember {
+                                    listOf("home", "search", "library", "discover", "plugins").map { it to FocusRequester() }
+                                }
+                                val miniFocus = remember { FocusRequester() }
+                                val scope = rememberCoroutineScope()
+                                val listState = rememberLazyListState()
+                                val mem = remember { mutableStateOf<Triple<FocusRequester, Int, Int>?>(null) }
+                                val spFocus = remember {
+                                    SearchPageFocus(
+                                        nav = navTabs[1].second,
+                                        mini = miniFocus,
+                                        input = FocusAnchor(),
+                                        source = FocusAnchor(),
+                                        chips = FocusAnchor(),
+                                        results = FocusAnchor(),
+                                        more = FocusAnchor(),
+                                        list = listState,
+                                        scope = scope,
+                                        memory = mem,
+                                        detailFor = { FocusRequester() },
+                                        trackFor = { FocusRequester() },
+                                        registerTrack = { _, _ -> },
+                                        onFocused = {},
+                                    )
+                                }
+                                val pluginsList = remember {
+                                    listOf(
+                                        tv.prism.sources.Plugin("wy", "https://example.test/wy.js", "", JSONObject().put("platform", "网易云音乐"), JSONObject()),
+                                        tv.prism.sources.Plugin("qq", "https://example.test/qq.js", "", JSONObject().put("platform", "QQ音乐"), JSONObject()),
+                                        tv.prism.sources.Plugin("qs", "https://example.test/qs.js", "", JSONObject().put("platform", "汽水音乐"), JSONObject()),
+                                    )
+                                }
+                                val sampleSongs = remember {
+                                    listOf(
+                                        Song("wy", JSONObject().put("id", "r1").put("title", "遗憾总是贯穿人生始终").put("artist", "供销社乐队, 边缘").put("album", "遗憾总是贯穿人生始终").put("duration", 211), "网易云音乐", symSong.artwork),
+                                        Song("wy", JSONObject().put("id", "r2").put("title", "可是我的人生遗憾才是常态").put("artist", "門图MOOTOO").put("album", "可是我的人生遗憾").put("duration", 190), "网易云音乐", symSong.artwork),
+                                        Song("wy", JSONObject().put("id", "r3").put("title", "遗憾总是贯穿人生始终 2.0").put("artist", "卡铂").put("album", "遗憾总是贯穿人生").put("duration", 128), "网易云音乐", symSong.artwork),
+                                    )
+                                }
+                                val draft = remember { mutableStateOf("遗憾总是贯穿人生") }
+                                val selectedSrc = remember { mutableStateOf(setOf("wy")) }
+                                val curType = remember { mutableStateOf("music") }
+                                Column(
+                                    Modifier.size(376.dp, 540.dp).background(prismColors("gold").background),
+                                ) {
+                                    Column(
+                                        Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    ) {
+                                        HandsetPageTitleBar(page = "search")
+                                        SearchInputAndFilters(
+                                            keyword = draft.value,
+                                            busy = false,
+                                            actionBlocked = false,
+                                            searchFiltersOpen = true,
+                                            searchType = curType.value,
+                                            searchSources = selectedSrc.value,
+                                            searchTypeOptions = listOf("music" to "歌曲", "artist" to "歌手", "album" to "专辑", "sheet" to "歌单"),
+                                            activePlugins = pluginsList,
+                                            focus = spFocus,
+                                            searchContentFocus = spFocus.results,
+                                            clearHistoryFocus = FocusAnchor(),
+                                            phoneFillFocus = FocusAnchor(),
+                                            pageScope = scope,
+                                            ime = null,
+                                            resultMotion = false,
+                                            shouldAutoFocus = { false },
+                                            chipAnchor = { FocusAnchor() },
+                                            chipRequester = { null },
+                                            revealOnDown = { Modifier },
+                                            onEditDraft = { draft.value = it },
+                                            onShowFilters = {},
+                                            onSubmitSearch = {},
+                                            actions = SearchPageActions(
+                                                submit = { _, _ -> },
+                                                useMusicType = {},
+                                                changeType = { t, _ -> curType.value = t },
+                                                selectSource = { selectedSrc.value = emptySet() },
+                                                toggleSource = { id: String? ->
+                                                    if (id != null) {
+                                                        selectedSrc.value = if (id in selectedSrc.value) selectedSrc.value - id else selectedSrc.value + id
+                                                    }
+                                                },
+                                                cancelResultsFocus = {},
+                                                fillOnPhone = { _, _ -> },
+                                                clearHistory = {},
+                                                openRecentArtist = { _, _ -> },
+                                                addSource = {},
+                                                play = {},
+                                                showTrackMenu = {},
+                                                openEntity = { _, _ -> },
+                                                showEntityMenu = { _, _, _ -> },
+                                            ),
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        sampleSongs.forEachIndexed { idx, s ->
+                                            PrismTrackRow(
+                                                song = s,
+                                                index = idx,
+                                                onClick = {},
+                                                qualityTag = "无损",
+                                                showMv = false,
+                                                favorite = idx == 0,
+                                                onLongPress = {},
+                                                showAlbum = true,
+                                                showDuration = true,
+                                            )
+                                        }
+                                    }
+                                    HandsetDockedMiniPlayer(
+                                        song = Song("wy", JSONObject().put("id", "m0").put("title", "顺流逆流").put("artist", "蔡国权"), "网易云音乐", symSong.artwork),
+                                        playing = false,
+                                        qualityBadge = "无损 FLAC",
+                                        playbackMessage = "",
+                                        positionMs = { 2_000L },
+                                        durationMs = { 211_000L },
+                                        lyrics = emptyList(),
+                                        lyricPosition = { 2_000L },
+                                        showLyric = false,
+                                        openFocus = miniFocus,
+                                        onOpen = {},
+                                        onTogglePlay = {},
+                                        onOpenQueue = {},
+                                    )
+                                    HandsetBottomNavBar(
+                                        currentPage = "search",
+                                        navTabs = navTabs,
+                                        onSelectPage = {},
+                                    )
+                                }
+                            }
+                            "phone_portrait_player" -> CompositionLocalProvider(
+                                LocalDeviceProfile provides DeviceProfile(isTv = false, touchFirst = true, isHandset = true),
+                            ) {
+                                val lyricSong = remember {
+                                    Song("wy", JSONObject().put("id", "ly1").put("title", "一眼万年").put("artist", "林俊杰"), "网易云音乐", symSong.artwork)
+                                }
+                                val sampleLyrics = remember {
+                                    listOf(
+                                        LyricLine(10_000L, "海岸线越让人流连"),
+                                        LyricLine(15_000L, "总是美得越蜿蜒"),
+                                        LyricLine(20_000L, "我们太倔强"),
+                                        LyricLine(28_000L, "连天都不忍再反对"),
+                                        LyricLine(35_000L, "深情一眼挚爱万年"),
+                                        LyricLine(42_000L, "几度轮回恋恋不灭"),
+                                    )
+                                }
+                                Box(Modifier.size(376.dp, 540.dp)) {
+                                    PrismPlayer(
+                                        song = lyricSong,
+                                        lyrics = sampleLyrics,
+                                        lyricStatus = LyricStatus.Ready,
+                                        position = { 30_000L },
+                                        duration = 258_000L,
+                                        playing = true,
+                                        playMode = PlaybackMode.SEQUENTIAL,
+                                        favorite = true,
+                                        quality = "lossless",
+                                        playingQuality = "lossless",
+                                        queueIndex = 0,
+                                        queueSize = 3,
+                                        phase = PlaybackPhase.Ready,
+                                        playbackDetail = "",
+                                        streamFormat = "FLAC · 44.1 kHz · 920 kbps",
+                                        streamSeekable = true,
+                                        hasMv = false,
+                                        readPosition = { 30_000L },
+                                        onScreenOff = {},
+                                        onBack = {},
+                                        onPlay = {},
+                                        onPrevious = {},
+                                        onNext = {},
+                                        onShuffle = {},
+                                        onFavorite = {},
+                                        onQueue = {},
+                                        onMv = {},
+                                        onSeek = {},
+                                        onSongMenu = { _, _ -> },
+                                        galleryStyle = "vinyl",
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1038,5 +1313,49 @@ class GalleryAndBreathingExperienceTest {
                 desc.contains("手机遥控") || txt == "手机遥控" || desc.contains("手机代填搜索词")
             },
         )
+
+        // G) Handset playlist detail + mobile song rows + docked MiniPlayer + BottomNavBar!
+        instrumentation.runOnMainSync { scene.value = "phone_playlist_and_dock" }
+        instrumentation.waitForIdleSync()
+        assertTrue(
+            "Mobile track list must hide desktop table header '专辑'",
+            nodes().none { it.text?.toString() == "专辑" },
+        )
+        val fullSongNode = label("我好像在哪见过你")
+        assertFalse(
+            "Mobile track row must show full song title without 2-char ellipsis",
+            fullSongNode.text?.toString().orEmpty().startsWith("我好…"),
+        )
+        label("播放列表")
+        label("有点甜")
+        label("搜索")
+
+        // G2) Handset search page + underline type tabs + horizontal source chips + full song rows + bottom dock!
+        instrumentation.runOnMainSync { scene.value = "phone_search_dock" }
+        instrumentation.waitForIdleSync()
+        assertTrue(
+            "Mobile search must never show vertical '可多选' hint tower",
+            nodes().none { it.text?.toString().orEmpty().contains("可多选") },
+        )
+        label("遗憾总是贯穿人生始终")
+        label("全部")
+        label("网易云音乐")
+
+        // H) Handset portrait player: lyrics view -> tap 封面 -> big cover view -> tap 查看歌词!
+        instrumentation.runOnMainSync { scene.value = "phone_portrait_player" }
+        instrumentation.waitForIdleSync()
+        val coverToggle = label("封面")
+        val coverRect = Rect().also(coverToggle::getBoundsInScreen)
+        val tToggle = SystemClock.uptimeMillis()
+        injectTouch(tToggle, tToggle, MotionEvent.ACTION_DOWN, coverRect.exactCenterX(), coverRect.exactCenterY())
+        injectTouch(tToggle, tToggle + 15L, MotionEvent.ACTION_UP, coverRect.exactCenterX(), coverRect.exactCenterY())
+        label("查看歌词")
+        delay(550)
+        val settledBackToLyrics = label("查看歌词")
+        val backRect = Rect().also(settledBackToLyrics::getBoundsInScreen)
+        val tBack = SystemClock.uptimeMillis()
+        injectTouch(tBack, tBack, MotionEvent.ACTION_DOWN, backRect.exactCenterX(), backRect.exactCenterY())
+        injectTouch(tBack, tBack + 15L, MotionEvent.ACTION_UP, backRect.exactCenterX(), backRect.exactCenterY())
+        label("封面")
     }
 }

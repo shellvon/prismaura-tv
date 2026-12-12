@@ -20,7 +20,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -400,7 +402,11 @@ private fun hardwareKeyboardSuppressesIme(context: Context, isTv: Boolean): Bool
                 }
             }
         }
-        .auraFocus(androidx.compose.foundation.shape.RoundedCornerShape(10.dp), 1f).onFocusChanged {
+        .then(
+            if (deviceProfile.isHandset) Modifier
+            else Modifier.auraFocus(androidx.compose.foundation.shape.RoundedCornerShape(10.dp), 1f)
+        )
+        .onFocusChanged {
             focused = it.isFocused
             if (it.isFocused) {
                 if (manualKeyboard && !useManualKeyboard) editing = true
@@ -408,19 +414,50 @@ private fun hardwareKeyboardSuppressesIme(context: Context, isTv: Boolean): Bool
                 imeUnavailableHint = null
                 if (manualKeyboard) editing = false
             }
-        }.border(1.dp, c.line, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).background(c.panel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(12.dp),
+        }
+        .border(
+            1.dp,
+            if (deviceProfile.isHandset && focused && imeVisible) c.accent.copy(alpha = .55f) else c.line,
+            androidx.compose.foundation.shape.RoundedCornerShape(if (deviceProfile.isHandset) 12.dp else 10.dp),
+        )
+        .background(
+            c.panel,
+            androidx.compose.foundation.shape.RoundedCornerShape(if (deviceProfile.isHandset) 12.dp else 10.dp),
+        )
+        .padding(horizontal = 12.dp, vertical = if (deviceProfile.isHandset) 10.dp else 12.dp),
         decorationBox = { inner ->
             val longHint = hint.length > 22
+            val showClear = deviceProfile.touchFirst && !secret && value.isNotEmpty()
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (longHint || imeUnavailableHint != null) 4.dp else 0.dp)) {
-                Box(Modifier.fillMaxWidth()) {
-                    /* Masked fields show a fixed-length placeholder and the character count when
-                       idle — a full dot grid of a long cookie reads as nothing; the real input
-                       appears only while editing. */
-                    val maskedIdle = secret && value.isNotEmpty() && !editing
-                    if (maskedIdle) Text("••••••••  ${value.length} 字符", color = c.muted, fontSize = 15.sp, maxLines = 1)
-                    else {
-                        if (value.isEmpty()) Text(if (longHint) "请输入" else hint, color = c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        inner()
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        /* Masked fields show a fixed-length placeholder and the character count when
+                           idle — a full dot grid of a long cookie reads as nothing; the real input
+                           appears only while editing. */
+                        val maskedIdle = secret && value.isNotEmpty() && !editing
+                        if (maskedIdle) Text("••••••••  ${value.length} 字符", color = c.muted, fontSize = 15.sp, maxLines = 1)
+                        else {
+                            if (value.isEmpty()) Text(if (longHint) "请输入" else hint, color = c.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            inner()
+                        }
+                    }
+                    if (showClear) {
+                        Box(
+                            Modifier.padding(start = 6.dp)
+                                .size(24.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .pointerTapWithPress {
+                                    textFieldValue = TextFieldValue("")
+                                    textChangeToken++
+                                    onChange("")
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph("close", Modifier.size(14.dp), c.muted.copy(alpha = .82f))
+                        }
                     }
                 }
                 if (longHint) Text(hint, color = c.muted, fontSize = 12.sp, lineHeight = 17.sp)

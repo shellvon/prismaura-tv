@@ -616,18 +616,21 @@ internal fun PrismPlayer(
             compactHeight -> 12.dp
             else -> 20.dp
         }
-        val centeredCover = !showLyricPane
         val topChromeReserve = effPadTop + (if (ultraNarrow || ultraShort) 38.dp else if (deviceProfile.touchFirst) 48.dp else 44.dp) + (if (ultraShort) 4.dp else 8.dp)
         val bottomChromeReserve = (if (ultraShort) 96.dp else if (ultraNarrow) 114.dp else if (deviceProfile.touchFirst) 130.dp else 122.dp) + effPadBottom
         val stageTop = insetTop + topChromeReserve
         val stageBottom = h - insetBottom - bottomChromeReserve
         val stageH = (stageBottom - stageTop).coerceAtLeast(88.dp)
         val portraitStack = ultraNarrow && stageH >= 190.dp
-        val compactLyricsHeader = ultraNarrow && showLyricPane
+        var portraitCoverOnly by remember(song?.key) { mutableStateOf(false) }
+        val canTogglePortraitCover = portraitStack && stageH >= 240.dp && deviceProfile.touchFirst && showLyricPane
+        val effectiveShowLyricPane = showLyricPane && !(canTogglePortraitCover && portraitCoverOnly)
+        val centeredCover = !effectiveShowLyricPane
+        val compactLyricsHeader = ultraNarrow && effectiveShowLyricPane
         val compactIdentity = stageH < 215.dp
         val identityGap = if (compactHeight) 8.dp else 14.dp
         val sleeveBig = when {
-            portraitStack -> minOf(innerW * .48f, (stageH - 118.dp).coerceAtLeast(80.dp)).coerceIn(80.dp, 192.dp)
+            portraitStack -> minOf(innerW * .64f, (stageH - if (canTogglePortraitCover) 168.dp else 128.dp).coerceAtLeast(80.dp)).coerceIn(80.dp, 248.dp)
             compactHeight -> minOf(innerW * .29f, (stageH - 12.dp).coerceAtLeast(96.dp))
             else -> minOf(innerW * .29f, innerH * .50f)
         }
@@ -706,8 +709,13 @@ internal fun PrismPlayer(
 
         PlayerBackdrop(
             song = song,
-            centerX = (identityX + artSize / 2) / w,
-            centerY = (identityY + artSize / 2) / h,
+            centerX = if (portraitStack || compactLyricsHeader) 0.5f else (identityX + artSize / 2) / w,
+            centerY = when {
+                compactLyricsHeader -> 0.46f
+                portraitStack -> 0.36f
+                else -> (identityY + artSize / 2) / h
+            },
+            ambientAlpha = if (compactLyricsHeader) .32f else 1f,
         )
 
         PlayerTopChrome(
@@ -776,6 +784,13 @@ internal fun PrismPlayer(
             lockupText = lockupText,
             columnWidth = columnWidth,
             entranceProgress = { entrance.value },
+            onTogglePortraitCover = if (canTogglePortraitCover) {
+                {
+                    portraitCoverOnly = !portraitCoverOnly
+                    controlsVisible = true
+                    interaction++
+                }
+            } else null,
         )
 
         PlayerTransportDeck(
@@ -849,7 +864,7 @@ internal fun PrismPlayer(
 
         // Render above the hidden-chrome wake catcher so touch/pointer drag and tap-to-seek
         // on lyrics keep working after standard controls fade out, while staying below overlays.
-        if (showLyricPane && !fullVisualSettled) {
+        if (effectiveShowLyricPane && !fullVisualSettled) {
             RollingLyrics(
                 lyrics, active, lyricStatus, lyricPosition,
                 sizes.text, sizes.line, sizes.support, subLyrics,
