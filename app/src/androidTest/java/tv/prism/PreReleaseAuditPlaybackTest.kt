@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.SharedPreferences
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.size
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.delay
@@ -427,6 +429,209 @@ class PreReleaseAuditPlaybackTest {
                 activity.finish()
             }
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun reviewBb519afSeekCancelSingleSkipImmersionTitleAndOfflineLoopbackWeb() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // 1) Offline / local loopback PhoneInput fallback (Review #06):
+        val phoneInput = tv.prism.remote.PhoneInput(
+            context = context,
+            snapshot = { "{\"ok\":true}" },
+            allowLoopbackFallback = true,
+        )
+        try {
+            val localUrl = phoneInput.url.replace(Regex("^http://[^/:]+"), "http://127.0.0.1")
+            val conn = (java.net.URL(localUrl).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 3_000
+                readTimeout = 3_000
+            }
+            assertEquals("Local loopback web management must respond 200 OK", 200, conn.responseCode)
+            conn.disconnect()
+        } finally {
+            phoneInput.close()
+        }
+
+        // 2) Seek cancel / vertical swipe abort (Review #01), single-track paused skip guard (Review #02),
+        //    and narrow paused Immersion song title preservation (Review #05):
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        val seekTargets = CopyOnWriteArrayList<Long>()
+        val nextCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val prevCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val isPlayingState = androidx.compose.runtime.mutableStateOf(false)
+        val posState = androidx.compose.runtime.mutableLongStateOf(30_000L)
+        val singleSong = tv.prism.library.Song(
+            "demo",
+            JSONObject()
+                .put("id", " valley-1")
+                .put("title", "远方的山谷")
+                .put("artist", "伦敦交响乐团 / 伦敦交响合唱团 / 英国皇家爱乐乐团")
+                .put("album", "山谷诗篇"),
+            "演示音源",
+        )
+        val timedLyrics = listOf(
+            tv.prism.lyrics.LyricLine(10_000L, "小巷深处"),
+            tv.prism.lyrics.LyricLine(25_000L, "晚风掠过沉睡的山谷"),
+            tv.prism.lyrics.LyricLine(45_000L, "旅人收起了旧地图"),
+        )
+        try {
+            withTimeout(10_000L) {
+                while (!activity.appReady) delay(40)
+            }
+            instrumentation.setInTouchMode(true)
+            instrumentation.runOnMainSync {
+                activity.setContent {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        tv.prism.ui.LocalDeviceProfile provides tv.prism.ui.DeviceProfile(isTv = false, touchFirst = true, isHandset = true),
+                        tv.prism.ui.widgets.LocalPrismColors provides tv.prism.ui.widgets.prismColors("gold"),
+                    ) {
+                        androidx.tv.material3.MaterialTheme {
+                            androidx.compose.foundation.layout.Box(
+                                androidx.compose.ui.Modifier.size(
+                                    androidx.compose.ui.unit.Dp(360f),
+                                    androidx.compose.ui.unit.Dp(640f),
+                                ),
+                            ) {
+                                tv.prism.ui.playback.PrismPlayer(
+                                    song = singleSong,
+                                    lyrics = timedLyrics,
+                                    lyricStatus = tv.prism.lyrics.LyricStatus.Ready,
+                                    position = { posState.longValue },
+                                    duration = 180_000L,
+                                    playing = isPlayingState.value,
+                                    playMode = tv.prism.playback.PlaybackMode.SEQUENTIAL,
+                                    favorite = false,
+                                    quality = "standard",
+                                    playingQuality = "standard",
+                                    queueIndex = 0,
+                                    queueSize = 1,
+                                    phase = PlaybackPhase.Ready,
+                                    playbackDetail = "",
+                                    streamFormat = "FLAC",
+                                    streamSeekable = true,
+                                    hasMv = false,
+                                    readPosition = { posState.longValue },
+                                    onScreenOff = {},
+                                    onBack = {},
+                                    onPlay = { isPlayingState.value = !isPlayingState.value },
+                                    onPrevious = { prevCalls.incrementAndGet() },
+                                    onNext = { nextCalls.incrementAndGet(); isPlayingState.value = true },
+                                    onShuffle = {},
+                                    onFavorite = {},
+                                    onQueue = {},
+                                    onMv = {},
+                                    onSeek = { target -> seekTargets += target; posState.longValue = target },
+                                    onSongMenu = { _, _ -> },
+                                    galleryStyle = "poster",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            instrumentation.waitForIdleSync()
+            delay(300)
+
+            fun allNodes(): List<android.view.accessibility.AccessibilityNodeInfo> {
+                val out = ArrayList<android.view.accessibility.AccessibilityNodeInfo>()
+                fun walk(n: android.view.accessibility.AccessibilityNodeInfo?) {
+                    if (n == null) return
+                    out += n
+                    for (i in 0 until n.childCount) walk(n.getChild(i))
+                }
+                for (w in instrumentation.uiAutomation.windows) walk(w.root)
+                if (out.isEmpty()) walk(instrumentation.uiAutomation.rootInActiveWindow)
+                return out
+            }
+
+            suspend fun waitNode(pred: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean): android.view.accessibility.AccessibilityNodeInfo =
+                withTimeout(8_000L) {
+                    while (true) {
+                        allNodes().firstOrNull(pred)?.let { return@withTimeout it }
+                        delay(50)
+                    }
+                    @Suppress("UNREACHABLE_CODE")
+                    error("unreachable")
+                }
+
+            fun injectTouch(downTime: Long, eventTime: Long, action: Int, x: Float, y: Float) {
+                val ev = android.view.MotionEvent.obtain(downTime, eventTime, action, x, y, 0).apply {
+                    source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                }
+                instrumentation.uiAutomation.injectInputEvent(ev, true)
+                ev.recycle()
+            }
+
+            val density = context.resources.displayMetrics.density
+            val railNode = waitNode { it.contentDescription?.toString() == "播放进度" }
+            val railRect = android.graphics.Rect().also(railNode::getBoundsInScreen)
+            val startX = railRect.left + railRect.width() * 0.72f
+            val startY = railRect.exactCenterY()
+
+            // Review #01-A: Vertical swipe starting on seek bar MUST NOT commit seek!
+            val downV = android.os.SystemClock.uptimeMillis()
+            injectTouch(downV, downV, android.view.MotionEvent.ACTION_DOWN, startX, startY)
+            injectTouch(downV, downV + 20L, android.view.MotionEvent.ACTION_MOVE, startX, startY - 80f * density)
+            injectTouch(downV, downV + 40L, android.view.MotionEvent.ACTION_MOVE, startX, startY - 180f * density)
+            injectTouch(downV, downV + 60L, android.view.MotionEvent.ACTION_UP, startX, startY - 180f * density)
+            delay(200)
+            assertEquals("Vertical swipe from seek rail must not commit seek", 0, seekTargets.size)
+            assertEquals(30_000L, posState.longValue)
+
+            // Review #01-B: Horizontal drag followed by ACTION_CANCEL MUST NOT commit seek!
+            val downC = android.os.SystemClock.uptimeMillis()
+            val cStartX = railRect.left + railRect.width() * 0.20f
+            val cEndX = railRect.left + railRect.width() * 0.80f
+            injectTouch(downC, downC, android.view.MotionEvent.ACTION_DOWN, cStartX, startY)
+            injectTouch(downC, downC + 25L, android.view.MotionEvent.ACTION_MOVE, (cStartX + cEndX) * 0.5f, startY)
+            injectTouch(downC, downC + 50L, android.view.MotionEvent.ACTION_MOVE, cEndX, startY)
+            delay(120)
+            injectTouch(downC, downC + 170L, android.view.MotionEvent.ACTION_CANCEL, cEndX, startY)
+            delay(200)
+            assertEquals("ACTION_CANCEL after horizontal scrub must not commit seek", 0, seekTargets.size)
+            assertEquals(30_000L, posState.longValue)
+
+            // Review #02: Enter Poster gallery while paused with queueSize = 1, tap 下一首 -> must stay paused!
+            val galleryBtn = waitNode { it.contentDescription?.toString() == "画框" }
+            val galRect = android.graphics.Rect().also(galleryBtn::getBoundsInScreen)
+            val tGal = android.os.SystemClock.uptimeMillis()
+            injectTouch(tGal, tGal, android.view.MotionEvent.ACTION_DOWN, galRect.exactCenterX(), galRect.exactCenterY())
+            injectTouch(tGal, tGal + 20L, android.view.MotionEvent.ACTION_UP, galRect.exactCenterX(), galRect.exactCenterY())
+            waitNode { it.text?.toString()?.contains("已暂停") == true || it.contentDescription?.toString()?.contains("已暂停") == true }
+            val nextBtn = waitNode { it.contentDescription?.toString() == "下一首" }
+            val nextRect = android.graphics.Rect().also(nextBtn::getBoundsInScreen)
+            val tNext = android.os.SystemClock.uptimeMillis()
+            injectTouch(tNext, tNext, android.view.MotionEvent.ACTION_DOWN, nextRect.exactCenterX(), nextRect.exactCenterY())
+            injectTouch(tNext, tNext + 20L, android.view.MotionEvent.ACTION_UP, nextRect.exactCenterX(), nextRect.exactCenterY())
+            waitNode { it.text?.toString() == "当前队列仅有一首曲目" }
+            assertEquals("Single-track paused gallery tap on 下一首 must not call onNext", 0, nextCalls.get())
+            assertTrue("Single-track paused gallery tap on 下一首 must stay paused", !isPlayingState.value)
+
+            // Exit gallery -> enter Immersion while paused -> verify song title "远方的山谷" stays visible (Review #05)!
+            val backFromGal = waitNode { it.contentDescription?.toString() == "返回" }
+            val backGalRect = android.graphics.Rect().also(backFromGal::getBoundsInScreen)
+            val tBack = android.os.SystemClock.uptimeMillis()
+            injectTouch(tBack, tBack, android.view.MotionEvent.ACTION_DOWN, backGalRect.exactCenterX(), backGalRect.exactCenterY())
+            injectTouch(tBack, tBack + 20L, android.view.MotionEvent.ACTION_UP, backGalRect.exactCenterX(), backGalRect.exactCenterY())
+            delay(320)
+
+            val immBtn = waitNode { it.contentDescription?.toString() == "沉浸" }
+            val immRect = android.graphics.Rect().also(immBtn::getBoundsInScreen)
+            val tImm = android.os.SystemClock.uptimeMillis()
+            injectTouch(tImm, tImm, android.view.MotionEvent.ACTION_DOWN, immRect.exactCenterX(), immRect.exactCenterY())
+            injectTouch(tImm, tImm + 20L, android.view.MotionEvent.ACTION_UP, immRect.exactCenterX(), immRect.exactCenterY())
+            waitNode { it.text?.toString()?.contains("已暂停") == true || it.contentDescription?.toString()?.contains("已暂停") == true }
+            val immTitleNode = waitNode { it.text?.toString()?.startsWith("远方") == true }
+            val immTitleRect = android.graphics.Rect().also(immTitleNode::getBoundsInScreen)
+            assertTrue(
+                "360dp paused Immersion top bar must preserve visible song title width ($immTitleRect)",
+                immTitleRect.width() >= (52f * density).toInt(),
+            )
+        } finally {
+            instrumentation.setInTouchMode(false)
+            instrumentation.runOnMainSync { activity.finish() }
         }
     }
 }

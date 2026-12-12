@@ -15,6 +15,8 @@ import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Collections
 import java.util.UUID
 import kotlin.math.abs
@@ -22,6 +24,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -304,26 +311,74 @@ class TvInteractionAuditTest {
         }
     }
 
+    private fun pcm16Wave(seconds: Int): ByteArray {
+        val sampleRate = 16_000
+        val samples = sampleRate * seconds
+        return ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray())
+            putInt(36 + samples * 2)
+            put("WAVEfmt ".toByteArray())
+            putInt(16)
+            putShort(1)
+            putShort(1)
+            putInt(sampleRate)
+            putInt(sampleRate * 2)
+            putShort(2)
+            putShort(16)
+            put("data".toByteArray())
+            putInt(samples * 2)
+        }.array()
+    }
+
     @Test
     fun playerPagePressingMenuTwiceThenBackPreservesFocusInQueueAndPlayer(): Unit = runBlocking {
-        val host = launchIsolated()
+        val wavBytes = pcm16Wave(seconds = 30)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Type", "audio/wav")
+                    .setHeader("Accept-Ranges", "bytes")
+                    .setBody(Buffer().write(wavBytes))
+        }
+        server.start()
+        lateinit var testPlugin: Plugin
+        val host = launchIsolated { plugins, _, _ ->
+            val wavUrl = server.url("/track.wav").toString()
+            plugins.importSource(
+                """
+                module.exports = {
+                    platform: '队列回焦音源',
+                    version: '1.0.0',
+                    async getMediaSource(item) {
+                        return { url: '$wavUrl' };
+                    }
+                };
+                """.trimIndent(),
+            )
+            testPlugin = plugins.state.value.plugins.single()
+        }
         try {
             val act = host.activity
             val songs = listOf(
-                Song("local", JSONObject().put("id", "t1").put("title", "测试曲目一").put("artist", "歌手甲").put("album", "专辑A"), "本地"),
-                Song("local", JSONObject().put("id", "t2").put("title", "测试曲目二").put("artist", "歌手乙").put("album", "专辑B"), "本地"),
+                Song(testPlugin.id, JSONObject().put("id", "t1").put("title", "测试曲目一").put("artist", "歌手甲").put("album", "专辑A").put("duration", 30), testPlugin.displayName),
+                Song(testPlugin.id, JSONObject().put("id", "t2").put("title", "测试曲目二").put("artist", "歌手乙").put("album", "专辑B").put("duration", 30), testPlugin.displayName),
             )
             instrumentation.runOnMainSync {
                 act.playQueue(songs, index = 0)
                 act.playerOpen = true
             }
-            delay(400)
+            await("Track 1 ready without skipping") {
+                (act.queueIndex == 0 && act.playbackPhase == PlaybackPhase.Ready).takeIf { it }
+            }
             await("PrismPlayer initial focus") { nodes().firstOrNull { it.isFocused } }
 
             // 1st Menu key press -> opens QueueDialog
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU)
             await("QueueDialog open") { act.queueOpen.takeIf { it } }
             label("接下来播放")
+            assertEquals("Active track must remain index 0", 0, act.queueIndex)
             label("测试曲目一", focused = true)
 
             // 2nd Menu key press -> opens TrackActionsMenu on top of QueueDialog
@@ -348,8 +403,28 @@ class TvInteractionAuditTest {
             await("PrismPlayer regained focus after QueueDialog closed") {
                 nodes().firstOrNull { it.isFocused }
             }
+
+            // Also verify TV PlayButton live hint updates in-place on Confirm without moving focus (Review #07):
+            instrumentation.runOnMainSync { act.controller?.pause() }
+            await("Paused track 1") { (!act.playing).takeIf { it } }
+            // Ensure focus starts on progress rail, then move Down onto PlayButton
+            var guard = 0
+            while (findLabelNode("播放进度", focused = true) == null && guard++ < 5) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                delay(80)
+            }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            await("Paused PlayButton hint shows 播放") {
+                nodes().firstOrNull { it.text?.toString() == "播放" }
+            }
+            // Press Confirm without moving focus -> playback resumes AND center hint flips live to "暂停"!
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Resumed PlayButton hint updates live to 暂停 without moving focus") {
+                (act.playing && nodes().any { it.text?.toString() == "暂停" } && nodes().none { it.text?.toString() == "播放" }).takeIf { it }
+            }
         } finally {
             host.close()
+            runCatching { server.shutdown() }
         }
     }
 

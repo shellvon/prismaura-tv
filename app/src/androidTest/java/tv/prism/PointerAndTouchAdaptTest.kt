@@ -1336,12 +1336,14 @@ class PointerAndTouchAdaptTest {
             injectTouchTap(bounds.exactCenterX(), bounds.exactCenterY())
         }
         try {
+            enterTouchModeInWindow(host, "enter touch mode before opening player menu")
             instrumentation.runOnMainSync {
                 host.activity.queue = listOf(song)
                 host.activity.queueIndex = 0
                 host.activity.playbackPhase = PlaybackPhase.Ready
                 host.activity.playerOpen = true
             }
+            delay(280)
             tapRow("更多")
             tapRow("歌词")
             label("隐藏片头信息")
