@@ -24,26 +24,84 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
       - name: Validate release tag
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+
       - name: Install plugin runtime dependencies
-        run: npm ci --prefix tools/plugin-runtime --registry=https://registry.npmjs.org
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci --prefix tools/plugin-runtime --registry=https://registry.npmjs.org; then
+              break
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "npm ci (plugin-runtime) failed (attempt $attempt/3), retrying in 10s..."
+            sleep 10
+          done
+
       - name: Run plugin runtime Node tests
         run: npm test --prefix tools/plugin-runtime
+
       - name: Run phone remote check & tests
         run: |
-          npm ci --prefix tools/phone-remote --registry=https://registry.npmjs.org
+          for attempt in 1 2 3; do
+            if npm ci --prefix tools/phone-remote --registry=https://registry.npmjs.org; then
+              break
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "npm ci (phone-remote) failed (attempt $attempt/3), retrying in 10s..."
+            sleep 10
+          done
           npm run typecheck --prefix tools/phone-remote
           node tools/phone-remote/build.mjs --check
           node --test tools/phone-remote/test.mjs
+
+      - name: Resolve Android SDK path
+        run: echo "ANDROID_SDK_DIR=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+      - name: Cache Android SDK components
+        id: android-sdk-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.ANDROID_SDK_DIR }}/platforms/android-37.0
+            ${{ env.ANDROID_SDK_DIR }}/build-tools/36.0.0
+          key: android-sdk-${{ runner.os }}-p37.0-bt36.0.0
+
       - name: Install Android SDK components
-        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+        run: |
+          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            echo "Android SDK components restored from cache."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'; then
+              break
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "sdkmanager failed (attempt $attempt/3), retrying in 10s..."
+            sleep 10
+          done
+
+      - name: Warm Gradle plugin & dependency resolution
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath >/dev/null; then
+              break
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "Gradle dependency resolution failed (attempt $attempt/3), retrying in 10s..."
+            sleep 10
+          done
+
       - name: Restore existing app signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.PRISM_KEYSTORE_BASE64 }}
@@ -51,6 +109,10 @@ jobs:
           test -n "$KEYSTORE_BASE64"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/prism-signing.jks"
           chmod 600 "$RUNNER_TEMP/prism-signing.jks"
+
+      - name: Run unit tests
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
+
       - name: Build signed release
         env:
           PRISM_KEYSTORE_PATH: ${{ runner.temp }}/prism-signing.jks
@@ -58,9 +120,10 @@ jobs:
           PRISM_KEY_ALIAS: ${{ secrets.PRISM_KEY_ALIAS }}
           PRISM_KEY_PASSWORD: ${{ secrets.PRISM_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:prepareReleaseAssets \
+          ./gradlew --no-daemon --stacktrace :app:prepareReleaseAssets \
             -PupdateRepository="$GITHUB_REPOSITORY" \
             -PupdateMirrorBase="$UPDATE_MIRROR_BASE"
+
       - name: Verify APK
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
@@ -69,8 +132,10 @@ jobs:
             echo 'Refusing to publish a debuggable APK'
             exit 1
           fi
+
       - name: Compress release mapping
         run: gzip -c app/build/outputs/mapping/release/mapping.txt > app/build/release-assets/mapping.txt.gz
+
       - name: Publish release
         run: |
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
@@ -78,6 +143,7 @@ jobs:
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             app/build/release-assets/PrismAura.apk app/build/release-assets/latest.json app/build/release-assets/mapping.txt.gz
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/prism-signing.jks"
