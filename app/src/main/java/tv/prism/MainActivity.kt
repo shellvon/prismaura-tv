@@ -300,6 +300,7 @@ class MainActivity : ComponentActivity() {
     internal var theme by mutableStateOf("gold")
     internal var customThemeUnlocked by mutableStateOf(false)
     internal var customThemeHue by mutableIntStateOf(DEFAULT_CUSTOM_THEME_HUE)
+    internal var galleryStyle by mutableStateOf("architect")
     internal var showMiniLyrics by mutableStateOf(false)
     internal var reduceMotion by mutableStateOf(false)
     internal var oledPixelShift by mutableStateOf(true)

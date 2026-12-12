@@ -16,6 +16,7 @@ class AppPreferencesUnitTest {
     fun appearanceAcceptsValidValuesAndRejectsLegacyAndMalformedEntries() {
         val raw = JSONObject()
             .put("theme", CUSTOM_THEME_ID)
+            .put("gallery_style", "vinyl")
             .put("custom_theme_hue", 195)
             .put("custom_theme_unlocked", true)
             .put("mini_lyrics", true)
@@ -40,6 +41,7 @@ class AppPreferencesUnitTest {
         val sanitized = AppPreferences.sanitizeBackupPreferences("appearance", raw)
 
         assertEquals(CUSTOM_THEME_ID, sanitized["theme"])
+        assertEquals("vinyl", sanitized["gallery_style"])
         assertEquals(195, sanitized["custom_theme_hue"])
         assertEquals(true, sanitized["custom_theme_unlocked"])
         assertEquals(true, sanitized["mini_lyrics"])
@@ -65,6 +67,7 @@ class AppPreferencesUnitTest {
     fun appearanceRejectsOutOfRangeAndWrongTypeValues() {
         val invalid = JSONObject()
             .put("theme", "neon")
+            .put("gallery_style", "coverflow_3d")
             .put("custom_theme_hue", 360)
             .put("mini_lyrics", "true")
             .put("player_idle_duration", 0) // 0 is only valid for legacy player_idle_minutes
@@ -83,6 +86,39 @@ class AppPreferencesUnitTest {
 
         val longBoundaryHue = JSONObject().put("custom_theme_hue", 359L)
         assertEquals(359, AppPreferences.sanitizeBackupPreferences("appearance", longBoundaryHue)["custom_theme_hue"])
+    }
+
+    @Test
+    fun galleryStyleAndQuietLyricCaptionResolveCleanly() {
+        assertEquals(tv.prism.ui.playback.GalleryStyle.Architect, tv.prism.ui.playback.galleryStyleOf("architect"))
+        assertEquals(tv.prism.ui.playback.GalleryStyle.Vinyl, tv.prism.ui.playback.galleryStyleOf("vinyl"))
+        assertEquals(tv.prism.ui.playback.GalleryStyle.Poster, tv.prism.ui.playback.galleryStyleOf("poster"))
+        assertEquals(tv.prism.ui.playback.GalleryStyle.Architect, tv.prism.ui.playback.galleryStyleOf("unknown"))
+        assertEquals(tv.prism.ui.playback.GalleryStyle.Architect, tv.prism.ui.playback.galleryStyleOf(null))
+
+        val normalSong = tv.prism.library.Song("p1", JSONObject().put("id", "1").put("title", "晴天"), "音源")
+        val plainEmpty = tv.prism.ui.playback.resolveQuietLyricCaption(normalSong, tv.prism.lyrics.LyricStatus.Empty("暂无歌词"))
+        assertTrue(plainEmpty.isQuietBreathing)
+        assertEquals("静听此刻", plainEmpty.displayText)
+        assertEquals("暂无歌词", plainEmpty.accessibilityText)
+
+        val instByStatus = tv.prism.ui.playback.resolveQuietLyricCaption(normalSong, tv.prism.lyrics.LyricStatus.Empty("纯音乐 · 暂无歌词"))
+        assertTrue(instByStatus.isQuietBreathing)
+        assertEquals("纯音乐 · 静听此刻", instByStatus.displayText)
+        assertEquals("纯音乐 · 暂无歌词", instByStatus.accessibilityText)
+
+        val instSong = tv.prism.library.Song("p1", JSONObject().put("id", "2").put("title", "Merry Christmas Mr. Lawrence (Instrumental)"), "音源")
+        val instByTitle = tv.prism.ui.playback.resolveQuietLyricCaption(instSong, tv.prism.lyrics.LyricStatus.Empty())
+        assertTrue(instByTitle.isQuietBreathing)
+        assertEquals("纯音乐 · 静听此刻", instByTitle.displayText)
+
+        val localEmpty = tv.prism.ui.playback.resolveQuietLyricCaption(normalSong, tv.prism.lyrics.LyricStatus.Empty("本地文件暂无歌词", local = true))
+        assertFalse(localEmpty.isQuietBreathing)
+        assertEquals("本地文件暂无歌词", localEmpty.displayText)
+
+        val errorStatus = tv.prism.ui.playback.resolveQuietLyricCaption(normalSong, tv.prism.lyrics.LyricStatus.Error)
+        assertFalse(errorStatus.isQuietBreathing)
+        assertEquals(tv.prism.lyrics.LyricStatus.Error.message, errorStatus.displayText)
     }
 
     @Test

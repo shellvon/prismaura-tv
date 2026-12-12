@@ -66,6 +66,7 @@ internal fun PlayerTopChrome(
     queueSize: Int,
     hasMv: Boolean,
     mvResolving: Boolean,
+    galleryStyle: String,
     mvFocus: FocusRequester,
     immersiveFocus: FocusRequester,
     galleryFocus: FocusRequester,
@@ -79,6 +80,7 @@ internal fun PlayerTopChrome(
     onHint: (String) -> Unit,
 ) {
     val c = LocalPrismColors.current
+    val galleryHint = galleryStyleOf(galleryStyle).focusHint
     Row(
         Modifier.fillMaxWidth()
             .then(topChromeInsets)
@@ -133,7 +135,7 @@ internal fun PlayerTopChrome(
         PlayerIcon("gallery", "画框", onOpenGallery,
             Modifier.focusRequester(galleryFocus).then(rememberControl(galleryFocus)).then(controlFocus)
                 .focusProperties { down = railFocus; left = immersiveFocus; right = FocusRequester.Cancel },
-            onFocused = { onTopControl("gallery"); onHint("氛围画框 · 客厅时钟与封面") })
+            onFocused = { onTopControl("gallery"); onHint(galleryHint) })
     }
 }
 

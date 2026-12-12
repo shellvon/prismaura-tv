@@ -559,6 +559,7 @@ internal fun MainActivity.PrismFullscreenPlayerHost(
                             menuStartRow = playerMenuRestoreRow,
                             onMenuStartConsumed = { playerMenuRestoreRow = null },
                             oledPixelShift = oledPixelShift,
+                            galleryStyle = galleryStyle,
                             playerIdleMinutes = if (playerIdleEnabled) playerIdleMinutes else 0,
                             playerIdleAction = playerIdleAction,
                         )

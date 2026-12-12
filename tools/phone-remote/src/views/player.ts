@@ -474,6 +474,7 @@ function renderPartyQueue(s: RemoteSnapshot){
 
 export function preferenceValue(key: keyof RemoteSnapshot, s: RemoteSnapshot){
   if (key === "preferredQuality") return s.preferredQuality || s.quality || "standard";
+  if (key === "galleryStyle") return s.galleryStyle || "architect";
   return s[key];
 }
 export function renderPreferences(s: RemoteSnapshot){
@@ -481,7 +482,7 @@ export function renderPreferences(s: RemoteSnapshot){
     var key = control.getAttribute("data-preference") as keyof RemoteSnapshot;
     var choices = control.classList.contains("setting-choice") ? preferenceChoices(key, s) : null;
     control.disabled = !!s.restoreBusy || preferencesState.pendingPreferences.has(key) || (choices && !choices.length);
-    if (!preferencesState.pendingPreferences.has(key) && (key === "preferredQuality" || Object.prototype.hasOwnProperty.call(s, key))) {
+    if (!preferencesState.pendingPreferences.has(key) && (key === "preferredQuality" || key === "galleryStyle" || Object.prototype.hasOwnProperty.call(s, key))) {
       var val = preferenceValue(key, s);
       if (control.type === "checkbox") (control as HTMLInputElement).checked = !!val;
       else {
@@ -507,10 +508,12 @@ export function renderPreferences(s: RemoteSnapshot){
     $("summary-playback").textContent = s.autoResume ? (qTxt + " · 自动续播") : qTxt;
   }
   if ($("summary-display")){
+    var galleryMap = {architect:"建筑画框", vinyl:"黑胶唱机", poster:"静夜画报"};
+    var galleryLabel = galleryMap[s.galleryStyle] || "建筑画框";
     var idleMap = {gallery:"氛围画框", immersion:"沉浸歌词", screen_off:"纯黑熄屏"};
     $("summary-display").textContent = s.playerIdleEnabled
-      ? ((s.playerIdleMinutes || 5) + " 分钟 · " + (idleMap[s.playerIdleAction] || "氛围画框"))
-      : (s.reduceMotion ? "减少动效 · 护屏关" : "护屏已关");
+      ? (galleryLabel + " · " + (s.playerIdleMinutes || 5) + " 分钟" + (idleMap[s.playerIdleAction] || "氛围画框"))
+      : (galleryLabel + (s.reduceMotion ? " · 减少动效" : ""));
   }
   var shelves = s.homeShelves || [];
   var visibleShelves = shelves.filter(function(item){ return item.visible; }).length;

@@ -25,6 +25,7 @@ internal data class AppPreferencesSnapshot(
     val customThemeHue: Int,
     val customThemeUnlocked: Boolean,
     val theme: String,
+    val galleryStyle: String,
     val showMiniLyrics: Boolean,
     val reduceMotion: Boolean,
     val oledPixelShift: Boolean,
@@ -55,6 +56,7 @@ internal data class AppPreferencesSnapshot(
 internal object AppPreferences {
     val BASE_THEMES = setOf("gold", "porcelain", "mono")
     val ALLOWED_THEMES = BASE_THEMES + CUSTOM_THEME_ID
+    val ALLOWED_GALLERY_STYLES = setOf("architect", "vinyl", "poster")
     val ALLOWED_QUALITIES = setOf(
         "low", "standard", "high", "super", "flac", "flac24bit", "hires",
         "dolby", "atmos", "atmos_plus", "master", "64k", "128k", "192k", "320k", "mgg",
@@ -126,6 +128,9 @@ internal object AppPreferences {
         val customThemeUnlocked = safeBoolean(appearance, "custom_theme_unlocked", false) ||
             savedTheme == CUSTOM_THEME_ID
         val theme = if (savedTheme in ALLOWED_THEMES) savedTheme else "gold"
+        val galleryStyle = safeString(appearance, "gallery_style", "architect").let {
+            if (it in ALLOWED_GALLERY_STYLES) it else "architect"
+        }
 
         val legacyIdleMinutes = safeInt(appearance, "player_idle_minutes", 0)
         val playerIdleMinutes = safeInt(appearance, "player_idle_duration", legacyIdleMinutes).let {
@@ -153,6 +158,7 @@ internal object AppPreferences {
             customThemeHue = customThemeHue,
             customThemeUnlocked = customThemeUnlocked,
             theme = theme,
+            galleryStyle = galleryStyle,
             showMiniLyrics = safeBoolean(appearance, "mini_lyrics", false),
             reduceMotion = safeBoolean(appearance, "reduce_motion", false),
             oledPixelShift = safeBoolean(appearance, "oled_pixel_shift", true),
@@ -194,6 +200,7 @@ internal object AppPreferences {
         "appearance" -> when (key) {
             in LEGACY_DISPLAY_KEYS -> null
             "theme" -> (raw as? String)?.takeIf { it in ALLOWED_THEMES }
+            "gallery_style" -> (raw as? String)?.takeIf { it in ALLOWED_GALLERY_STYLES }
             "custom_theme_hue" -> exactInt(raw)?.takeIf { it in 0..359 }
             "custom_theme_unlocked", "mini_lyrics", "reduce_motion", "oled_pixel_shift",
             "player_idle_enabled", "developer_mode", "hide_heading", "sub_lyrics" -> raw as? Boolean

@@ -185,6 +185,7 @@ export interface RemoteSnapshot {
   lyricKugou?: boolean;
   lyricNetease?: boolean;
   miniLyrics?: boolean;
+  galleryStyle?: string;
   oledPixelShift?: boolean;
   playerIdleEnabled?: boolean;
   playerIdleMinutes?: number;
@@ -232,4 +233,4 @@ export interface RemoteSnapshot {
 
 export type ChoicePreferenceKey = keyof Pick<RemoteSnapshot,
   "mode" | "quality" | "preferredQuality" | "pluginWorkerLimit" | "lyricFontLevel" |
-  "playerIdleMinutes" | "playerIdleAction" | "recommendationSource" | "chartSource">;
+  "galleryStyle" | "playerIdleMinutes" | "playerIdleAction" | "recommendationSource" | "chartSource">;

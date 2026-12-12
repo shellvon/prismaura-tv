@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -55,7 +56,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.os.ConfigurationCompat
@@ -74,7 +77,21 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/* Living-room gallery clock mode: bridges the gap between scrolling lyrics and full screen-off. */
+internal enum class GalleryStyle(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val focusHint: String,
+) {
+    Architect("architect", "建筑画框", "客厅时钟、方正封面", "氛围画框 · 建筑画框"),
+    Vinyl("vinyl", "黑胶唱机", "慢转唱片、唱臂落针", "氛围画框 · 黑胶唱机"),
+    Poster("poster", "静夜画报", "隐去时钟、封面与词", "氛围画框 · 静夜画报"),
+}
+
+internal fun galleryStyleOf(id: String?): GalleryStyle =
+    GalleryStyle.entries.firstOrNull { it.id == id } ?: GalleryStyle.Architect
+
+/* Living-room gallery mode: bridges the gap between scrolling lyrics and full screen-off. */
 @Composable
 internal fun AmbientGallery(
     song: Song?, lyrics: List<LyricLine>, active: Int,
@@ -87,10 +104,12 @@ internal fun AmbientGallery(
     onScrubDragging: (Boolean) -> Unit = {},
     skipHud: Pair<String, String>? = null,
     oledPixelShift: Boolean = true,
+    galleryStyle: String = GalleryStyle.Architect.id,
     onExit: () -> Unit = {},
     showQuietBack: Boolean = false,
 ) {
     val c = LocalPrismColors.current
+    val style = galleryStyleOf(galleryStyle)
     val deviceProfile = LocalDeviceProfile.current
     val touchFirst = deviceProfile.touchFirst
     val isTv = deviceProfile.isTv
@@ -146,6 +165,7 @@ internal fun AmbientGallery(
         List(2) { base[it % base.size] }
     }
     val artistName = song?.artist.orEmpty().takeIf { it.isNotBlank() && it != "未知歌手" }.orEmpty()
+    val albumName = song?.album.orEmpty().takeIf { it.isNotBlank() && it != song?.title }.orEmpty()
     val currentLyric = lyrics.getOrNull(active)?.text.orEmpty().trim()
 
     val currentOnInteraction by rememberUpdatedState(onInteraction)
@@ -156,7 +176,6 @@ internal fun AmbientGallery(
     ) {
         val w = maxWidth
         val h = maxHeight
-        val artSize = minOf(w * .24f, h * .44f)
 
         // Quiet low-saturation gallery wall wash (cached once per song).
         Spacer(Modifier.fillMaxSize().drawWithCache {
@@ -177,7 +196,6 @@ internal fun AmbientGallery(
             }
         })
 
-        // Foreground shifted smoothly every minute when OLED pixel shift is enabled.
         val barAlpha by animateFloatAsState(
             if (barVisible) 1f else 0f,
             tween(if (motion) 260 else 0, easing = FastOutSlowInEasing),
@@ -200,117 +218,57 @@ internal fun AmbientGallery(
                         .graphicsLayer { alpha = barAlpha },
                 )
             }
-            val compactGallery = w < 760.dp
-            val clockScale = if (!compactGallery) 1f else (w / 760.dp).coerceIn(0.45f, 1f)
-            Row(
-                Modifier.align(Alignment.Center)
-                    .then(horizontalChromeInsets)
-                    .fillMaxWidth(.84f)
-                    .offset(y = (-14).dp)
-                    .graphicsLayer { alpha = galleryDimAlpha },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (!compactGallery) 56.dp else (56.dp * clockScale).coerceAtLeast(20.dp)),
-            ) {
-                // Left column: low-glare architectural living-room clock + subtle lyric whisper.
-                Column(
-                    Modifier.weight(1.15f),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        timeText,
-                        color = c.foreground.copy(alpha = if (isLight) .84f else .88f),
-                        fontSize = if (!compactGallery) 112.sp else (112f * clockScale).sp,
-                        lineHeight = if (!compactGallery) 116.sp else (116f * clockScale).sp,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = if (!compactGallery) 3.sp else (3f * clockScale).sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.height(if (!compactGallery) 10.dp else (10.dp * clockScale).coerceAtLeast(4.dp)))
-                    Text(
-                        dateText,
-                        color = c.muted.copy(alpha = .82f),
-                        fontSize = if (!compactGallery) 18.sp else (18f * clockScale).coerceAtLeast(13f).sp,
-                        letterSpacing = 1.6.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(if (!compactGallery) 28.dp else (28.dp * clockScale).coerceAtLeast(10.dp)))
-                    Box(Modifier.width(42.dp).height(1.dp).background(c.accent.copy(alpha = .32f)))
-                    Spacer(Modifier.height(if (!compactGallery) 18.dp else (18.dp * clockScale).coerceAtLeast(8.dp)))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        NowPlayingBars(
-                            color = c.accent.copy(alpha = .78f),
-                            height = 12.dp,
-                            barWidth = 2.5.dp,
-                            active = playing,
-                        )
-                        Text(
-                            song?.title.orEmpty().ifBlank { "等待播放" },
-                            color = c.foreground.copy(alpha = .86f),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (artistName.isNotBlank()) {
-                            Text("·", color = c.muted.copy(alpha = .45f), fontSize = 15.sp)
-                            Text(
-                                artistName,
-                                color = c.muted.copy(alpha = .82f),
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    // Fixed-height lyric whisper slot so the architectural clock never shifts vertically
-                    // on pause/resume or instrumental breaks, with gentle line-to-line dissolve.
-                    Box(
-                        Modifier.fillMaxWidth().padding(top = 10.dp).height(22.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Crossfade(
-                            targetState = currentLyric,
-                            animationSpec = tween(if (motion) 380 else 0, easing = FastOutSlowInEasing),
-                            label = "gallery lyric whisper",
-                        ) { line ->
-                            if (line.isNotBlank()) {
-                                Text(
-                                    line,
-                                    color = c.muted.copy(alpha = if (playing) .58f else .38f),
-                                    fontSize = 13.sp,
-                                    letterSpacing = .6.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
 
-                // Right column: framed square artwork with subtle vinyl-halo plinth.
-                Box(
-                    Modifier.size(artSize + 36.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AuraOrbit(
-                        Modifier.fillMaxSize().alpha(if (isLight) .55f else .85f),
-                        active = playing && motion,
+            Crossfade(
+                targetState = style,
+                animationSpec = tween(if (motion) 340 else 0, easing = FastOutSlowInEasing),
+                label = "gallery style stage",
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = galleryDimAlpha },
+            ) { targetStyle ->
+                when (targetStyle) {
+                    GalleryStyle.Architect -> ArchitectGalleryStage(
+                        song = song,
+                        artistName = artistName,
+                        currentLyric = currentLyric,
+                        timeText = timeText,
+                        dateText = dateText,
+                        playing = playing,
+                        motion = motion,
+                        isLight = isLight,
+                        stageWidth = w,
+                        stageHeight = h,
+                        horizontalChromeInsets = horizontalChromeInsets,
                     )
-                    Box(
-                        Modifier.size(artSize)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(c.panel.copy(alpha = .45f))
-                            .border(1.dp, c.accent.copy(alpha = .24f), RoundedCornerShape(18.dp))
-                            .padding(6.dp),
-                    ) {
-                        CoverArt(song, Modifier.fillMaxSize(), radius = 13.dp, sampleSize = 1080)
-                    }
+                    GalleryStyle.Vinyl -> VinylTurntableStage(
+                        song = song,
+                        artistName = artistName,
+                        albumName = albumName,
+                        currentLyric = currentLyric,
+                        timeText = timeText,
+                        dateText = dateText,
+                        clock = clock,
+                        duration = duration,
+                        playing = playing,
+                        paused = paused,
+                        motion = motion,
+                        isLight = isLight,
+                        stageWidth = w,
+                        stageHeight = h,
+                        horizontalChromeInsets = horizontalChromeInsets,
+                    )
+                    GalleryStyle.Poster -> PosterGalleryStage(
+                        song = song,
+                        artistName = artistName,
+                        albumName = albumName,
+                        currentLyric = currentLyric,
+                        hasLyrics = lyrics.isNotEmpty(),
+                        playing = playing,
+                        motion = motion,
+                        isLight = isLight,
+                        stageWidth = w,
+                        stageHeight = h,
+                        horizontalChromeInsets = horizontalChromeInsets,
+                    )
                 }
             }
 
@@ -357,6 +315,253 @@ internal fun AmbientGallery(
                 motion = motion,
                 onPlay = onPlay,
             )
+        }
+    }
+}
+
+@Composable
+private fun ArchitectGalleryStage(
+    song: Song?,
+    artistName: String,
+    currentLyric: String,
+    timeText: String,
+    dateText: String,
+    playing: Boolean,
+    motion: Boolean,
+    isLight: Boolean,
+    stageWidth: Dp,
+    stageHeight: Dp,
+    horizontalChromeInsets: Modifier,
+) {
+    val c = LocalPrismColors.current
+    val artSize = minOf(stageWidth * .24f, stageHeight * .44f)
+    val compactGallery = stageWidth < 760.dp
+    val clockScale = if (!compactGallery) 1f else (stageWidth / 760.dp).coerceIn(0.45f, 1f)
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.align(Alignment.Center)
+                .then(horizontalChromeInsets)
+                .fillMaxWidth(.84f)
+                .offset(y = (-14).dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (!compactGallery) 56.dp else (56.dp * clockScale).coerceAtLeast(20.dp)),
+        ) {
+            Column(
+                Modifier.weight(1.15f),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    timeText,
+                    color = c.foreground.copy(alpha = if (isLight) .84f else .88f),
+                    fontSize = if (!compactGallery) 112.sp else (112f * clockScale).sp,
+                    lineHeight = if (!compactGallery) 116.sp else (116f * clockScale).sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = if (!compactGallery) 3.sp else (3f * clockScale).sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(if (!compactGallery) 10.dp else (10.dp * clockScale).coerceAtLeast(4.dp)))
+                Text(
+                    dateText,
+                    color = c.muted.copy(alpha = .82f),
+                    fontSize = if (!compactGallery) 18.sp else (18f * clockScale).coerceAtLeast(13f).sp,
+                    letterSpacing = 1.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(if (!compactGallery) 28.dp else (28.dp * clockScale).coerceAtLeast(10.dp)))
+                Box(Modifier.width(42.dp).height(1.dp).background(c.accent.copy(alpha = .32f)))
+                Spacer(Modifier.height(if (!compactGallery) 18.dp else (18.dp * clockScale).coerceAtLeast(8.dp)))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NowPlayingBars(
+                        color = c.accent.copy(alpha = .78f),
+                        height = 12.dp,
+                        barWidth = 2.5.dp,
+                        active = playing,
+                    )
+                    Text(
+                        song?.title.orEmpty().ifBlank { "等待播放" },
+                        color = c.foreground.copy(alpha = .86f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (artistName.isNotBlank()) {
+                        Text("·", color = c.muted.copy(alpha = .45f), fontSize = 15.sp)
+                        Text(
+                            artistName,
+                            color = c.muted.copy(alpha = .82f),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 10.dp).height(22.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Crossfade(
+                        targetState = currentLyric,
+                        animationSpec = tween(if (motion) 380 else 0, easing = FastOutSlowInEasing),
+                        label = "gallery lyric whisper",
+                    ) { line ->
+                        if (line.isNotBlank()) {
+                            Text(
+                                line,
+                                color = c.muted.copy(alpha = if (playing) .58f else .38f),
+                                fontSize = 13.sp,
+                                letterSpacing = .6.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(
+                Modifier.size(artSize + 36.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AuraOrbit(
+                    Modifier.fillMaxSize().alpha(if (isLight) .55f else .85f),
+                    active = playing && motion,
+                )
+                Box(
+                    Modifier.size(artSize)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.panel.copy(alpha = .45f))
+                        .border(1.dp, c.accent.copy(alpha = .24f), RoundedCornerShape(18.dp))
+                        .padding(6.dp),
+                ) {
+                    CoverArt(song, Modifier.fillMaxSize(), radius = 13.dp, sampleSize = 1080)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterGalleryStage(
+    song: Song?,
+    artistName: String,
+    albumName: String,
+    currentLyric: String,
+    hasLyrics: Boolean,
+    playing: Boolean,
+    motion: Boolean,
+    isLight: Boolean,
+    stageWidth: Dp,
+    stageHeight: Dp,
+    horizontalChromeInsets: Modifier,
+) {
+    val c = LocalPrismColors.current
+    val artSize = minOf(stageWidth * .28f, stageHeight * .47f).coerceIn(144.dp, 286.dp)
+    val frameShape = RoundedCornerShape(22.dp)
+    Box(Modifier.fillMaxSize()) {
+        QuietBreathingAura(
+            song = song,
+            active = playing,
+            intensity = .92f,
+            modifier = Modifier.align(Alignment.Center).offset(y = (-24).dp).size(artSize * 2.35f),
+        )
+        Column(
+            Modifier.align(Alignment.Center)
+                .then(horizontalChromeInsets)
+                .fillMaxWidth(.82f)
+                .offset(y = (-16).dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier.size(artSize)
+                    .clip(frameShape)
+                    .background(c.panel.copy(alpha = if (isLight) .65f else .42f))
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(
+                            0f to Color.White.copy(alpha = if (isLight) .68f else .24f),
+                            .5f to c.accent.copy(alpha = .28f),
+                            1f to c.line.copy(alpha = .35f),
+                        ),
+                        frameShape,
+                    )
+                    .padding(7.dp),
+            ) {
+                CoverArt(song, Modifier.fillMaxSize(), radius = 16.dp, sampleSize = 1080)
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(
+                song?.title.orEmpty().ifBlank { "等待播放" },
+                color = c.foreground.copy(alpha = .92f),
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = .4.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            val subMeta = listOf(artistName, albumName).filter(String::isNotBlank).joinToString(" · ")
+            if (subMeta.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    subMeta,
+                    color = c.muted.copy(alpha = .80f),
+                    fontSize = 13.sp,
+                    letterSpacing = 1.2.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Box(
+                Modifier.fillMaxWidth(.86f).heightIn(min = 28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (hasLyrics) {
+                    Crossfade(
+                        targetState = currentLyric,
+                        animationSpec = tween(if (motion) 420 else 0, easing = FastOutSlowInEasing),
+                        label = "poster lyric stage",
+                    ) { line ->
+                        if (line.isNotBlank()) {
+                            Text(
+                                line,
+                                color = lerp(c.foreground, c.accent, .22f).copy(alpha = if (playing) .90f else .60f),
+                                fontSize = 18.sp,
+                                letterSpacing = .8.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                } else if (song != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NowPlayingBars(
+                            color = c.accent.copy(alpha = .72f),
+                            height = 10.dp,
+                            barWidth = 2.dp,
+                            active = playing,
+                        )
+                        Text(
+                            "静听此刻",
+                            color = c.muted.copy(alpha = .72f),
+                            fontSize = 12.sp,
+                            letterSpacing = 1.6.sp,
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ export function preferenceChoices(key: keyof RemoteSnapshot, s: RemoteSnapshot){
   if (key === "preferredQuality" || key === "quality") return Array.from(new Set(["low","standard","high","super"].concat(s.preferredQuality || s.quality || []))).map(function(id){ return {id:id,label:qualityName(id)}; });
   if (key === "pluginWorkerLimit") return ["0","1","2","3","4"].map(function(id){ return {id:id,label:id === "0" ? "自动" : id + " 个音源"}; });
   if (key === "lyricFontLevel") return ["小","标准","大","特大"].map(function(id){ return {id:id,label:id}; });
+  if (key === "galleryStyle") return [{id:"architect",label:"建筑画框"},{id:"vinyl",label:"黑胶唱机"},{id:"poster",label:"静夜画报"}];
   if (key === "playerIdleMinutes") return [{id:"3",label:"3 分钟"},{id:"5",label:"5 分钟"},{id:"10",label:"10 分钟"}];
   if (key === "playerIdleAction") return [{id:"gallery",label:"氛围画框"},{id:"immersion",label:"沉浸歌词"},{id:"screen_off",label:"纯黑熄屏"}];
   var capability = key === "recommendationSource" ? "supportsRecommendations" : key === "chartSource" ? "supportsCharts" : null;

@@ -171,7 +171,8 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
         hideHeading: Boolean, lyricLrclib: Boolean, lyricKugou: Boolean, lyricNetease: Boolean,
         lyricFontLevel: String, subLyrics: Boolean, pluginWorkerLimit: Int, automaticWorkers: Int,
         recommendationSource: String, chartSource: String, shelves: List<Pair<String, String>>, hiddenShelves: Set<String>,
-        oledPixelShift: Boolean = true, playerIdleEnabled: Boolean = false,
+        oledPixelShift: Boolean = true, galleryStyle: String = "architect",
+        playerIdleEnabled: Boolean = false,
         playerIdleMinutes: Int = 5, playerIdleAction: String = "gallery",
         partyMode: Boolean = false,
         autoResume: Boolean = false,
@@ -193,6 +194,7 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
             .put("lyricKugou", lyricKugou)
             .put("lyricNetease", lyricNetease)
             .put("miniLyrics", miniLyrics)
+            .put("galleryStyle", galleryStyle)
             .put("oledPixelShift", oledPixelShift)
             .put("playerIdleEnabled", playerIdleEnabled)
             .put("playerIdleMinutes", playerIdleMinutes)

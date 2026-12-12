@@ -125,6 +125,7 @@ internal fun PrismPlayer(
     menuStartRow: String? = null,
     onMenuStartConsumed: () -> Unit = {},
     oledPixelShift: Boolean = true,
+    galleryStyle: String = GalleryStyle.Architect.id,
     playerIdleMinutes: Int = 0,
     playerIdleAction: String = "gallery",
     seekRevision: Int = 0,
@@ -683,6 +684,7 @@ internal fun PrismPlayer(
             queueSize = queueSize,
             hasMv = hasMv,
             mvResolving = mvResolving,
+            galleryStyle = galleryStyle,
             mvFocus = mvFocus,
             immersiveFocus = immersiveFocus,
             galleryFocus = galleryFocus,
@@ -708,15 +710,15 @@ internal fun PrismPlayer(
             playing = playing,
             motion = motion,
             stageWidth = w,
-                stageHeight = h,
-                identityX = identityX,
-                identityY = identityY,
-                artSize = artSize,
-                identityGap = identityGap,
-                lockupText = lockupText,
-                columnWidth = columnWidth,
-                entranceProgress = { entrance.value },
-            )
+            stageHeight = h,
+            identityX = identityX,
+            identityY = identityY,
+            artSize = artSize,
+            identityGap = identityGap,
+            lockupText = lockupText,
+            columnWidth = columnWidth,
+            entranceProgress = { entrance.value },
+        )
 
         PlayerTransportDeck(
             songKey = song?.key,
@@ -894,6 +896,7 @@ internal fun PrismPlayer(
                 message = transportMessage,
                 skipHud = skipNotice?.let { it.second to it.third },
                 oledPixelShift = oledPixelShift && visible,
+                galleryStyle = galleryStyle,
                 onExit = { visualMode = PlayerVisualMode.Standard; interaction++ },
                 showQuietBack = showQuietBack,
             )

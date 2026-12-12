@@ -247,6 +247,7 @@ test("built phone_remote.html preserves critical DOM IDs and preference controls
   assert.ok(builtHtml.includes('data-preference="autoUpdateSubscriptions"'), "Missing autoUpdateSubscriptions preference switch");
   assert.ok(builtHtml.includes('data-preference="playerIdleEnabled"'), "Missing playerIdleEnabled preference switch");
   assert.ok(builtHtml.includes('data-preference="oledPixelShift"'), "Missing oledPixelShift preference switch");
+  assert.ok(builtHtml.includes('data-preference="galleryStyle"'), "Missing galleryStyle preference choice");
 });
 
 test("built phone_remote.html preserves API endpoints, queue entryId handling, and MusicFree v2 UI", () => {

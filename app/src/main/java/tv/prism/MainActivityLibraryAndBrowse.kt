@@ -492,6 +492,11 @@ internal fun MainActivity.updatePreferenceImpl(key: String, value: String) {
             theme = value
             getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("theme", value).apply()
         }
+        "galleryStyle" -> {
+            require(value in AppPreferences.ALLOWED_GALLERY_STYLES) { "未知氛围画框风格" }
+            galleryStyle = value
+            getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("gallery_style", value).apply()
+        }
         "customThemeHue" -> {
             require(customThemeUnlocked) { "请先解锁私藏配色主题" }
             val parsed = value.toIntOrNull() ?: error("色相值无效")
@@ -670,6 +675,7 @@ internal fun MainActivity.applyAppPreferencesImpl(prefs: AppPreferencesSnapshot,
     customThemeHue = prefs.customThemeHue
     customThemeUnlocked = prefs.customThemeUnlocked
     theme = prefs.theme
+    galleryStyle = prefs.galleryStyle
     showMiniLyrics = prefs.showMiniLyrics
     reduceMotion = prefs.reduceMotion
     oledPixelShift = prefs.oledPixelShift

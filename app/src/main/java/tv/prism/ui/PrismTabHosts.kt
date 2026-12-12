@@ -763,6 +763,7 @@ internal fun MainActivity.SettingsTabHost(
                     theme,
                     customThemeUnlocked,
                     customThemeHue,
+                    galleryStyle,
                     reduceMotion,
                     oledPixelShift,
                     playerIdleEnabled,

@@ -35,8 +35,10 @@ import tv.prism.BuildConfig
 import tv.prism.sources.Plugin
 import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.requestKeyboardModeIfRemote
+import tv.prism.ui.playback.GalleryStyle
 import tv.prism.ui.playback.LYRIC_HEADING_HINT
 import tv.prism.ui.playback.lyricFontLevels
+import tv.prism.ui.widgets.AuraGalleryStyleCard
 import tv.prism.ui.widgets.AuraThemeCard
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.ChoicePopup
@@ -485,6 +487,7 @@ internal fun AppearanceSettings(
     theme: String,
     customThemeUnlocked: Boolean,
     customThemeHue: Int,
+    galleryStyle: String,
     reduceMotion: Boolean,
     oledPixelShift: Boolean,
     playerIdleEnabled: Boolean,
@@ -508,10 +511,12 @@ internal fun AppearanceSettings(
             }
         }
     }
+    val galleryStyles = remember { GalleryStyle.entries }
     val themeTargets = remember(themes.size) { List(themes.size) { FocusRequester() } }
+    val galleryTargets = remember { List(galleryStyles.size) { FocusRequester() } }
+    val showCustomHue = customThemeUnlocked && theme == tv.prism.ui.CUSTOM_THEME_ID
     SettingsCard("主题") {
         var customHueRowFocused by remember { mutableStateOf(false) }
-        val showCustomHue = customThemeUnlocked && theme == tv.prism.ui.CUSTOM_THEME_ID
         LaunchedEffect(showCustomHue) {
             if (!showCustomHue && customHueRowFocused) {
                 customHueRowFocused = false
@@ -535,6 +540,9 @@ internal fun AppearanceSettings(
                             left = if (index > 0) themeTargets[index - 1] else rail
                             right = themeTargets.getOrNull(index + 1) ?: FocusRequester.Cancel
                             up = pluginsFocus
+                            if (!showCustomHue) {
+                                down = galleryTargets[index.coerceAtMost(galleryTargets.lastIndex)]
+                            }
                         }
                         .then(entryUpScrollsBack)
                         .rememberFocus(bodyFocusMemory),
@@ -560,6 +568,29 @@ internal fun AppearanceSettings(
                     edgeToRail.rememberFocus(bodyFocusMemory),
                     description = "选择色相自动派生整套 OLED 深色板；连接手机遥控支持 360° 连续调色",
                     onOpenChange = { huePopupOpen = it },
+                )
+            }
+        }
+    }
+    SettingsCard("氛围画框", hint = "播放页点「画框」直接进入所选风格") {
+        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            galleryStyles.forEachIndexed { index, style ->
+                AuraGalleryStyleCard(
+                    styleId = style.id,
+                    label = style.label,
+                    subtitle = style.subtitle,
+                    selected = galleryStyle == style.id,
+                    onClick = { updatePreference("galleryStyle", style.id) },
+                    modifier = Modifier.weight(1f)
+                        .focusRequester(galleryTargets[index])
+                        .focusProperties {
+                            left = if (index > 0) galleryTargets[index - 1] else rail
+                            right = galleryTargets.getOrNull(index + 1) ?: FocusRequester.Cancel
+                            if (!showCustomHue) {
+                                up = themeTargets[index.coerceAtMost(themeTargets.lastIndex)]
+                            }
+                        }
+                        .rememberFocus(bodyFocusMemory),
                 )
             }
         }
