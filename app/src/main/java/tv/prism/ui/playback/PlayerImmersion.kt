@@ -1,8 +1,6 @@
 package tv.prism.ui.playback
 
-import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -13,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -44,13 +41,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,27 +62,24 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.keepScreenOn
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.ConfigurationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import tv.prism.library.Song
@@ -97,16 +89,12 @@ import tv.prism.playback.PlaybackPhase
 import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.widgets.AuraOrbit
 import tv.prism.ui.widgets.AuraProgress
-import tv.prism.ui.widgets.CoverArt
+import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.Glyph
+import tv.prism.ui.widgets.LocalAuraVisualTier
 import tv.prism.ui.widgets.LocalPrismColors
-import tv.prism.ui.widgets.NowPlayingBars
 import tv.prism.ui.widgets.rememberAmbience
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.exp
 import kotlin.math.sin
 
 private val oledShiftOrbit = listOf(
@@ -458,6 +446,7 @@ internal fun Immersion(
     onBrowseActivity: () -> Unit = {},
 ) {
     val c = LocalPrismColors.current
+    val tier = LocalAuraVisualTier.current
     val deviceProfile = LocalDeviceProfile.current
     val touchFirst = deviceProfile.touchFirst
     val isTv = deviceProfile.isTv
@@ -501,33 +490,40 @@ internal fun Immersion(
     val lamp = remember { Animatable(0f) }
     LaunchedEffect(showLyricNote, motion) {
         if (showLyricNote) {
-            delay(if (motion) 320 else 0)
-            lamp.animateTo(1f, tween(if (motion) 700 else 0))
-        } else lamp.animateTo(0f, tween(if (motion) 260 else 0))
+            delay(if (motion) 180 else 0)
+            lamp.animateTo(1f, tween(if (motion) 680 else 0, easing = FastOutSlowInEasing))
+        } else lamp.animateTo(0f, tween(if (motion) 240 else 0))
     }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val breathPhase = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(showLyricNote, motion, playing) {
-        if (!showLyricNote || !motion || !playing) return@LaunchedEffect
-        val stepNanos = 1_000_000_000L / 30L
-        var start = 0L
-        var last = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (start == 0L) start = now
-                if (last == 0L || now - last >= stepNanos) {
-                    last = now
-                    breathPhase.floatValue = ((now - start) / 1_000_000_000f) * (2f * PI.toFloat() / 8f)
+    LaunchedEffect(showLyricNote, motion, playing, tier, lifecycle) {
+        if (!showLyricNote || !motion || !playing || tier == AuraVisualTier.Lite) return@LaunchedEffect
+        val stepNanos = 1_000_000_000L / 24L
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var start = 0L
+            var last = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (start == 0L) start = now
+                    if (last == 0L || now - last >= stepNanos) {
+                        last = now
+                        breathPhase.floatValue = ((now - start) / 1_000_000_000f) * (2f * PI.toFloat() / 7.8f)
+                    }
                 }
             }
         }
     }
 
     val currentOnInteraction by rememberUpdatedState(onInteraction)
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(c.background)
             .focusRequester(focus).focusable()
             .pointerInput(Unit) { detectTapGestures { currentOnInteraction() } },
     ) {
+        val stageW = maxWidth
+        val stageH = maxHeight
+        val quietArtSize = minOf(stageW * .27f, stageH * .42f).coerceIn(136.dp, 260.dp)
+
         // Cache the static ambient backdrop shaders so they aren't re-allocated on frame redraws.
         Spacer(Modifier.fillMaxSize().drawWithCache {
             fun makeGlow(color: Color, alpha: Float, cx: Float, cy: Float, r: Float) =
@@ -544,27 +540,15 @@ internal fun Immersion(
             val g1 = makeGlow(light[0], .50f * glowGain, .29f, .35f, .46f)
             val g2 = makeGlow(light[1], .38f * glowGain, .71f, .63f, .52f)
             onDrawBehind {
-                drawRect(base)
-                drawRect(g0)
-                drawRect(g1)
-                drawRect(g2)
+                // Dim the wide room backdrop when QuietBreathingAura is active so the cover's own
+                // localized breathing halo glows against a deep dark listening room.
+                val roomFade = (1f - .62f * lamp.value).coerceIn(.35f, 1f)
+                drawRect(base, alpha = roomFade)
+                drawRect(g0, alpha = roomFade)
+                drawRect(g1, alpha = roomFade)
+                drawRect(g2, alpha = roomFade)
             }
         })
-        if (lamp.value > 0f) {
-            Canvas(Modifier.fillMaxSize()) {
-                val pulse = if (motion && playing) sin(breathPhase.floatValue) else 0f
-                val centre = Offset(size.width * .5f, size.height * .45f)
-                val r = size.minDimension * .34f * (1f + .035f * pulse)
-                val warm = lerp(if (isLight) c.accent else Color(0xFFF0D9A8), c.accent, .35f)
-                val tail = exp(-5.6f)
-                val peakAlpha = (if (isLight) .30f else .75f) * lamp.value * (1f + .06f * pulse)
-                val stops = List(13) { i ->
-                    val t = i / 12f
-                    warm.copy(alpha = (((exp(-5.6f * t * t) - tail) / (1f - tail)) * peakAlpha).coerceIn(0f, 1f))
-                }
-                drawCircle(Brush.radialGradient(stops, center = centre, radius = r), radius = r, center = centre)
-            }
-        }
         /* Vignette on the lyric column only: theme-aware so porcelain gets a soft warm paper veil
            instead of a muddy black cloud. */
         Spacer(Modifier.align(Alignment.Center).fillMaxWidth(.86f).fillMaxHeight(.66f).drawWithCache {
@@ -579,7 +563,7 @@ internal fun Immersion(
                 center = mid, radius = size.minDimension * .62f,
             )
             onDrawBehind {
-                val guard = 1f - .55f * lamp.value
+                val guard = 1f - .68f * lamp.value
                 if (guard > 0.01f) drawRect(vignette, alpha = guard)
             }
         })
@@ -615,43 +599,96 @@ internal fun Immersion(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(
-                    song?.title.orEmpty(), color = c.foreground.copy(alpha = .84f), fontSize = 14.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                if (meta.isNotBlank()) {
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.size(3.dp).clip(CircleShape).background(c.foreground.copy(alpha = .28f)))
-                    Spacer(Modifier.width(12.dp))
-                    Text(meta, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    Modifier.graphicsLayer { alpha = (1f - lamp.value).coerceIn(0f, 1f) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        song?.title.orEmpty(), color = c.foreground.copy(alpha = .84f), fontSize = 14.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (meta.isNotBlank()) {
+                        Spacer(Modifier.width(12.dp))
+                        Box(Modifier.size(3.dp).clip(CircleShape).background(c.foreground.copy(alpha = .28f)))
+                        Spacer(Modifier.width(12.dp))
+                        Text(meta, color = c.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
 
             if (showLyricNote) {
-                // Ambient centered breathing artwork companion when there are no lyrics / instrumental.
-                Column(
-                    Modifier.align(Alignment.Center).offset(y = (-12).dp).graphicsLayer {
-                        val a = lamp.value
-                        val pulse = if (motion && playing) 1f + .022f * sin(breathPhase.floatValue) else 1f
-                        alpha = a
-                        scaleX = (.94f + .06f * a) * pulse
-                        scaleY = (.94f + .06f * a) * pulse
-                    },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                val quietCaption = remember(song?.title, lyricStatus) { resolveQuietLyricCaption(song, lyricStatus) }
+                Box(
+                    Modifier.align(Alignment.Center)
+                        .offset(y = (-14).dp)
+                        .graphicsLayer { alpha = lamp.value * identityAlpha },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (song != null) {
-                        Box(
-                            Modifier.size(168.dp).clip(RoundedCornerShape(20.dp))
-                                .border(1.dp, c.accent.copy(alpha = .28f), RoundedCornerShape(20.dp))
-                        ) {
-                            CoverArt(song, Modifier.fillMaxSize(), radius = 20.dp, sampleSize = 1080)
-                        }
-                    }
-                    Text(
-                        lyricStatus.message.ifBlank { "暂无歌词" },
-                        color = c.muted, fontSize = 13.sp, letterSpacing = 1.6.sp,
+                    QuietBreathingAura(
+                        song = song,
+                        active = playing,
+                        intensity = lamp.value,
+                        modifier = Modifier.size(quietArtSize * 2.25f),
                     )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(quietArtSize + 36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AuraOrbit(
+                                Modifier.fillMaxSize().alpha(if (isLight) .38f else .56f),
+                                active = playing && motion && tier != AuraVisualTier.Lite,
+                            )
+                            if (song != null) {
+                                CoverPlate(
+                                    song,
+                                    Modifier.size(quietArtSize).graphicsLayer {
+                                        val a = lamp.value
+                                        val pulse = if (motion && playing && tier != AuraVisualTier.Lite) {
+                                            1f + .018f * sin(breathPhase.floatValue)
+                                        } else 1f
+                                        scaleX = (.95f + .05f * a) * pulse
+                                        scaleY = (.95f + .05f * a) * pulse
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        if (song != null && song.title.isNotBlank()) {
+                            Text(
+                                song.title,
+                                color = c.foreground.copy(alpha = .92f),
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = .3.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(.68f),
+                            )
+                            if (meta.isNotBlank()) {
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    meta,
+                                    color = c.muted.copy(alpha = .84f),
+                                    fontSize = 13.sp,
+                                    letterSpacing = .8.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(.56f),
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        QuietListeningPill(
+                            caption = quietCaption,
+                            playing = playing,
+                            centered = true,
+                        )
+                    }
                 }
             } else if (showLyricPane) {
                 RollingLyrics(

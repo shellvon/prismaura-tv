@@ -696,16 +696,18 @@ internal fun PrismPlayer(
             onHint = { hint = it },
         )
 
-            PlayerCoverAndIdentityStage(
-                song = song,
-                title = title,
-                artistName = artistName,
-                qualityText = qualityText,
-                platform = sourceSong?.platform,
-                lyricPending = lyricPending,
-                lyricStatus = lyricStatus,
-                centeredCover = centeredCover,
-                stageWidth = w,
+        PlayerCoverAndIdentityStage(
+            song = song,
+            title = title,
+            artistName = artistName,
+            qualityText = qualityText,
+            platform = sourceSong?.platform,
+            lyricPending = lyricPending,
+            lyricStatus = lyricStatus,
+            centeredCover = centeredCover,
+            playing = playing,
+            motion = motion,
+            stageWidth = w,
                 stageHeight = h,
                 identityX = identityX,
                 identityY = identityY,

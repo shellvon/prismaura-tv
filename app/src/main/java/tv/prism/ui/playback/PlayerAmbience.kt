@@ -5,8 +5,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,26 +42,35 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size as CoilSize
 import coil.transform.Transformation
 import tv.prism.library.Song
+import tv.prism.lyrics.LyricStatus
 import tv.prism.sources.MusicPlatform
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.CoverArt
 import tv.prism.ui.widgets.LocalAuraMotion
 import tv.prism.ui.widgets.LocalAuraVisualTier
 import tv.prism.ui.widgets.LocalPrismColors
+import tv.prism.ui.widgets.NowPlayingBars
 import tv.prism.ui.widgets.PlatformIcon
 import tv.prism.ui.widgets.PrismColors
 import tv.prism.ui.widgets.rememberAmbience
+import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.sin
 
 /* 模糊封面只当氛围，不当画面。遮罩左轻右重：封面那一侧留得下图，歌词那一侧压到能读字。
    注意 Android 12 以下 Modifier.blur 是空操作，真正让它糊的是 128px 的解码尺寸。 */
@@ -71,14 +84,14 @@ private fun coverScrim(colors: PrismColors): Brush =
    disappears. Lift it to a floor before drawing, keeping the hue. */
 /* A sleeve that averages out to grey still has a hue; pushing saturation is what keeps the
    light from reading as "the blurred photo got brighter". */
-private fun vivid(c: Color, k: Float): Color {
+internal fun vivid(c: Color, k: Float): Color {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(c.toArgb(), hsv)
     hsv[1] = (hsv[1] * k).coerceAtMost(1f)
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
-private fun liftTo(c: Color, floor: Float): Color {
+internal fun liftTo(c: Color, floor: Float): Color {
     if (c.luminance() >= floor) return c
     fun at(k: Float) = Color(
         (c.red * k).coerceAtMost(1f), (c.green * k).coerceAtMost(1f), (c.blue * k).coerceAtMost(1f),
@@ -101,6 +114,161 @@ internal fun dimTo(c: Color, ceiling: Float = .16f): Color {
         if (Color(c.red * m, c.green * m, c.blue * m).luminance() > ceiling) hi = m else lo = m
     }
     return Color(c.red * lo, c.green * lo, c.blue * lo)
+}
+
+private val INSTRUMENTAL_HINT_RE =
+    Regex("\\binstrumental\\b|纯音乐|純音樂|伴奏", RegexOption.IGNORE_CASE)
+
+internal data class QuietLyricCaption(
+    val displayText: String,
+    val accessibilityText: String,
+    val isQuietBreathing: Boolean,
+)
+
+internal fun resolveQuietLyricCaption(song: Song?, status: LyricStatus): QuietLyricCaption {
+    val raw = status.message.ifBlank { "暂无歌词" }
+    if (status !is LyricStatus.Empty || status.local) {
+        return QuietLyricCaption(displayText = raw, accessibilityText = raw, isQuietBreathing = false)
+    }
+    val instrumental = raw.contains("纯音乐") || INSTRUMENTAL_HINT_RE.containsMatchIn(song?.title.orEmpty())
+    val display = if (instrumental) "纯音乐 · 静听此刻" else "静听此刻"
+    return QuietLyricCaption(displayText = display, accessibilityText = raw, isQuietBreathing = true)
+}
+
+/**
+ * Cover-tinted Gaussian radial breathing halo for instrumental / lyric-less playback.
+ * Phase updates are throttled to 24fps and read strictly in the draw phase so zero recomposition occurs;
+ * on [AuraVisualTier.Lite] or when motion is disabled, renders a serene static ambient bloom.
+ */
+@Composable
+internal fun QuietBreathingAura(
+    song: Song?,
+    active: Boolean,
+    intensity: Float = 1f,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalPrismColors.current
+    val tier = LocalAuraVisualTier.current
+    val motion = LocalAuraMotion.current
+    val isLight = c.background.luminance() > .5f
+    val ambience = rememberAmbience(song)
+    val primaryTarget = remember(ambience, c, isLight) {
+        val sample = ambience.firstOrNull()?.let(::Color)
+        when {
+            sample == null -> c.accent
+            isLight -> lerp(sample, c.accent, .28f)
+            else -> vivid(liftTo(dimTo(sample, .38f), .22f), 1.28f)
+        }
+    }
+    val secondaryTarget = remember(ambience, c, isLight) {
+        val sample = ambience.getOrNull(1)?.let(::Color) ?: ambience.firstOrNull()?.let(::Color)
+        when {
+            sample == null -> c.glow
+            isLight -> lerp(sample, c.glow, .35f)
+            else -> vivid(liftTo(dimTo(sample, .28f), .14f), 1.18f)
+        }
+    }
+    val primaryColor by animateColorAsState(
+        primaryTarget,
+        tween(if (motion && tier != AuraVisualTier.Lite) 900 else 0, easing = FastOutSlowInEasing),
+        label = "quiet aura primary",
+    )
+    val secondaryColor by animateColorAsState(
+        secondaryTarget,
+        tween(if (motion && tier != AuraVisualTier.Lite) 900 else 0, easing = FastOutSlowInEasing),
+        label = "quiet aura secondary",
+    )
+    val breathing = active && motion && tier != AuraVisualTier.Lite && intensity > 0.01f
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(breathing, lifecycle) {
+        if (!breathing) return@LaunchedEffect
+        val stepNanos = 1_000_000_000L / 24L
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var start = 0L
+            var last = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (start == 0L) start = now
+                    if (last == 0L || now - last >= stepNanos) {
+                        last = now
+                        phase.floatValue = ((now - start) / 1_000_000_000f) * (2f * PI.toFloat() / 7.8f)
+                    }
+                }
+            }
+        }
+    }
+    Canvas(modifier) {
+        if (intensity <= 0.005f) return@Canvas
+        val pulse = if (breathing) sin(phase.floatValue) else 0f
+        val baseRadius = size.minDimension * .48f
+        val rOuter = baseRadius * (1f + .045f * pulse)
+        val rInner = baseRadius * .68f * (1f - .025f * pulse)
+        val tail = exp(-4.8f)
+        val peakOuter = (if (isLight) .20f else .40f) * intensity * (1f + .10f * pulse)
+        val peakInner = (if (isLight) .16f else .30f) * intensity * (1f + .08f * pulse)
+        val outerStops = List(11) { idx ->
+            val t = idx / 10f
+            val g = (exp(-4.8f * t * t) - tail) / (1f - tail)
+            secondaryColor.copy(alpha = (g * peakOuter).coerceIn(0f, 1f))
+        }
+        val innerStops = List(11) { idx ->
+            val t = idx / 10f
+            val g = (exp(-4.8f * t * t) - tail) / (1f - tail)
+            primaryColor.copy(alpha = (g * peakInner).coerceIn(0f, 1f))
+        }
+        drawCircle(Brush.radialGradient(outerStops, center = center, radius = rOuter), radius = rOuter, center = center)
+        drawCircle(Brush.radialGradient(innerStops, center = center, radius = rInner), radius = rInner, center = center)
+    }
+}
+
+@Composable
+internal fun QuietListeningPill(
+    caption: QuietLyricCaption,
+    playing: Boolean,
+    centered: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalPrismColors.current
+    if (!caption.isQuietBreathing) {
+        Text(
+            caption.displayText,
+            color = c.muted,
+            fontSize = if (centered) 13.sp else 11.sp,
+            letterSpacing = if (centered) 1.4.sp else .4.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+        return
+    }
+    val pillShape = RoundedCornerShape(999.dp)
+    Row(
+        modifier
+            .clip(pillShape)
+            .background(c.accent.copy(alpha = if (centered) .085f else .065f))
+            .border(1.dp, c.accent.copy(alpha = if (centered) .24f else .18f), pillShape)
+            .padding(horizontal = if (centered) 13.dp else 10.dp, vertical = if (centered) 5.dp else 3.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        NowPlayingBars(
+            color = c.accent.copy(alpha = .82f),
+            height = if (centered) 11.dp else 9.5.dp,
+            barWidth = 2.dp,
+            active = playing,
+        )
+        Text(
+            caption.displayText,
+            color = lerp(c.foreground, c.accent, .45f).copy(alpha = .90f),
+            fontSize = if (centered) 12.sp else 11.sp,
+            fontWeight = FontWeight.Normal,
+            letterSpacing = 1.2.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { contentDescription = caption.accessibilityText },
+        )
+    }
 }
 
 @Composable
@@ -299,6 +467,8 @@ internal fun IdentityText(
     title: String, artistName: String?, stream: String,
     platform: MusicPlatform?, status: String, stacked: Boolean,
     textAlpha: () -> Float, modifier: Modifier = Modifier,
+    quietCaption: QuietLyricCaption? = null,
+    playing: Boolean = false,
 ) {
     val c = LocalPrismColors.current
     Column(modifier.graphicsLayer { alpha = textAlpha() }) {
@@ -316,7 +486,10 @@ internal fun IdentityText(
             }
             Spacer(Modifier.height(16.dp))
             StreamPill(platform, stream)
-            if (status.isNotBlank()) {
+            if (quietCaption != null) {
+                Spacer(Modifier.height(14.dp))
+                QuietListeningPill(caption = quietCaption, playing = playing, centered = false)
+            } else if (status.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
                 Text(status, color = c.muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
