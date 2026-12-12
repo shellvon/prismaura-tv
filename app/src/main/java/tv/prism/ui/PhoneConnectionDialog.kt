@@ -61,7 +61,8 @@ internal fun PhoneConnectionDialog(
     formSubmitted: Boolean = false,
     onDismiss: () -> Unit,
     onEndRemote: () -> Unit,
-    onOpenInBrowser: () -> Unit = {},
+    onOpenInBrowser: (Boolean) -> Unit = {},
+    onBrowserLaunchFailed: (String) -> Unit = {},
 ) {
     val c = LocalPrismColors.current
     val motion = LocalAuraMotion.current
@@ -81,6 +82,13 @@ internal fun PhoneConnectionDialog(
     }
     val isHandset = LocalDeviceProfile.current.isHandset
     val hideQrOnHandset = isHandset && !partyMode
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(hideQrOnHandset, phoneRemoteMode, autoDismissOnConnect, connectedCount) {
+        if (hideQrOnHandset && phoneRemoteMode && autoDismissOnConnect && connectedCount > 0) {
+            kotlinx.coroutines.delay(320)
+            latestOnDismiss()
+        }
+    }
     val liveStatus = when {
         phoneRemoteMode && autoDismissOnConnect && connectedCount > 0 -> "手机已连接 · 正在收起弹窗…"
         phoneRemoteMode && connectedCount > 0 ->
@@ -233,15 +241,19 @@ internal fun PhoneConnectionDialog(
                             PrismAction(
                                 "在浏览器打开",
                                 {
-                                    onOpenInBrowser()
+                                    onOpenInBrowser(true)
                                     val localLink = link.replace(Regex("^http://[^/:]+"), "http://127.0.0.1")
-                                    runCatching {
+                                    val launched = runCatching {
                                         dialogCtx.startActivity(
                                             android.content.Intent(
                                                 android.content.Intent.ACTION_VIEW,
                                                 android.net.Uri.parse(localLink),
                                             ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                                         )
+                                    }
+                                    if (launched.isFailure) {
+                                        onOpenInBrowser(false)
+                                        onBrowserLaunchFailed("未找到可用浏览器，请先安装系统浏览器后重试")
                                     }
                                 },
                                 primary = true,

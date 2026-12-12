@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -55,23 +56,36 @@ class PhoneInput(
     private val restoreBackup: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
     private val diagnostics: (suspend () -> String)? = null,
     private val isPartyMode: () -> Boolean = { false },
+    private val allowLoopbackFallback: Boolean = false,
     private val submit: (Map<String, String>) -> Unit = {},
 ) : AutoCloseable {
     init { require(fields.size <= 30) { "扫码输入最多支持 30 个字段" } }
-    private val address = resolveLanIpv4Address(context)
-        ?: throw IllegalStateException(
-            if (isCellularOnlyNetwork(context)) {
-                "当前设备仅通过移动网络联网，手机无法直连。请用手机开热点供当前设备连接，或开启当前设备热点让手机连入"
-            } else {
-                "当前设备未接入局域网，请与手机连接同一 Wi-Fi 或热点后重试"
-            },
-        )
+    private val lanAddress = resolveLanIpv4Address(context)
+    internal val loopbackOnly: Boolean = lanAddress == null && allowLoopbackFallback
+    private val address = lanAddress
+        ?: if (allowLoopbackFallback) {
+            "127.0.0.1"
+        } else {
+            throw IllegalStateException(
+                if (isCellularOnlyNetwork(context)) {
+                    "当前设备仅通过移动网络联网，手机无法直连。请用手机开热点供当前设备连接，或开启当前设备热点让手机连入"
+                } else {
+                    "当前设备未接入局域网，请与手机连接同一 Wi-Fi 或热点后重试"
+                },
+            )
+        }
     private val remote = snapshot != null || snapshotEncoder != null
     // Debug sessions have separate, stable ADB ports; a form never interrupts the remote.
     private val socket = ServerSocket().apply {
         try {
             reuseAddress = true
-            bind(InetSocketAddress(if (BuildConfig.DEBUG) { if (remote) DEBUG_REMOTE_PORT else DEBUG_FORM_PORT } else 0))
+            val port = if (BuildConfig.DEBUG) { if (remote) DEBUG_REMOTE_PORT else DEBUG_FORM_PORT } else 0
+            val bindAddr = if (loopbackOnly) {
+                InetSocketAddress(InetAddress.getByName("127.0.0.1"), port)
+            } else {
+                InetSocketAddress(port)
+            }
+            bind(bindAddr)
             soTimeout = 1000
         } catch (e: Exception) { close(); throw e }
     }

@@ -409,7 +409,13 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
                 phoneRemoteEntry = phoneSessions.remoteEntry,
                 phoneFormTitle = phoneSessions.formTitle,
                 partyMode = partyMode,
-                onTogglePartyMode = { updatePreference("partyMode", (!partyMode).toString()) },
+                onTogglePartyMode = {
+                    if (!partyMode && overlayDeviceProfile.isHandset && tv.prism.remote.resolveLanIpv4Address(this@PrismGlobalOverlaysHost) == null) {
+                        status = "聚会点歌需要接入同一 Wi-Fi 或热点"
+                    } else {
+                        updatePreference("partyMode", (!partyMode).toString())
+                    }
+                },
                 connectedCount = phoneSessions.remoteConnectedCount,
                 pulseToken = phoneSessions.remotePulseToken,
                 autoDismissOnConnect = phoneSessions.remoteAutoDismissArmed,
@@ -423,8 +429,11 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
                     remoteConfirmation = null
                     phoneSessions.dismissActive()
                 },
-                onOpenInBrowser = {
-                    phoneSessions.keepAliveForLocalBrowser = true
+                onOpenInBrowser = { keepAlive ->
+                    phoneSessions.keepAliveForLocalBrowser = keepAlive
+                },
+                onBrowserLaunchFailed = { message ->
+                    status = message
                 },
             )
         }

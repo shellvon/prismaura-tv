@@ -3,8 +3,10 @@ package tv.prism.ui.search
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -30,7 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +51,7 @@ import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.FocusAnchor
 import tv.prism.ui.widgets.Input
 import tv.prism.ui.widgets.LocalAuraVisualTier
+import tv.prism.ui.widgets.LocalFocusRevealInScroll
 import tv.prism.ui.widgets.LocalPageBodyWidth
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.PhoneFillButton
@@ -51,12 +59,15 @@ import tv.prism.ui.widgets.PlatformAction
 import tv.prism.ui.widgets.PlatformIcon
 import tv.prism.ui.widgets.PrismAction
 import tv.prism.ui.widgets.PrismLink
+import tv.prism.ui.widgets.auraFocus
 import tv.prism.ui.widgets.focusAnchor
 import tv.prism.ui.widgets.horizontalStripWheelScroll
+import tv.prism.ui.widgets.keepFocusVisible
+import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.requestIfAttached
 import tv.prism.ui.widgets.tvClickable
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun SearchInputAndFilters(
     keyword: String,
@@ -82,89 +93,131 @@ internal fun SearchInputAndFilters(
     onShowFilters: (Boolean) -> Unit,
     onSubmitSearch: (String) -> Unit,
     actions: SearchPageActions,
+    includeInput: Boolean = true,
+    includeFilters: Boolean = true,
+    compactFilters: Boolean = false,
 ) {
     val c = LocalPrismColors.current
     val pageBodyWidth = LocalPageBodyWidth.current
-    val mobileSearch = pageBodyWidth < 540.dp
+    val mobileSearch = pageBodyWidth < 540.dp && !compactFilters
     val sourceRowState = rememberLazyListState()
     if (mobileSearch) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Input(
-                keyword,
-                onEditDraft,
-                "搜索歌曲、歌手、专辑或歌单",
-                Modifier.weight(1f).focusAnchor(focus.input).focusProperties {
-                    if (searchContentFocus.attached) down = searchContentFocus.requester
-                    else chipRequester(searchType)?.let { down = it }
-                    up = focus.nav
-                },
-                manualKeyboard = true,
-                onSubmit = { if (!busy && keyword.isNotBlank()) onSubmitSearch(keyword) },
-                downTarget =
-                    if (searchContentFocus.attached) searchContentFocus
-                    else chipAnchor(searchType),
-            )
-            val searchBtnShape = RoundedCornerShape(12.dp)
-            Box(
-                Modifier.height(42.dp)
-                    .clip(searchBtnShape)
-                    .background(c.accent)
-                    .tvClickable(
-                        onClick = {
-                            if (!busy) {
-                                ime?.hide()
-                                if (keyword.isBlank()) {
-                                    if (shouldAutoFocus()) focus.input.requestIfAttached()
-                                } else onSubmitSearch(keyword)
-                            }
-                        },
-                    )
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
+        if (includeInput) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    if (busy) "搜索中" else "搜索",
-                    color = c.onAccent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                Input(
+                    keyword,
+                    onEditDraft,
+                    "搜索歌曲、歌手、专辑或歌单",
+                    Modifier.weight(1f).focusAnchor(focus.input).focusProperties {
+                        val downReq = chipRequester(searchType)
+                            ?: (if (searchContentFocus.attached) searchContentFocus.requester else null)
+                        if (downReq != null) down = downReq
+                        up = focus.nav
+                    },
+                    manualKeyboard = true,
+                    onSubmit = { if (!busy && keyword.isNotBlank()) onSubmitSearch(keyword) },
+                    downTarget =
+                        if (chipAnchor(searchType).attached) chipAnchor(searchType)
+                        else searchContentFocus,
+                )
+                val searchBtnShape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier.height(42.dp)
+                        .focusProperties {
+                            up = focus.nav
+                            if (focus.input.attached) left = focus.input.requester
+                            right = if (phoneFillFocus.attached) phoneFillFocus.requester else FocusRequester.Cancel
+                            val downReq = chipRequester(searchType)
+                                ?: (if (searchContentFocus.attached) searchContentFocus.requester else null)
+                            if (downReq != null) down = downReq
+                        }
+                        .auraFocus(shape = searchBtnShape, scale = 1f, ring = Color(0xFFFFF8EC))
+                        .clip(searchBtnShape)
+                        .background(c.accent)
+                        .tvClickable(
+                            onClick = {
+                                if (!busy) {
+                                    ime?.hide()
+                                    if (keyword.isBlank()) {
+                                        if (shouldAutoFocus()) focus.input.requestIfAttached()
+                                    } else onSubmitSearch(keyword)
+                                }
+                            },
+                            role = Role.Button,
+                        )
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (busy) "搜索中" else "搜索",
+                        color = c.onAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+                PhoneFillButton(
+                    "手机代填搜索词",
+                    {
+                        actions.fillOnPhone(keyword) {
+                            pageScope.launch {
+                                repeat(2) { withFrameNanos {} }
+                                if (shouldAutoFocus() && !phoneFillFocus.requestIfAttached()) focus.input.requestIfAttached()
+                            }
+                        }
+                    },
+                    Modifier.focusAnchor(phoneFillFocus).focusProperties {
+                        up = focus.nav
+                        val downReq = chipRequester(searchType)
+                            ?: (if (searchContentFocus.attached) searchContentFocus.requester else null)
+                        if (downReq != null) down = downReq
+                    },
                 )
             }
-            PhoneFillButton(
-                "手机代填搜索词",
-                {
-                    actions.fillOnPhone(keyword) {
-                        pageScope.launch {
-                            repeat(2) { withFrameNanos {} }
-                            if (shouldAutoFocus() && !phoneFillFocus.requestIfAttached()) focus.input.requestIfAttached()
-                        }
-                    }
-                },
-                Modifier.focusAnchor(phoneFillFocus),
-            )
         }
-        // Row 1: Type underline tabs (歌曲 / 歌手 / 专辑 / 歌单)
+        if (!includeFilters) return
+        // Row 1: Type underline tabs (歌曲 / 歌手 / 专辑 / 歌单) — directional keys browse only, OK/tap commits
         Row(
-            Modifier.fillMaxWidth().padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            Modifier.fillMaxWidth().padding(top = if (includeInput) 10.dp else 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            searchTypeOptions.forEach { (type, label) ->
+            searchTypeOptions.forEachIndexed { index, (type, label) ->
                 val isSelected = searchType == type
+                val tabShape = RoundedCornerShape(10.dp)
                 Column(
                     Modifier.focusAnchor(chipAnchor(type))
-                        .clip(RoundedCornerShape(8.dp))
+                        .keepFocusVisible()
+                        .focusProperties {
+                            if (focus.input.attached) up = focus.input.requester
+                            left = if (index == 0) FocusRequester.Cancel
+                            else chipRequester(searchTypeOptions[index - 1].first) ?: FocusRequester.Cancel
+                            right = if (index < searchTypeOptions.lastIndex)
+                                chipRequester(searchTypeOptions[index + 1].first) ?: FocusRequester.Cancel
+                            else FocusRequester.Cancel
+                            val downReq = when {
+                                focus.source.attached -> focus.source.requester
+                                focus.chips.attached -> focus.chips.requester
+                                searchContentFocus.attached -> searchContentFocus.requester
+                                else -> null
+                            }
+                            if (downReq != null) down = downReq
+                        }
+                        .auraFocus(shape = tabShape, scale = 1f)
+                        .clip(tabShape)
+                        .semantics { this.selected = isSelected }
                         .tvClickable(
                             onClick = {
                                 if (searchType != type && !actionBlocked) {
                                     actions.changeType(type, false)
                                 }
                             },
+                            role = Role.Tab,
                         )
-                        .padding(vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -179,73 +232,104 @@ internal fun SearchInputAndFilters(
                         Modifier.width(20.dp)
                             .height(2.5.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (isSelected) c.accent else androidx.compose.ui.graphics.Color.Transparent),
+                            .background(if (isSelected) c.accent else Color.Transparent),
                     )
                 }
             }
         }
         // Row 2: Always-visible horizontal source strip (全部 / 网易云 / QQ音乐 ...)
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            state = sourceRowState,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 2.dp),
+        val chipUpDownProps = Modifier.focusProperties {
+            val upReq = chipRequester(searchType) ?: (if (focus.input.attached) focus.input.requester else null)
+            if (upReq != null) up = upReq
+            if (searchContentFocus.attached) down = searchContentFocus.requester
+        }
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
+            LocalFocusRevealInScroll provides true,
         ) {
-            item {
-                val allSelected = searchSources.isEmpty()
-                val chipShape = RoundedCornerShape(999.dp)
-                Box(
-                    Modifier.focusAnchor(focus.source)
-                        .clip(chipShape)
-                        .background(if (allSelected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .75f))
-                        .border(1.dp, if (allSelected) c.accent.copy(alpha = .48f) else c.line.copy(alpha = .6f), chipShape)
-                        .tvClickable(onClick = { if (!actionBlocked) actions.selectSource(null) })
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "全部",
-                        color = if (allSelected) c.accent else c.muted,
-                        fontSize = 12.sp,
-                        fontWeight = if (allSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                    )
-                }
-            }
-            itemsIndexed(activePlugins) { idx, p ->
-                val isSelected = p.id in searchSources
-                val chipShape = RoundedCornerShape(999.dp)
-                Row(
-                    Modifier.then(if (idx == 0) Modifier.focusAnchor(focus.chips) else Modifier)
-                        .clip(chipShape)
-                        .background(if (isSelected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .75f))
-                        .border(1.dp, if (isSelected) c.accent.copy(alpha = .48f) else c.line.copy(alpha = .6f), chipShape)
-                        .tvClickable(onClick = { if (!actionBlocked) actions.toggleSource(p.id) })
-                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    PlatformIcon(p.platform, Modifier.size(14.dp))
-                    Text(
-                        p.displayName,
-                        color = if (isSelected) c.foreground else c.muted,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                    )
-                }
-            }
-            if (activePlugins.isEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                state = sourceRowState,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp),
+            ) {
                 item {
+                    val allSelected = searchSources.isEmpty()
                     val chipShape = RoundedCornerShape(999.dp)
                     Box(
-                        Modifier.clip(chipShape)
-                            .background(c.panel)
-                            .border(1.dp, c.line, chipShape)
-                            .tvClickable(onClick = actions.addSource)
+                        Modifier.focusAnchor(focus.source)
+                            .keepFocusVisible()
+                            .then(chipUpDownProps)
+                            .focusProperties {
+                                left = FocusRequester.Cancel
+                                if (activePlugins.isEmpty()) {
+                                    // allow moving right to 添加音源
+                                }
+                            }
+                            .auraFocus(shape = chipShape, scale = 1f, ring = if (allSelected) c.foreground else c.accent)
+                            .clip(chipShape)
+                            .background(if (allSelected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .75f))
+                            .border(1.dp, if (allSelected) c.accent.copy(alpha = .48f) else c.line.copy(alpha = .6f), chipShape)
+                            .semantics { this.selected = allSelected }
+                            .tvClickable(onClick = { if (!actionBlocked) actions.selectSource(null) }, role = Role.Checkbox)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text("添加音源", color = c.accent, fontSize = 12.sp, maxLines = 1)
+                        Text(
+                            "全部",
+                            color = if (allSelected) c.accent else c.muted,
+                            fontSize = 12.sp,
+                            fontWeight = if (allSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                itemsIndexed(activePlugins) { idx, p ->
+                    val isSelected = p.id in searchSources
+                    val chipShape = RoundedCornerShape(999.dp)
+                    Row(
+                        Modifier.then(if (idx == 0) Modifier.focusAnchor(focus.chips) else Modifier)
+                            .keepFocusVisible()
+                            .then(chipUpDownProps)
+                            .focusProperties {
+                                if (idx == activePlugins.lastIndex) right = FocusRequester.Cancel
+                            }
+                            .auraFocus(shape = chipShape, scale = 1f, ring = if (isSelected) c.foreground else c.accent)
+                            .clip(chipShape)
+                            .background(if (isSelected) c.accent.copy(alpha = .18f) else c.panel.copy(alpha = .75f))
+                            .border(1.dp, if (isSelected) c.accent.copy(alpha = .48f) else c.line.copy(alpha = .6f), chipShape)
+                            .semantics { this.selected = isSelected }
+                            .tvClickable(onClick = { if (!actionBlocked) actions.toggleSource(p.id) }, role = Role.Checkbox)
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        PlatformIcon(p.platform, Modifier.size(14.dp))
+                        Text(
+                            p.displayName,
+                            color = if (isSelected) c.foreground else c.muted,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (activePlugins.isEmpty()) {
+                    item {
+                        val chipShape = RoundedCornerShape(999.dp)
+                        Box(
+                            Modifier.keepFocusVisible()
+                                .then(chipUpDownProps)
+                                .focusProperties { right = FocusRequester.Cancel }
+                                .auraFocus(shape = chipShape, scale = 1f)
+                                .clip(chipShape)
+                                .background(c.panel)
+                                .border(1.dp, c.line, chipShape)
+                                .tvClickable(onClick = actions.addSource, role = Role.Button)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text("添加音源", color = c.accent, fontSize = 12.sp, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -255,6 +339,7 @@ internal fun SearchInputAndFilters(
     /* Input first, then the source row. The source is a filter on the
        search, not a separate page — you pick it before you type, because
        switching it afterwards silently changes what you're looking at. */
+    if (includeInput) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -319,6 +404,8 @@ internal fun SearchInputAndFilters(
             }.then(revealOnDown(searchContentFocus)),
         )
     }
+    }
+    if (!includeFilters) return
     /* Filters are footnotes: source sits at the left edge so pressing Up -> Left
        from song results reaches it in one step, and type pills switch on OK rather than
        focus traversal so crossing 歌手 / 专辑 / 歌单 never fires unwanted searches. */
@@ -335,7 +422,7 @@ internal fun SearchInputAndFilters(
             else -> "音源 ${searchSources.size}"
         }
     Row(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
+        Modifier.fillMaxWidth().padding(top = if (includeInput) 10.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val tier = LocalAuraVisualTier.current

@@ -1,5 +1,6 @@
 package tv.prism.ui.search
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
@@ -136,7 +137,9 @@ internal fun SearchPage(
             maxWidth < 620.dp -> 2
             else -> 3
         }
-        Column(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val shortSearchViewport = maxHeight < 340.dp
+            Column(Modifier.fillMaxSize()) {
             val focusScope = focus.scope
             val (searchRowLayout, focusSearchRow) = rememberVerticalFocusSearch()
             val localMusicMatches = remember(libraryState, searchTerm, searchType) {
@@ -614,32 +617,39 @@ internal fun SearchPage(
 
             val filterReturnAnchor =
                 if (searchFiltersOpen) focus.chips else chipAnchor(searchType)
+            val scrollFiltersWithSuggestions = suggestionsVisible && shortSearchViewport
+            val renderSearchInputAndFilters: @Composable (Boolean, Boolean) -> Unit = { incInput, incFilters ->
+                SearchInputAndFilters(
+                    keyword = keyword,
+                    busy = busy,
+                    actionBlocked = actionBlocked,
+                    searchFiltersOpen = searchFiltersOpen,
+                    searchType = searchType,
+                    searchSources = searchSources,
+                    searchTypeOptions = searchTypeOptions,
+                    activePlugins = activePlugins,
+                    focus = focus,
+                    searchContentFocus = searchContentFocus,
+                    clearHistoryFocus = clearHistoryFocus,
+                    phoneFillFocus = phoneFillFocus,
+                    pageScope = pageScope,
+                    ime = ime,
+                    resultMotion = resultMotion,
+                    shouldAutoFocus = ::shouldAutoFocus,
+                    chipAnchor = ::chipAnchor,
+                    chipRequester = ::chipRequester,
+                    revealOnDown = ::revealOnDown,
+                    onEditDraft = searchViewModel::editDraft,
+                    onShowFilters = searchViewModel::showFilters,
+                    onSubmitSearch = { search(it) },
+                    actions = actions,
+                    includeInput = incInput,
+                    includeFilters = incFilters,
+                    compactFilters = shortSearchViewport && !suggestionsVisible && !deviceProfile.isHandset,
+                )
+            }
 
-            SearchInputAndFilters(
-                keyword = keyword,
-                busy = busy,
-                actionBlocked = actionBlocked,
-                searchFiltersOpen = searchFiltersOpen,
-                searchType = searchType,
-                searchSources = searchSources,
-                searchTypeOptions = searchTypeOptions,
-                activePlugins = activePlugins,
-                focus = focus,
-                searchContentFocus = searchContentFocus,
-                clearHistoryFocus = clearHistoryFocus,
-                phoneFillFocus = phoneFillFocus,
-                pageScope = pageScope,
-                ime = ime,
-                resultMotion = resultMotion,
-                shouldAutoFocus = ::shouldAutoFocus,
-                chipAnchor = ::chipAnchor,
-                chipRequester = ::chipRequester,
-                revealOnDown = ::revealOnDown,
-                onEditDraft = searchViewModel::editDraft,
-                onShowFilters = searchViewModel::showFilters,
-                onSubmitSearch = { search(it) },
-                actions = actions,
-            )
+            renderSearchInputAndFilters(true, !scrollFiltersWithSuggestions)
 
             if (suggestionsVisible) {
                 SearchSuggestionsSection(
@@ -664,6 +674,10 @@ internal fun SearchPage(
                     chipAnchor = ::chipAnchor,
                     onSelectSuggestion = ::selectSuggestion,
                     onClearHistory = actions.clearHistory,
+                    shortViewport = shortSearchViewport,
+                    filtersHeader = if (scrollFiltersWithSuggestions) {
+                        { renderSearchInputAndFilters(false, true) }
+                    } else null,
                 )
             } else {
                 SearchResults(
@@ -717,7 +731,9 @@ internal fun SearchPage(
                         }
                     },
                     columns = cols,
+                    hideTrackHeader = shortSearchViewport,
                 )
+            }
             }
         }
     }

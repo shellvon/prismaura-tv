@@ -116,6 +116,7 @@ internal fun ColumnScope.SearchResults(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit = {},
     columns: Int = 6,
+    hideTrackHeader: Boolean = false,
 ) {
     val c = LocalPrismColors.current
     val touchFirst = LocalDeviceProfile.current.touchFirst
@@ -288,7 +289,7 @@ internal fun ColumnScope.SearchResults(
             }
         }
     } else {
-        if (results.isNotEmpty()) {
+        if (results.isNotEmpty() && !hideTrackHeader) {
             PrismTrackHeader(showDuration = state.showDuration)
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .5f)))
         }

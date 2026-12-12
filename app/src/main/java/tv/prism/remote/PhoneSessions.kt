@@ -27,6 +27,7 @@ internal class PhoneSessions(
     internal var remoteSessionPartyMode by mutableStateOf(false)
         private set
     private var remoteSessionFactory: ((Boolean) -> RemoteSessionHandlers)? = null
+    private var remoteAllowLoopbackWhenNonParty: Boolean = false
     private var formSession by mutableStateOf<PhoneInput?>(null)
     internal val activeSession: PhoneInput? get() = if (remoteMode) remoteSession else formSession
     /* The QR dialog is only the way in. Hiding it must not stop the server: the whole point
@@ -186,9 +187,11 @@ internal class PhoneSessions(
        hour from the last phone heartbeat; hiding the QR only hides the dialog. */
     internal fun openRemote(
         partyOnly: Boolean = false,
+        allowLoopbackFallback: Boolean = false,
         factory: (partyOnly: Boolean) -> RemoteSessionHandlers,
     ) {
         remoteSessionFactory = factory
+        if (!partyOnly) remoteAllowLoopbackWhenNonParty = allowLoopbackFallback
         val handlers = factory(partyOnly)
         openRemote(
             snapshot = handlers.snapshot,
@@ -199,6 +202,7 @@ internal class PhoneSessions(
             restoreBackup = handlers.restoreBackup,
             diagnostics = handlers.diagnostics,
             isPartyMode = handlers.isPartyMode,
+            allowLoopbackFallback = allowLoopbackFallback && !partyOnly,
         )
     }
 
@@ -211,6 +215,7 @@ internal class PhoneSessions(
         diagnostics: (suspend () -> String)? = null,
         isPartyMode: () -> Boolean = { partyOnly },
         snapshotEncoder: ((clientId: String) -> (() -> String))? = null,
+        allowLoopbackFallback: Boolean = false,
     ) {
         closeSession(true)
         try {
@@ -223,6 +228,7 @@ internal class PhoneSessions(
                 theme = themeProvider(),
                 diagnostics = diagnostics,
                 isPartyMode = isPartyMode,
+                allowLoopbackFallback = allowLoopbackFallback && !partyOnly,
                 /* Only count active /state and /action heartbeats carrying the tab's cid: the
                    initial HTML GET has no cid and would otherwise register a second IP|UA entry
                    for the same phone (and let scanner prefetches dismiss the QR prematurely). */
@@ -261,7 +267,11 @@ internal class PhoneSessions(
         closeSession(remote = true, graceful = true)
         val reopened = reopenDialog && factory != null
         if (reopened) {
-            openRemote(partyOnly = partyMode, factory = factory!!)
+            openRemote(
+                partyOnly = partyMode,
+                allowLoopbackFallback = !partyMode && remoteAllowLoopbackWhenNonParty,
+                factory = factory!!,
+            )
         }
         onStatus(
             when {

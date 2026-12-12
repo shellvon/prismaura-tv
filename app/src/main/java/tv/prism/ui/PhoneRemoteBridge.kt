@@ -69,17 +69,27 @@ internal fun MainActivity.openPhoneRemoteHub(
     onCloseMv: () -> Unit,
 ) {
     onRecordOrigin(origin?.let { page to it })
-    phoneSessions.remoteEntry = entry ?: when {
+    val resolvedEntry = entry ?: when {
         page == "plugins" -> "settings"
         page == "search" || queue.isEmpty() -> "search"
         else -> "play"
+    }
+    phoneSessions.remoteEntry = resolvedEntry
+    val isHandsetHost = activeDeviceProfile.isHandset
+    val hasLan = tv.prism.remote.resolveLanIpv4Address(this) != null
+    if (isHandsetHost && resolvedEntry == "settings" && partyMode && !hasLan) {
+        updatePreference("partyMode", "false")
     }
     /* Reopening the QR after hiding it reuses the live session only if its permission mode
        matches the current partyMode. A leftover config form is not a remote. */
     if (phoneSessions.remoteSession != null && phoneSessions.remoteSessionPartyMode != partyMode) {
         phoneSessions.onPartyModeChanged(partyMode)
     }
-    if (phoneSessions.showRemoteQr()) return
+    if (phoneSessions.remoteSession?.loopbackOnly == true && hasLan) {
+        phoneSessions.dismissActive()
+    } else if (phoneSessions.showRemoteQr()) {
+        return
+    }
     fun buildSession(sessionPartyOnly: Boolean): RemoteSessionHandlers {
         val effectivePartyMode = { sessionPartyOnly || partyMode }
         val commands = PhoneRemoteCommands(
@@ -321,5 +331,9 @@ internal fun MainActivity.openPhoneRemoteHub(
             isPartyMode = effectivePartyMode,
         )
     }
-    phoneSessions.openRemote(partyOnly = partyMode, factory = ::buildSession)
+    phoneSessions.openRemote(
+        partyOnly = partyMode,
+        allowLoopbackFallback = isHandsetHost && !partyMode,
+        factory = ::buildSession,
+    )
 }

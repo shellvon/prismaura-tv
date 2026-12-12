@@ -630,15 +630,19 @@ private const val CARD_FOCUS_SCALE = 1.035f
 internal object PointerHoverGate {
     var active by mutableStateOf(false)
         private set
+    var touchActive by mutableStateOf(false)
+        private set
     private var lastMousePosition: Offset = Offset.Unspecified
 
     fun recordKeyDown() {
         if (active) active = false
+        if (touchActive) touchActive = false
         lastMousePosition = Offset.Unspecified
     }
 
     fun recordTouchPress() {
         if (active) active = false
+        if (!touchActive) touchActive = true
         lastMousePosition = Offset.Unspecified
     }
 
@@ -657,6 +661,7 @@ internal object PointerHoverGate {
         if (dx * dx + dy * dy > 1.5f) {
             lastMousePosition = position
             if (!active) active = true
+            if (touchActive) touchActive = false
         }
     }
 }
@@ -700,10 +705,11 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val suppressForTouch = PointerHoverGate.touchActive && LocalInputModeManager.current.inputMode == InputMode.Touch
     val ringColor = ring ?: c.accent
     var focused by remember { mutableStateOf(false) }
-    val activeFocus = focused && windowFocused
-    val anchoredFocus = focused && !windowFocused
+    val activeFocus = focused && windowFocused && !suppressForTouch
+    val anchoredFocus = focused && !windowFocused && !suppressForTouch
     val interaction = remember { MutableInteractionSource() }
     val rawHovered by interaction.collectIsHoveredAsState()
     val hovered = rawHovered && PointerHoverGate.active && windowFocused
@@ -816,8 +822,9 @@ internal val PrismCardShape = RoundedCornerShape(16.dp)
     val motion = LocalAuraMotion.current
     val tier = LocalAuraVisualTier.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val activeFocus = focused && windowFocused
-    val anchoredFocus = focused && !windowFocused
+    val suppressForTouch = PointerHoverGate.touchActive && LocalInputModeManager.current.inputMode == InputMode.Touch
+    val activeFocus = focused && windowFocused && !suppressForTouch
+    val anchoredFocus = focused && !windowFocused && !suppressForTouch
     val marqueeSuspended = LocalMarqueeSuspended.current
     val interaction = remember { MutableInteractionSource() }
     val rawHovered by interaction.collectIsHoveredAsState()

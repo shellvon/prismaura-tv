@@ -51,7 +51,7 @@ import tv.prism.lyrics.lineIndexAt
 import tv.prism.ui.widgets.CoverArt
 import tv.prism.ui.widgets.Glyph
 import tv.prism.ui.widgets.LocalPrismColors
-import tv.prism.ui.widgets.pointerTapWithPress
+import tv.prism.ui.widgets.auraFocus
 import tv.prism.ui.widgets.tvClickable
 
 private fun formatMiniClock(ms: Long): String {
@@ -114,12 +114,15 @@ internal fun HandsetDockedMiniPlayer(
     lyricPosition: () -> Long,
     showLyric: Boolean,
     openFocus: FocusRequester,
+    navRequester: FocusRequester? = null,
     onOpen: () -> Unit,
     onTogglePlay: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = LocalPrismColors.current
+    val queueBtnFocus = remember { FocusRequester() }
+    val playBtnFocus = remember { FocusRequester() }
     val readPos by rememberUpdatedState(positionMs)
     val readDur by rememberUpdatedState(durationMs)
     val readLyricPos by rememberUpdatedState(lyricPosition)
@@ -164,76 +167,94 @@ internal fun HandsetDockedMiniPlayer(
         Row(
             Modifier.fillMaxWidth()
                 .height(62.dp)
-                .focusRequester(openFocus)
-                .semantics { contentDescription = if (song == null) "搜索音乐" else "打开正在播放" }
-                .tvClickable(onClick = onOpen)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CoverArt(song, Modifier.size(44.dp), 9.dp, sampleSize = 128)
-            Spacer(Modifier.width(11.dp))
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+            val openShape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier.weight(1f)
+                    .fillMaxHeight()
+                    .focusRequester(openFocus)
+                    .focusProperties {
+                        if (song != null) right = queueBtnFocus
+                        if (navRequester != null) down = navRequester
+                    }
+                    .auraFocus(shape = openShape, scale = 1f)
+                    .clip(openShape)
+                    .semantics { contentDescription = if (song == null) "搜索音乐" else "打开正在播放" }
+                    .tvClickable(onClick = onOpen)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    song?.title ?: "此刻，适合听点什么？",
-                    color = c.foreground,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                CoverArt(song, Modifier.size(44.dp), 9.dp, sampleSize = 128)
+                Spacer(Modifier.width(11.dp))
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    if (song != null && qualityBadge.isNotBlank()) {
-                        Box(
-                            Modifier.clip(RoundedCornerShape(4.dp))
-                                .background(c.accent.copy(alpha = .16f))
-                                .border(0.75.dp, c.accent.copy(alpha = .38f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Text(
-                                qualityBadge,
-                                color = c.accent,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    val subtitle = when {
-                        song == null -> "点此搜索歌曲、歌手或歌单"
-                        playbackMessage.isNotBlank() -> playbackMessage
-                        showLyric && activeLyric.isNotBlank() -> activeLyric
-                        else -> listOf(song.artist.ifBlank { "未知歌手" }, clockLabel)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · ")
-                    }
                     Text(
-                        subtitle,
-                        color = if (playbackMessage.isNotBlank()) c.accent else c.muted,
-                        fontSize = 11.sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        song?.title ?: "此刻，适合听点什么？",
+                        color = c.foreground,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (song != null && qualityBadge.isNotBlank()) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(4.dp))
+                                    .background(c.accent.copy(alpha = .16f))
+                                    .border(0.75.dp, c.accent.copy(alpha = .38f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    qualityBadge,
+                                    color = c.accent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        val subtitle = when {
+                            song == null -> "点此搜索歌曲、歌手或歌单"
+                            playbackMessage.isNotBlank() -> playbackMessage
+                            showLyric && activeLyric.isNotBlank() -> activeLyric
+                            else -> listOf(song.artist.ifBlank { "未知歌手" }, clockLabel)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                        }
+                        Text(
+                            subtitle,
+                            color = if (playbackMessage.isNotBlank()) c.accent else c.muted,
+                            fontSize = 11.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             if (song != null) {
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier.size(38.dp)
-                        .focusProperties { canFocus = false }
+                        .focusRequester(queueBtnFocus)
+                        .focusProperties {
+                            left = openFocus
+                            right = playBtnFocus
+                            if (navRequester != null) down = navRequester
+                        }
+                        .auraFocus(shape = CircleShape, scale = 1f)
                         .clip(CircleShape)
                         .semantics(mergeDescendants = true) {
-                            role = Role.Button
                             contentDescription = "播放列表"
-                            onClick { onOpenQueue(); true }
                         }
-                        .pointerTapWithPress { onOpenQueue() },
+                        .tvClickable(onClick = onOpenQueue, role = Role.Button),
                     contentAlignment = Alignment.Center,
                 ) {
                     Glyph("list", Modifier.size(18.dp), c.foreground.copy(alpha = .78f))
@@ -241,16 +262,20 @@ internal fun HandsetDockedMiniPlayer(
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier.size(40.dp)
-                        .focusProperties { canFocus = false }
+                        .focusRequester(playBtnFocus)
+                        .focusProperties {
+                            left = queueBtnFocus
+                            right = FocusRequester.Cancel
+                            if (navRequester != null) down = navRequester
+                        }
+                        .auraFocus(shape = CircleShape, scale = 1f, ring = c.foreground)
                         .clip(CircleShape)
                         .background(c.accent.copy(alpha = .16f))
                         .border(1.dp, c.accent.copy(alpha = .38f), CircleShape)
                         .semantics(mergeDescendants = true) {
-                            role = Role.Button
                             contentDescription = if (playing) "暂停" else "播放"
-                            onClick { onTogglePlay(); true }
                         }
-                        .pointerTapWithPress { onTogglePlay() },
+                        .tvClickable(onClick = onTogglePlay, role = Role.Button),
                     contentAlignment = Alignment.Center,
                 ) {
                     Glyph(
@@ -270,6 +295,7 @@ internal fun HandsetBottomNavBar(
     navTabs: List<Pair<String, FocusRequester>>,
     onSelectPage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    miniFocus: FocusRequester? = null,
 ) {
     val c = LocalPrismColors.current
     val requesterMap = remember(navTabs) { navTabs.toMap() }
@@ -286,14 +312,22 @@ internal fun HandsetBottomNavBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HandsetTabs.forEach { tab ->
+            HandsetTabs.forEachIndexed { index, tab ->
                 val isSelected = currentPage == tab.id
                 val pillShape = RoundedCornerShape(22.dp)
                 val tabRequester = requesterMap[tab.id]
+                val prevRequester = HandsetTabs.getOrNull(index - 1)?.let { requesterMap[it.id] }
+                val nextRequester = HandsetTabs.getOrNull(index + 1)?.let { requesterMap[it.id] }
                 Box(
                     Modifier.weight(1f)
                         .fillMaxHeight()
                         .then(if (tabRequester != null) Modifier.focusRequester(tabRequester) else Modifier)
+                        .focusProperties {
+                            left = prevRequester ?: FocusRequester.Cancel
+                            right = nextRequester ?: FocusRequester.Cancel
+                            if (miniFocus != null) up = miniFocus
+                        }
+                        .auraFocus(shape = pillShape, scale = 1f, ring = if (isSelected) c.foreground else c.accent)
                         .clip(pillShape)
                         .then(
                             if (isSelected) {
