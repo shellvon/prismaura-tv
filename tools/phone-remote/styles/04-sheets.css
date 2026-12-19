@@ -18,12 +18,21 @@
 .party-act{min-height:44px;padding:0 5px;border:0;color:var(--accent);background:none;font-size:13px}
 .party-act.primary{color:var(--bg);background:var(--fg);border-radius:30px;padding:0 12px;min-height:38px}
 .party-act:active{transform:scale(.95)}
-.party-act:disabled{opacity:.55;pointer-events:none}
+.search-hit[data-party-busy="1"] button{opacity:.55;pointer-events:none}
+/* Keep the heading and count on one line. A whole estimate moves out of view if it cannot fit. */
+#party-queue-card .eyebrow{flex:none;white-space:nowrap}
+#party-queue-count{flex:1;min-width:0;text-align:right;line-height:1.5;max-height:1.5em;overflow:hidden;white-space:normal}
+#party-queue-count span{display:inline-block;white-space:pre}
 .party-queue-list{display:flex;flex-direction:column}
 .party-q-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 .party-q-row:last-child{border-bottom:none}
 .party-q-row.played{opacity:.54}
-.party-q-num{width:24px;flex:none;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:center}
+.party-gap{text-align:center;color:var(--muted);font-size:12px;margin:10px 0}
+/* The separator sits in the gap and disappears at the start of a wrapped line. */
+.party-q-copy .party-q-guest{display:flex;flex-wrap:wrap;column-gap:1em;overflow:hidden;margin-top:3px;line-height:1.4}
+.party-q-copy .party-q-guest span{position:relative;max-width:100%;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+.party-q-copy .party-q-guest i{position:absolute;right:100%;width:1em;text-align:center;font-style:normal}
+.party-q-num{min-width:24px;flex:none;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:center}
 .party-q-row.on .party-q-num,.party-q-row.on strong{color:var(--accent)}
 .party-q-copy{flex:1;min-width:0}
 .party-q-copy strong{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -32,7 +41,8 @@
 .party-q-guest.muted{color:var(--muted)}
 .party-q-del{flex:none;min-height:44px;min-width:44px;border:0;background:none;color:var(--bad);font-size:13px}
 .party-q-del:active{transform:scale(.95)}
-.party-q-del:disabled{opacity:.45;pointer-events:none}
+.party-page{display:block;margin:0 auto;min-height:44px;background:none;border:0;color:var(--accent)}
+.party-q-del[aria-disabled=true]{opacity:.45;pointer-events:none}
 .queue-row{display:flex;align-items:center;gap:6px}
 .queue-row > .sheet-option{flex:1;min-width:0}
 .queue-row .queue-item{justify-content:flex-start;gap:11px;padding:9px 0;border:0;min-height:59px}
@@ -135,6 +145,7 @@ body[data-kbd="true"] .sheet-option:focus-visible{outline:2px solid var(--accent
 .feed-sheet #sheet-body{flex:1}
 .feed-sheet #sheet-body>.feed-skeleton{flex:1;min-height:0;overflow:hidden}
 .feed-sheet .feed-toolbar+:is(.feed-error,.sheet-empty){margin-block:auto}
+.subject-head b,.feed-subhead{word-break:keep-all;text-wrap:balance;overflow-wrap:anywhere}
 .feed-subhead{margin:-2px 0 4px;font-size:12px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
 .feed-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:2px 0 8px;border-bottom:1px solid var(--line)}
 .subject-head{display:flex;align-items:center;gap:12px;padding:6px 0 12px}
@@ -142,7 +153,7 @@ body[data-kbd="true"] .sheet-option:focus-visible{outline:2px solid var(--accent
 .subject-head small{display:block;margin-top:4px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .subject-head .platform-icon{margin-right:6px}
 .feed-toolbar.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-.feed-toolbar.tri button{width:100%;padding:0 8px;white-space:nowrap}
+.feed-toolbar.tri button{width:100%;min-width:0;padding:0 6px;white-space:normal;overflow-wrap:anywhere;text-wrap:balance}
 .feed-toolbar button{min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line);
   background:var(--bg);color:var(--fg);font-size:12px;font-weight:500}
 .feed-toolbar button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:600}

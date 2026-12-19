@@ -36,6 +36,7 @@ import tv.prism.sources.SourcePlatforms
 import tv.prism.sources.SyncResult
 import tv.prism.sources.jsonPagedItemKey
 import tv.prism.sources.mergePagedItems
+import tv.prism.sources.subjectPage
 
 internal fun MainActivity.searchUsingSourcesImpl(ids: Set<String>) {
     check(!busy) { "请等待当前操作完成后再切换音源" }
@@ -88,7 +89,7 @@ internal fun MainActivity.captureBrowseImpl(
         browseTitle, browseKind, item, browsePluginId, browseSongs, browsePage,
         browseMore, browseStatus, browseAlbums, browseInfo, browseAlbumPage, browseAlbumMore,
         songsLoading = songsLoading, albumsLoading = albumsLoading,
-        artistSubView = browseArtistSubView,
+        artistSubView = browseArtistSubView, partial = browsePartial,
     )
 }
 
@@ -100,6 +101,7 @@ internal fun MainActivity.restoreBrowseImpl(snapshot: BrowseSnapshot) {
     browseSongs = snapshot.songs
     browsePage = snapshot.page
     browseMore = snapshot.more
+    browsePartial = snapshot.partial
     browseStatus = snapshot.status
     browseAlbums = snapshot.albums
     browseAlbumPage = snapshot.albumPage
@@ -187,6 +189,7 @@ internal fun MainActivity.openShellvonEasterEggImpl(originFocus: String) {
     browseArtistSubView = null
     browsePage = 1
     browseMore = false
+    browsePartial = false
     browseLoading = false
     browseStatus = ""
     browseAlbumStatus = ""
@@ -255,6 +258,7 @@ internal fun MainActivity.openBrowseImpl(plugin: Plugin, item: JSONObject, kind:
     browseArtistSubView = null
     browsePage = 1
     browseMore = false
+    browsePartial = false
     browseLoading = true
     browseStatus = "正在加载…"
     browseAlbumStatus = if (kind == "artist") "正在加载专辑…" else ""
@@ -277,23 +281,17 @@ internal fun MainActivity.loadBrowseImpl(append: Boolean) {
         browseStatus = "正在加载…"
         try {
             val nextPage = if (append) browsePage + 1 else 1
-            val method = when (browseKind) { "artist" -> "getArtistWorks"; "album" -> "getAlbumInfo"; else -> "getMusicSheetInfo" }
-            val loaded = plugins.client.callPage(plugin, method, nextPage, if (browseKind == "artist") "data" else "musicList") { page ->
-                val args = JSONArray().put(item).put(page)
-                if (browseKind == "artist") args.put("music")
-                args
-            }
+            val loaded = plugins.client.subjectPage(plugin, browseKind, item, nextPage)
             if (generation != browseGeneration) return@launch
+            if (append && loaded.number <= browsePage) {
+                browseStatus = ""
+                return@launch
+            }
             val result = loaded.response
-            val items = if (browseKind == "artist") result.optJSONArray("data") else result.optJSONArray("musicList")
-            val count = items?.length() ?: 0
-            val songs = (0 until minOf(count, 200)).mapNotNull { items?.optJSONObject(it)?.let(plugin::song) }
-            val merged = mergePagedItems(
-                browseSongs, songs, append,
-                upstreamHasMore = !result.optBoolean("isEnd", true),
-                keyOf = { it.key },
-            )
+            val songs = loaded.songs
+            val merged = mergePagedItems(browseSongs, songs, append, loaded.hasMore, keyOf = { it.key })
             browseSongs = merged.items
+            browsePartial = (append && browsePartial) || loaded.truncated || merged.truncated
             if (!append) {
                 val info = mergeBrowseDetailMetadata(browseKind, item, result)
                 browseItem = info

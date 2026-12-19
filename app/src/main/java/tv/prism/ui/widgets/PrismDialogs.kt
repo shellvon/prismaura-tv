@@ -168,20 +168,11 @@ internal fun PartyRequestOverlay(
                 .padding(end = endPadding, bottom = bottomPadding),
         ) {
             if (item != null) {
-                val waitSuffix = when (val ahead = item.songsAhead) {
-                    null -> ""
-                    else -> when {
-                        ahead < 0 -> " · 立即播放"
-                        ahead == 0 -> if (item.next) "" else " · 下一首播放"
-                        else -> " · 前面还有 $ahead 首"
-                    }
-                }
-                val badge = when {
-                    item.guest.isNotBlank() && item.next -> "${item.guest} 插播下一首"
-                    item.guest.isNotBlank() -> "${item.guest} 点歌$waitSuffix"
-                    item.next -> "插播下一首"
-                    else -> "新点歌$waitSuffix"
-                }
+                val action = if (item.next) "插播" else "点歌"
+                val who = if (item.guest.isNotBlank()) "${item.guest} $action" else if (item.next) action else "新点歌"
+                val viewport = LocalPrismViewport.current
+                val splitBadge = viewport.isCompactWidth || viewport.isLargeFont
+                val badge = if (splitBadge) who else "$who · ${item.waitLabel}"
                 val meta = item.artist.takeIf { it.isNotBlank() && it != "未知歌手" }.orEmpty()
                 Row(
                     Modifier.widthIn(min = 200.dp, max = 420.dp)
@@ -199,7 +190,11 @@ internal fun PartyRequestOverlay(
                         Glyph("party", Modifier.size(16.dp), c.accent)
                     }
                     Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(badge, color = c.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(badge, color = c.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                            maxLines = if (splitBadge) 1 else 2, overflow = TextOverflow.Ellipsis)
+                        if (splitBadge && item.waitLabel.isNotBlank()) {
+                            Text(item.waitLabel, color = c.accent, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         Text(
                             if (meta.isNotEmpty()) "${item.title} · $meta" else item.title,
                             color = c.foreground,

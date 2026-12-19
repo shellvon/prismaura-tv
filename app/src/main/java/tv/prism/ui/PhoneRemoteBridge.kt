@@ -3,7 +3,6 @@ package tv.prism.ui
 import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import tv.prism.MainActivity
 import tv.prism.catalog.mergeBrowseDetailMetadata
@@ -18,6 +17,7 @@ import tv.prism.setPhoneQueueOffset
 import tv.prism.remote.PhoneRemoteCommands
 import tv.prism.remote.RemoteSessionHandlers
 import tv.prism.sources.Plugin
+import tv.prism.sources.subjectPage
 import tv.prism.sources.accountFeedRevision
 import tv.prism.sources.accountFeedSessionRevision
 import tv.prism.sources.fetchAccountFeed
@@ -113,6 +113,8 @@ internal fun MainActivity.openPhoneRemoteHub(
                 return JSONObject().apply {
                     put("ok", true)
                     if (res.entryId.isNotEmpty()) put("entryId", res.entryId)
+                    put("waitLabel", res.waitLabel)
+                    if (res.alreadyQueued) put("alreadyQueued", true)
                     if (res.songsAhead != null) put("songsAhead", res.songsAhead)
                 }
             }
@@ -202,7 +204,7 @@ internal fun MainActivity.openPhoneRemoteHub(
                 },
                 queuePageForClient = { clientId, offset ->
                     require(offset == -1 || offset in queue.indices) { "播放列表已变化，请重新定位" }
-                    setPhoneQueueOffset(clientId, offset)
+                    setPhoneQueueOffset(if (effectivePartyMode()) "party:$clientId" else clientId, offset)
                 },
                 removeQueue = { clientId, index, key ->
                     val targetIndex = resolvePhoneQueueIndex(queue, index, key, "", "播放列表已变化，请重新查看")
@@ -329,19 +331,8 @@ internal fun MainActivity.openPhoneRemoteHub(
                     plugins.fetchAccountFeed(plugin, type, append = append, forceRefresh = forceRefresh, basePage = basePage)
                 },
                 fetchSubjectPage = { plugin, kind, rawItem, pageNum ->
-                    val method = when (kind) {
-                        "artist" -> "getArtistWorks"
-                        "album" -> "getAlbumInfo"
-                        else -> "getMusicSheetInfo"
-                    }
-                    val listKey = if (kind == "artist") "data" else "musicList"
-                    val loaded = plugins.client.callPage(plugin, method, pageNum, listKey) { p ->
-                        JSONArray().put(rawItem).put(p).apply { if (kind == "artist") put("music") }
-                    }
+                    val loaded = plugins.client.subjectPage(plugin, kind, rawItem, pageNum)
                     val result = loaded.response
-                    val items = result.optJSONArray(listKey)
-                    val count = items?.length() ?: 0
-                    val songs = (0 until minOf(count, 200)).mapNotNull { items?.optJSONObject(it)?.let(plugin::song) }
                     val info = mergeBrowseDetailMetadata(kind, rawItem, result)
                     val subject = SavedSubject(plugin.id, kind, info, plugin.displayName)
                     val subtitle = (info.opt("artist") as? String).takeUnless { it == subject.title }.orEmpty()
@@ -349,9 +340,11 @@ internal fun MainActivity.openPhoneRemoteHub(
                         title = subject.title,
                         subtitle = subtitle,
                         artwork = subject.artwork,
-                        songs = songs,
+                        songs = loaded.songs,
                         page = loaded.number,
-                        hasMore = !result.optBoolean("isEnd", true),
+                        hasMore = loaded.hasMore,
+                        truncated = loaded.truncated,
+                        total = info.optInt("worksNum"),
                     )
                 },
                 openSubjectOnTv = { plugin, kind, rawItem ->

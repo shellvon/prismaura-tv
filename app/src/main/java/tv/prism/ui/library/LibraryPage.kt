@@ -614,10 +614,14 @@ internal fun LibraryPage(
 
     val renderMainPane: @Composable ColumnScope.() -> Unit = {
         if (selectedPlaylist != null) {
+            val compactSummary = viewport.useCompactCollectionSummary
             LibraryPlaylistDetailHeader(
                 selectedPlaylist = selectedPlaylist,
                 listName = sectionTitle,
                 songsCount = songs.size,
+                summary = remember(songs, compactSummary) {
+                    tv.prism.playback.collectionSummary(songs, compact = compactSummary)
+                },
                 libraryManage = libraryManage,
                 librarySelectedCount = librarySelected.size,
                 manageTargetsCount = manageTargets.size,

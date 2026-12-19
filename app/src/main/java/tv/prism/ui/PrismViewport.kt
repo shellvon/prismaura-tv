@@ -251,6 +251,9 @@ data class PrismViewport(
     val isLargeFont: Boolean
         get() = fontScale >= 1.15f
 
+    val useCompactCollectionSummary: Boolean
+        get() = isTightBody || (isCompactBody && isLargeFont)
+
     /**
      * Global Shell IME rule (Invariant 5): collapse outer top rail / title bar and bottom mini-player / nav dock
      * whenever the soft keyboard leaves insufficient vertical height for the active input + suggestions.

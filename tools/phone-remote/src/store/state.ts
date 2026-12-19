@@ -194,7 +194,7 @@ export function isPlaybackLoading(s?: RemoteSnapshot | null): boolean {
   if (!s) return false;
   if (s.loading) return true;
   var p = s.playbackPhase;
-  return p === "Connecting" || p === "Resolving" || p === "Buffering" || p === "Switching";
+  return p === "Connecting" || p === "WaitingForNetwork" || p === "Resolving" || p === "Buffering" || p === "Switching";
 }
 /* ---- 音源管理（「音源」标签） ---- */
 /* 音源列表默认展开；用户手动折起后在当前会话记住。列表为空时强制展开以展示引导提示。 */

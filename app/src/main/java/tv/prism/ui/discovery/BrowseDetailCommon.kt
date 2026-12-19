@@ -945,11 +945,3 @@ private fun DetailInlineBadge(label: String) {
         Text(label, color = c.accent, fontSize = 9.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
-
-internal fun formatTotalDurationMinutes(songs: List<Song>): String {
-    if (songs.isEmpty()) return ""
-    val known = songs.filter { it.durationSeconds > 0 }
-    if (known.size < songs.size) return ""
-    val totalMin = (known.sumOf { it.durationSeconds.toLong() } / 60L).coerceAtLeast(1L)
-    return "$totalMin 分钟"
-}

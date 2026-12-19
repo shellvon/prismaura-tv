@@ -424,7 +424,7 @@ export function render(s: RemoteSnapshot, localOnly?: boolean){
       $("mini-play").innerHTML = $("play").innerHTML;
       $("play").setAttribute("data-state", nextPlayState);
     }
-    $("play").setAttribute("aria-label", s.playbackPhase === "Failed" && !inMv ? "重试播放" : s.playing ? "暂停" : "播放");
+    $("play").setAttribute("aria-label", s.playbackPhase === "Failed" && !inMv ? "重试播放" : s.playbackPhase === "Finished" && !inMv ? "重新播放" : s.playing ? "暂停" : "播放");
     $("mini-play").setAttribute("aria-label", $("play").getAttribute("aria-label"));
     $("prev").setAttribute("data-skip", inMv && !s.mvCanPrev ? "−10s" : "");
     $("next").setAttribute("data-skip", inMv && !s.mvCanNext ? "+10s" : "");
@@ -525,34 +525,81 @@ export function renderSheetTarget(s: RemoteSnapshot){
   line.hidden = false;
   $("sheet-import-btn").disabled = !capable || !!s.importBusy;
 }
+function partyWaitMarkup(label: string){
+  return label.split(" · ").map(function(part, i){
+    return "<span>" + (i ? "<i> · </i>" : "") + esc(part) + "</span>";
+  }).join("");
+}
+
 function renderPartyQueue(s: RemoteSnapshot){
   var songs = (s && s.queueSongs) || [];
   var current = (s.queueIndex || 1) - 1;
-  $("party-queue-count").textContent = s.queueSize ? ("共 " + s.queueSize + " 首") : "空队列";
+  var count = $("party-queue-count");
+  var countLabel = s.queueSize ? ("共 " + s.queueSize + " 首") : "空队列";
+  var remaining = s.queueSize && s.queueRemaining ? " · " + s.queueRemaining : "";
+  if (count.textContent !== countLabel + remaining){
+    count.textContent = countLabel;
+    if (remaining){
+      var estimate = document.createElement("span");
+      estimate.textContent = remaining;
+      count.appendChild(estimate);
+    }
+  }
   var predictableOrder = s.mode !== "repeat_one" || !!s.radioActive;
-  var sig = JSON.stringify([current, predictableOrder, s.playing, songs]);
-  if (sig === playbackState.partyQueueSignature) return;
-  playbackState.partyQueueSignature = sig;
-  if (!songs.length){
-    $("party-queue-list").innerHTML = '<p class="empty">还没有歌曲，去「点歌」添加一首吧</p>';
+  var list = $("party-queue-list");
+  var labels = s.partyWaitLabels || {};
+  var sig = JSON.stringify([current, predictableOrder, s.playing, s.queueSize, s.partyEarlierOffset, s.partyLaterOffset, songs]);
+  if (sig === playbackState.partyQueueSignature) {
+    // Minute changes must not remount the focused withdrawal button or reload covers.
+    list.querySelectorAll<HTMLElement>("[data-party-wait]").forEach(function(node){
+      var label = labels[node.dataset.partyWait];
+      if (label && node.textContent !== label) node.innerHTML = partyWaitMarkup(label);
+    });
     return;
   }
-  $("party-queue-list").innerHTML = songs.map(function(song){
+  playbackState.partyQueueSignature = sig;
+  var focused = document.activeElement as HTMLElement;
+  var inList = focused && list.contains(focused);
+  var focusId = inList && focused.dataset.partyRemoveEntry;
+  var focusIndex = focusId ? Array.from(list.querySelectorAll(".party-q-del")).indexOf(focused) : -1;
+  var previous = -1;
+  var html = songs.map(function(song){
     var idx = Number(song.index);
     var pos = song.position == null ? idx : Number(song.position);
+    var gap = pos - previous - 1;
+    var omitted = gap > 0 ? '<p class="party-gap">' + (previous < 0 ? "前方还有 " : "中间省略 ") + gap + ' 首</p>' : "";
+    previous = pos;
     var isNow = pos === current;
     var isPlayed = pos < current;
-    var ahead = (!isNow && !isPlayed && predictableOrder && current >= 0) ? (pos - current - 1) : -1;
-    var waitLabel = isNow ? (s.playing ? "播放中" : "当前曲目") : isPlayed ? "已播" : ahead === 0 ? "下一首" : (ahead > 0 && song.mine ? ("前面还有 " + ahead + " 首") : "");
-    return '<div class="party-q-row' + (isNow ? ' on' : isPlayed ? ' played' : '') + '">'
+    var ahead = pos - current - 1;
+    var personal = song.mine && pos > current;
+    var waitLabel = personal ? labels[String(pos)] ||
+      (!predictableOrder ? "当前单曲循环" : ahead === 0 ? "下一首" : "前面还有 " + ahead + " 首") : "";
+    var badge = isNow ? (s.playing ? "播放中" : "当前曲目") : isPlayed ? "已播" :
+      !personal && predictableOrder && ahead === 0 ? "下一首" : "";
+    return omitted + '<div class="party-q-row' + (isNow ? ' on' : isPlayed ? ' played' : '') + '">'
       + '<span class="party-q-num">' + (isNow ? '♪' : String(pos + 1).padStart(2, '0')) + '</span>'
       + trackCover(song)
       + '<div class="party-q-copy"><strong>' + esc(song.title || "未知歌曲") + '</strong>'
-      + '<small>' + esc(song.artist || "未知歌手") + (song.guest ? ' · ' + esc(song.guest) + ' 点的' : '') + '</small></div>'
-      + (waitLabel ? '<span class="party-q-guest' + (isPlayed ? ' muted' : '') + '">' + waitLabel + '</span>' : '')
-      + (!isNow && !isPlayed && song.mine ? '<button type="button" class="party-q-del" data-party-remove-index="' + idx + '" data-party-remove-key="' + esc(song.key || "") + '" data-party-remove-entry="' + esc(song.entryId || "") + '" data-party-remove-title="' + esc(song.title || "歌曲") + '">撤回</button>' : '')
+      + '<small>' + esc(song.artist || "未知歌手") + (song.guest ? ' · ' + esc(song.guest) + ' 点的' : '') + '</small>'
+      + (personal ? '<span class="party-q-guest" data-party-wait="' + pos + '">' + partyWaitMarkup(waitLabel) + '</span>' : '') + '</div>'
+      + (badge ? '<span class="party-q-guest' + (isPlayed ? ' muted' : '') + '">' + badge + '</span>' : '')
+      + (personal ? '<button type="button" class="party-q-del" aria-label="撤回点歌 ' + esc(song.title) + '" data-party-remove-index="' + idx + '" data-party-remove-key="' + esc(song.key || "") + '" data-party-remove-entry="' + esc(song.entryId || "") + '" data-party-remove-title="' + esc(song.title || "歌曲") + '">撤回</button>' : '')
       + '</div>';
   }).join("");
+  if (songs.length && previous + 1 < s.queueSize) html += '<p class="party-gap">后面还有 ' + (s.queueSize - previous - 1) + ' 首</p>';
+  function page(offset: number | undefined, label: string) {
+    return offset == null ? "" : '<button class="party-page" data-party-page="' + offset + '">' + label + '</button>';
+  }
+  list.innerHTML = html ? page(s.partyEarlierOffset, "查看我排在前面的歌") + html + page(s.partyLaterOffset, "查看我排在后面的歌")
+    : '<p class="empty">还没有歌曲，去「点歌」添加一首吧</p>';
+  if (inList) {
+    var controls = Array.from(list.querySelectorAll<HTMLButtonElement>(".party-q-del"));
+    var target = controls.find(function(button){ return button.dataset.partyRemoveEntry === focusId; })
+      || controls[Math.max(0, Math.min(focusIndex, controls.length - 1))] || $("party-queue-count");
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"nearest"});
+  }
 }
 
 export function preferenceValue(key: keyof RemoteSnapshot, s: RemoteSnapshot){

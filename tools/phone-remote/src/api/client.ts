@@ -13,6 +13,8 @@ interface ActionResult {
   next?: number;
   entryId?: string;
   songsAhead?: number;
+  waitLabel?: string;
+  alreadyQueued?: boolean;
   generation?: number;
   candidates?: Array<{ title: string; artist: string; album: string; duration: string }>;
   taskKey?: string;

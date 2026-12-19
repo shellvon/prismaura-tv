@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import tv.prism.playback.partyDurationsBefore
+import tv.prism.playback.partyWaitLabel
 import tv.prism.catalog.Discovery
 import tv.prism.catalog.SearchEntity
 import tv.prism.catalog.SearchResultsPage
@@ -25,6 +27,7 @@ import tv.prism.library.MusicFreeBackup
 import tv.prism.library.MusicFreeImportResult
 import tv.prism.library.Song
 import tv.prism.playback.ActiveQueue
+import tv.prism.playback.PlaybackMode
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.qualityOptions
 import tv.prism.remote.ContentTask
@@ -138,25 +141,33 @@ private fun truncateGuestName(raw: String, maxCodePoints: Int = 12): String {
 }
 
 internal fun MainActivity.enqueuePartySongImpl(song: Song, next: Boolean, guest: String, clientId: String = ""): PartyEnqueueResult {
-    // Keep active Radio alive so radio seamlessly resumes after all guest requests finish (never auto-enable radio).
-    if (ActiveQueue.personalRadar != null) leavePersonalRadar()
-    val cleanGuest = truncateGuestName(guest, 12)
-    if (partyRequesters.size > 128 || partyRequesterClients.size > 128) {
-        val activeIds = queue.indices.mapNotNullTo(HashSet()) { ActiveQueue.entryIdAt(it) }
-        partyRequesters.keys.retainAll(activeIds)
-        partyRequesterClients.keys.retainAll(activeIds)
-    }
+    val cleanGuest = truncateGuestName(guest)
     val wasEmpty = queue.isEmpty()
     val wasFinished = playbackPhase == PlaybackPhase.Finished
+    fun result(target: Int, alreadyQueued: Boolean = false): PartyEnqueueResult {
+        val id = checkNotNull(ActiveQueue.entryIdAt(target))
+        val order = playbackIndices()
+        val cursor = order.indexOf(queueIndex)
+        val pos = order.indexOf(target)
+        val ahead = when {
+            wasEmpty || wasFinished -> -1
+            playMode == PlaybackMode.REPEAT_ONE && !ActiveQueue.radio -> null
+            else -> pos - cursor - 1
+        }
+        val before = if (ahead != null && ahead >= 0) partyDurationsBefore(queue, order, cursor, listOf(pos))[pos] else null
+        val estimate = if (activeMv == null && playbackActive && playbackPhase == PlaybackPhase.Ready) durationMs else 0L
+        val label = partyWaitLabel(ahead, before, estimate, positionMs)
+        if (!alreadyQueued) {
+            partyRequestNotice = PartyRequestNotice(++partyRequestToken, song.title, song.artist, cleanGuest, next && ahead == 0, label)
+        }
+        return PartyEnqueueResult(id, ahead, label, alreadyQueued)
+    }
     if (wasEmpty) {
         playQueue(listOf(song))
-        val entryId = ActiveQueue.entryIdAt(0).orEmpty()
-        if (entryId.isNotEmpty()) {
-            if (cleanGuest.isNotEmpty()) partyRequesters[entryId] = cleanGuest else partyRequesters.remove(entryId)
-            if (clientId.isNotBlank()) partyRequesterClients[entryId] = clientId else partyRequesterClients.remove(entryId)
-        }
-        partyRequestNotice = PartyRequestNotice(++partyRequestToken, song.title, song.artist, cleanGuest, next = false, songsAhead = -1)
-        return PartyEnqueueResult(entryId = entryId, songsAhead = -1)
+        val id = checkNotNull(ActiveQueue.entryIdAt(0))
+        if (cleanGuest.isNotEmpty()) partyRequesters[id] = cleanGuest
+        if (clientId.isNotBlank()) partyRequesterClients[id] = clientId
+        return result(0)
     }
     if (!wasFinished && queue.getOrNull(queueIndex)?.key == song.key) {
         error("《${song.title}》正在播放中")
@@ -171,7 +182,10 @@ internal fun MainActivity.enqueuePartySongImpl(song: Song, next: Boolean, guest:
         if (clientId.isBlank() || existingOwner != clientId) {
             error("《${song.title}》已在待播队列中")
         }
+        // A retry must not demote a guest's song or invalidate its withdrawal button.
+        if (!next || existingUpcoming == upcomingIndices.first()) return result(existingUpcoming, alreadyQueued = true)
     }
+    if (ActiveQueue.personalRadar != null) leavePersonalRadar()
     // When Radio is active and this is a regular guest request (not play-next), place it right after
     // any already-queued guest requests and ahead of auto-appended radio recommendations.
     val radioAnchorIndex = if (ActiveQueue.radio && !next && !wasFinished && queueIndex in queue.indices) {
@@ -191,6 +205,7 @@ internal fun MainActivity.enqueuePartySongImpl(song: Song, next: Boolean, guest:
         next,
         insertAfterIndex = radioAnchorIndex,
         allowCurrentDuplicate = wasFinished,
+        promoteIndex = existingUpcoming,
     )
     if (target < 0) {
         error("《${song.title}》正在播放中")
@@ -205,24 +220,14 @@ internal fun MainActivity.enqueuePartySongImpl(song: Song, next: Boolean, guest:
         if (cleanGuest.isNotEmpty()) partyRequesters[entryId] = cleanGuest else partyRequesters.remove(entryId)
         if (clientId.isNotBlank()) partyRequesterClients[entryId] = clientId else partyRequesterClients.remove(entryId)
     }
+    phoneQueueOffsets.remove("party:$clientId")
     clearPreload()
     syncSessionQueueState()
     saveResume()
     if (wasFinished && target >= 0) {
         playAt(target, openPlayer = false)
     }
-    val songsAhead: Int? = when {
-        wasFinished -> -1
-        playMode == tv.prism.playback.PlaybackMode.REPEAT_ONE && !ActiveQueue.radio -> null
-        else -> {
-            val updatedOrder = playbackIndices()
-            val curPos = updatedOrder.indexOf(queueIndex)
-            val targetPos = updatedOrder.indexOf(target)
-            if (curPos >= 0 && targetPos > curPos) targetPos - curPos - 1 else null
-        }
-    }
-    partyRequestNotice = PartyRequestNotice(++partyRequestToken, song.title, song.artist, cleanGuest, next = next, songsAhead = songsAhead)
-    return PartyEnqueueResult(entryId = entryId, songsAhead = songsAhead)
+    return result(target)
 }
 
 internal fun isPendingReplacementTaskMessage(message: String): Boolean =
@@ -463,8 +468,8 @@ internal fun MainActivity.capturePhoneSnapshotEncoderImpl(
     val libraryState = library.state.value
     val queueSnap = queue
     val queueIndexSnap = queueIndex
-    val orderSnap = playbackIndices()
-    val offsetSnap = phoneQueueOffsetFor(clientId)
+    val shuffled = if (playMode == PlaybackMode.SHUFFLE && !ActiveQueue.radio) ActiveQueue.order.indices else null
+    val offsetSnap = phoneQueueOffsetFor(if (effectivePartyMode) "party:$clientId" else clientId)
     val current = queueSnap.getOrNull(queueIndexSnap)
     val stream = playbackSong()
     val qualities = currentPhoneQualities()
@@ -510,7 +515,7 @@ internal fun MainActivity.capturePhoneSnapshotEncoderImpl(
     val personalRadarActiveSnap = radarSnap?.hasMore == true
     val personalRadarSourceSnap = radarSnap?.sourceName.orEmpty()
     val personalRadarLoadingSnap = personalRadarLoading
-    val queueEntryIdsSnap = queueSnap.indices.map { ActiveQueue.entryIdAt(it) ?: queueSnap[it].key }
+    val queueEntryIdsSnap = ActiveQueue.entryIds
 
     val showMiniLyricsSnap = showMiniLyrics
     val themeSnap = theme
@@ -609,7 +614,7 @@ internal fun MainActivity.capturePhoneSnapshotEncoderImpl(
         synchronized(memoRef) {
             PhoneRemoteSnapshot(memoRef).apply {
                 playback(
-                    queue = queueSnap, queueIndex = queueIndexSnap, order = orderSnap, offset = offsetSnap,
+                    queue = queueSnap, queueIndex = queueIndexSnap, order = shuffled ?: queueSnap.indices.toList(), offset = offsetSnap,
                     stream = stream, playing = playingSnap, position = positionSnap, duration = durationSnap,
                     quality = qualitySnap, streamFormat = streamFormatSnap, mode = modeSnap, radioActive = radioActiveSnap,
                     favorite = favoriteSnap, qualities = qualities, phase = phaseSnap, advancing = advancingSnap,

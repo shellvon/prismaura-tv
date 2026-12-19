@@ -17,18 +17,23 @@ export function bindControlsEvents() {
 
   $("party-queue-list").addEventListener("click", function(event){
     var target = event.target as Element;
+    var page = target.closest<HTMLButtonElement>("[data-party-page]");
+    if (page) {
+      send("queuePage", page.dataset.partyPage);
+      return;
+    }
     var del = target.closest<HTMLButtonElement>("[data-party-remove-index]");
-    if (!del || del.disabled) return;
+    if (!del || del.getAttribute("aria-disabled") === "true") return;
     var index = Number(del.getAttribute("data-party-remove-index"));
     var key = del.getAttribute("data-party-remove-key") || "";
     var entryId = del.getAttribute("data-party-remove-entry") || "";
     var title = del.getAttribute("data-party-remove-title") || "歌曲";
     confirmAction("撤回点歌", "确定移除「" + title + "」？", function(){
-      del.disabled = true;
+      del.setAttribute("aria-disabled", "true");
       send("queueRemove", JSON.stringify({index: index, key: key, entryId: entryId}), function(){
         toast("已从歌单移除：" + title);
       }).then(function(res){
-        if ((!res || !res.ok) && del.isConnected) del.disabled = false;
+        if ((!res || !res.ok) && del.isConnected) del.removeAttribute("aria-disabled");
       });
     });
   });

@@ -6,6 +6,10 @@ import tv.prism.canSearchLyrics
 import tv.prism.catalog.SearchEntity
 import tv.prism.library.SavedSubject
 import tv.prism.library.Song
+import tv.prism.playback.partyDurationsBefore
+import tv.prism.playback.partyWaitLabel
+import tv.prism.playback.queueRemainingLabel
+import tv.prism.playback.queueTailMs
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.audioQualityLabel
 import tv.prism.playback.playbackArtworkCandidates
@@ -60,9 +64,38 @@ private fun JSONObject.putPlatformIcon(platform: MusicPlatform?): JSONObject = a
     if (platform?.icon != null) put("platformIcon", platform.id)
 }
 
+private const val QUEUE_WINDOW = 200
+
+private const val GUEST_PAGE_SIZE = QUEUE_WINDOW - 1
+
+internal data class PhoneQueueWindow(
+    val rows: JSONArray,
+    val guestWaits: Map<Int, Long?>,
+    val tailMs: Long?,
+    val earlierOffset: Int?,
+    val laterOffset: Int?,
+)
+
+/** Reserve space for the guest's pending requests before filling the usual neighbourhood. */
+private fun queuePositions(start: Int, size: Int, cursor: Int, mine: List<Int>): List<Int> {
+    val end = minOf(start + QUEUE_WINDOW, size)
+    if (mine.isEmpty() || mine.last() < end) return (start until end).toList()
+    val selected = mutableSetOf(cursor)
+    selected.addAll(mine)
+    for (pos in cursor + 1 until end) {
+        if (selected.size == QUEUE_WINDOW) break
+        selected.add(pos)
+    }
+    for (pos in cursor - 1 downTo start) {
+        if (selected.size == QUEUE_WINDOW) break
+        selected.add(pos)
+    }
+    return selected.sorted()
+}
+
 internal class PhoneSnapshotMemo {
-    private val queueMemos = object : LinkedHashMap<Any, JSONArray>(12, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, JSONArray>?): Boolean = size > 8
+    private val queueMemos = object : LinkedHashMap<Any, PhoneQueueWindow>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, PhoneQueueWindow>?): Boolean = size > 8
     }
     private val searchMemos = object : LinkedHashMap<Any, JSONArray>(12, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, JSONArray>?): Boolean = size > 8
@@ -70,8 +103,8 @@ internal class PhoneSnapshotMemo {
     var sourcesKey: Any? = null
     var sourcesArray: JSONArray = JSONArray()
 
-    fun getQueue(key: Any): JSONArray? = queueMemos[key]
-    fun putQueue(key: Any, array: JSONArray) { queueMemos[key] = array }
+    fun getQueue(key: Any): PhoneQueueWindow? = queueMemos[key]
+    fun putQueue(key: Any, array: PhoneQueueWindow) { queueMemos[key] = array }
     fun getSearch(key: Any): JSONArray? = searchMemos[key]
     fun putSearch(key: Any, array: JSONArray) { searchMemos[key] = array }
 }
@@ -102,8 +135,8 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
         val song = queue.getOrNull(queueIndex)
         val cursor = order.indexOf(queueIndex).coerceAtLeast(0)
         val start = when {
-            partyMode -> (cursor - 60).coerceAtLeast(0).coerceAtMost((order.size - 200).coerceAtLeast(0))
-            offset < 0 -> (cursor - 100).coerceIn(0, (order.size - 200).coerceAtLeast(0))
+            partyMode -> (cursor - 60).coerceAtLeast(0).coerceAtMost((order.size - QUEUE_WINDOW).coerceAtLeast(0))
+            offset < 0 -> (cursor - 100).coerceIn(0, (order.size - QUEUE_WINDOW).coerceAtLeast(0))
             else -> offset.coerceIn(0, (order.size - 1).coerceAtLeast(0))
         }
         val qMemoKey = listOf(
@@ -114,28 +147,65 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
             queueEntryIds,
             partyMode,
             if (partyMode) clientId else "",
+            cursor,
+            if (partyMode) offset else -1,
             partyRequesters,
             partyRequesterClients,
         )
-        val cachedQueue = memo?.getQueue(qMemoKey)
-        val items = cachedQueue ?: JSONArray().also { built ->
-            // Keep the 1.2 s poll bounded even when a playlist contains thousands of songs.
-            order.drop(start).take(200).forEachIndexed { relative, index ->
+        val window = memo?.getQueue(qMemoKey) ?: run {
+            fun idAt(index: Int) = queueEntryIds.getOrNull(index).orEmpty()
+            val mine = if (partyMode && clientId.isNotBlank() && clientId in partyRequesterClients.values) {
+                (cursor + 1 until order.size).filter { pos ->
+                    val index = order[pos]
+                    partyRequesterClients[idAt(index).ifEmpty { queue[index].key }] == clientId
+                }
+            } else emptyList()
+            val built = JSONArray()
+            // Cache only the static part. Remaining playback time changes on each poll.
+            // Count backwards so the default window includes the latest request at the tail.
+            val skip = offset.takeIf { partyMode && it in 1 until mine.size && it % GUEST_PAGE_SIZE == 0 } ?: 0
+            val end = mine.size - skip
+            val shown = mine.subList((end - GUEST_PAGE_SIZE).coerceAtLeast(0), end)
+            val positions = if (mine.size > GUEST_PAGE_SIZE) listOf(cursor) + shown
+                else queuePositions(start, order.size, cursor, shown)
+            val waits = partyDurationsBefore(queue, order, cursor, shown)
+            for (pos in positions) {
+                val index = order[pos]
                 val item = queue[index]
-                val entryId = queueEntryIds.getOrNull(index).orEmpty()
+                val entryId = idAt(index)
                 val partyKey = entryId.ifEmpty { item.key }
                 val requester = partyRequesters[partyKey].orEmpty()
                 val ownerClient = partyRequesterClients[partyKey].orEmpty()
                 built.put(JSONObject().put("title", item.title).put("artist", item.artist).put("index", index)
                     .putRemoteArtwork(listOf(item.artwork), ArtworkUrls.Size.THUMBNAIL)
-                    .put("position", start + relative).put("key", item.key)
+                    .put("position", pos).put("key", item.key)
                     .apply {
                         if (entryId.isNotEmpty()) put("entryId", entryId)
                         if (requester.isNotEmpty()) put("guest", requester)
                         if (partyMode && clientId.isNotEmpty() && ownerClient == clientId) put("mine", true)
                     })
             }
-            memo?.putQueue(qMemoKey, built)
+            PhoneQueueWindow(
+                built, waits, queueTailMs(queue, order, cursor),
+                earlierOffset = (skip + GUEST_PAGE_SIZE).takeIf { it < mine.size },
+                laterOffset = (skip - GUEST_PAGE_SIZE).takeIf { it >= 0 },
+            ).also { memo?.putQueue(qMemoKey, it) }
+        }
+        if (!radioActive && !personalRadarActive && !mvActive && phase == PlaybackPhase.Ready) {
+            val remaining = queueRemainingLabel(window.tailMs, duration, position, mode)
+            if (remaining.isNotEmpty()) json.put("queueRemaining", remaining)
+        }
+        if (window.guestWaits.isNotEmpty()) {
+            val labels = JSONObject()
+            val repeat = mode == "repeat_one" && !radioActive
+            val estimate = if (!mvActive && advancing && phase == PlaybackPhase.Ready) duration else 0L
+            for ((pos, queuedMs) in window.guestWaits) {
+                val ahead = if (repeat) null else pos - cursor - 1
+                labels.put(pos.toString(), partyWaitLabel(ahead, queuedMs, estimate, position))
+            }
+            json.put("partyWaitLabels", labels)
+            window.earlierOffset?.let { json.put("partyEarlierOffset", it) }
+            window.laterOffset?.let { json.put("partyLaterOffset", it) }
         }
         val activeSongKey = if (mvActive) mvSongKey.ifBlank { song?.key.orEmpty() } else song?.key.orEmpty()
         val activeEntryId = if (mvActive) "" else queueEntryIds.getOrNull(queueIndex).orEmpty()
@@ -186,7 +256,7 @@ internal class PhoneRemoteSnapshot(private val memo: PhoneSnapshotMemo? = null) 
             .put("favorite", favorite)
             .put("queueSize", queue.size)
             .put("queueIndex", if (queue.isEmpty()) 0 else cursor + 1)
-            .put("queueSongs", items)
+            .put("queueSongs", window.rows)
             .put("qualities", JSONArray(qualities.map { tier ->
                 JSONObject().put("id", tier).put("label", audioQualityLabel(tier))
             }))

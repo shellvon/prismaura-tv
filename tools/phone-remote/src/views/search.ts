@@ -130,7 +130,8 @@ export function renderSearchResults(s: RemoteSnapshot){
     !current ? "设备上的结果已更新，请重新搜索" :
     searchError ? "搜索未完成，请重试" : !total ? "没有找到" + label + "，试试其他关键词或音源" :
     !music ? (type === "artist" ? "点击歌手查看作品" : "点击" + label + "查看曲目") :
-    party ? "点歌排到队尾，插播排到下一首" : "点击歌曲播放";
+    !party ? "点击歌曲播放" : s.radioActive ? "点歌排在电台推荐之前" :
+    s.mode === "repeat_one" ? "当前单曲循环，点歌后需切歌才会播放" : "点歌排到队尾，插播排到下一首";
   if (total > visibleCount) message += "（手机显示前 " + visibleCount + (music ? " 首" : " 条") + "）";
   if ($("search-result-status").textContent !== message) $("search-result-status").textContent = message;
   var signature = JSON.stringify([party, generation, type, songs, entities]);
@@ -236,8 +237,8 @@ export function queuePartyTrack(row: HTMLElement, key: string, generation: strin
   if (!row || row.dataset.partyBusy === "1") return;
   row.dataset.partyBusy = "1";
   var buttons = Array.from(row.querySelectorAll("button"));
-  buttons.forEach(function(b){ b.disabled = true; });
-  var originalText = feedbackBtn ? feedbackBtn.textContent : "";
+  buttons.forEach(function(b){ b.setAttribute("aria-disabled", "true"); });
+  var originalText = placement === "next" ? "插播" : "点歌";
   send("queueSearchResult", JSON.stringify({
     key:key,
     generation:Number(generation),
@@ -245,23 +246,27 @@ export function queuePartyTrack(row: HTMLElement, key: string, generation: strin
     guest:searchState.partyGuestName
   }), function(res){
     var ahead = res && typeof res.songsAhead === "number" ? res.songsAhead : null;
-    if (ahead != null && ahead < 0) {
+    if (res && res.alreadyQueued) {
+      toast("已点过：《" + title + "》" + (res.waitLabel ? " · " + res.waitLabel : ""));
+    } else if (ahead != null && ahead < 0) {
       toast("立即播放：《" + title + "》");
+    } else if (res && res.waitLabel) {
+      toast((placement === "next" && ahead === 0 ? "已插播" : "已点歌") + "：《" + title + "》 · " + res.waitLabel);
     } else if (ahead === 0) {
       toast("下一首播放：《" + title + "》");
     } else if (ahead != null && ahead > 0) {
       toast("已点歌：《" + title + "》（前面还有 " + ahead + " 首）");
     } else {
-      toast((placement === "next" ? "已插播下一首：" : "已点歌：") + title);
+      toast("已加入队列：" + title);
     }
     if (feedbackBtn && feedbackBtn.isConnected){
-      feedbackBtn.textContent = (ahead != null && ahead < 0)
+      feedbackBtn.textContent = res && res.alreadyQueued ? "已点过 ✓" : (ahead != null && ahead < 0)
         ? "正在播放 ✓"
         : ahead === 0
           ? "下一首 ✓"
           : (ahead != null && ahead > 0)
             ? ("排第 " + (ahead + 1) + " 位 ✓")
-            : (placement === "next" ? "已插播 ✓" : "已点歌 ✓");
+            : "已加入 ✓";
       clearTimeout(feedbackBtn._partyTimer);
       feedbackBtn._partyTimer = setTimeout(function(){
         if (feedbackBtn.isConnected) feedbackBtn.textContent = originalText;
@@ -269,6 +274,6 @@ export function queuePartyTrack(row: HTMLElement, key: string, generation: strin
     }
   }).then(function(){
     delete row.dataset.partyBusy;
-    buttons.forEach(function(b){ b.disabled = false; });
+    buttons.forEach(function(b){ b.removeAttribute("aria-disabled"); });
   });
 }

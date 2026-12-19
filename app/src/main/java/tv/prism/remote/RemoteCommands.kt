@@ -10,6 +10,8 @@ import tv.prism.library.MusicFreeBackup
 import tv.prism.library.MusicFreeImportResult
 import tv.prism.library.SavedSubject
 import tv.prism.library.Song
+import tv.prism.playback.collectionSummary
+import tv.prism.sources.MAX_SUBJECT_PAGE_SONGS
 import tv.prism.sources.AccountFeedCacheExpiredException
 import tv.prism.sources.AccountFeedPage
 import tv.prism.sources.AccountFeedType
@@ -82,6 +84,8 @@ internal class PhoneRemoteCommands(
         val songs: List<Song>,
         val page: Int,
         val hasMore: Boolean,
+        val truncated: Boolean = false,
+        val total: Int = 0,
     )
 
     data class AccountFeeds(
@@ -123,6 +127,8 @@ internal class PhoneRemoteCommands(
             val feedType: AccountFeedType? = null,
             val loadedPage: Int = 1,
             val hasMore: Boolean = false,
+            val partial: Boolean = false,
+            val total: Int = 0,
             override val feedPage: AccountFeedPage? = null,
         ) : FeedTokenEntry()
     }
@@ -140,7 +146,9 @@ internal class PhoneRemoteCommands(
         val token = existingToken?.takeIf { it.isNotBlank() } ?: ByteArray(12).also { feedTokenRandom.nextBytes(it) }
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         feedTokens[token] = entry
-        while (feedTokens.size > MAX_FEED_TOKENS) {
+        // Large single-page sources must not increase the aggregate retention budget.
+        fun retainedSongs() = feedTokens.values.sumOf { (it as? FeedTokenEntry.Tracks)?.songs?.size ?: 0 }
+        while (feedTokens.size > MAX_FEED_TOKENS || retainedSongs() > MAX_FEED_TOKENS * SHEET_WINDOW) {
             val eldest = feedTokens.entries.iterator().next().key
             feedTokens.remove(eldest)
         }
@@ -191,12 +199,12 @@ internal class PhoneRemoteCommands(
             }
         }
 
-    private fun trackItemsJson(songs: List<Song>): JSONArray =
+    private fun trackItemsJson(songs: List<Song>, offset: Int = 0): JSONArray =
         JSONArray().also { arr ->
             songs.forEachIndexed { index, song ->
                 arr.put(
                     JSONObject()
-                        .put("index", index)
+                        .put("index", offset + index)
                         .put("key", song.key)
                         .put("title", song.title)
                         .put("artist", song.artist)
@@ -350,14 +358,19 @@ internal class PhoneRemoteCommands(
                 FeedTokenEntry.Tracks(
                     pluginId = plugin.id, revision = source.revision, songs = emptyList(),
                     sourceRawItem = withContext(Dispatchers.Default) { item.copyRaw() },
-                    title = item.title, subtitle = listOfNotNull(
-                        item.artist.takeIf { it.isNotBlank() }, item.worksNum?.let { "$it 首" },
-                    ).joinToString(" · "), artwork = item.artwork, loadedPage = 0,
+                    title = item.title, subtitle = item.artist, total = item.worksNum ?: 0,
+                    artwork = item.artwork, loadedPage = 0,
                 )
             }
         }
         val original = entry.sourceRawItem ?: return feedError(TOKEN_EXPIRED_ERROR, CODE_TOKEN_EXPIRED)
-        val page = payload.optInt("page", entry.loadedPage + 1).coerceAtLeast(1)
+        val offset = payload.optInt("offset", 0)
+        if (offset !in 0..entry.songs.size) return feedError("歌单已变化，请重新打开")
+        if (sheetToken.isNotEmpty() && payload.has("offset") && offset < entry.songs.size) {
+            return withContext(Dispatchers.Default) { sheetResponse(entry, sheetToken, offset) }
+        }
+        val page = entry.loadedPage + 1
+        if (entry.loadedPage > 0 && !entry.hasMore) return feedError("没有更多歌曲")
         val result = try {
             val raw = withContext(Dispatchers.Default) { JSONObject(original.toString()) }
             feeds.fetchSubjectPage(plugin, entry.subjectKind, raw, page)
@@ -376,20 +389,29 @@ internal class PhoneRemoteCommands(
         }
         return withContext(Dispatchers.Default) {
             val merged = mergePagedItems(entry.songs, result.songs, page > 1 && entry.loadedPage > 0,
-                result.hasMore, keyOf = { it.key }, maxItems = MAX_SHEET_SONGS)
+                result.hasMore, keyOf = { it.key }, maxItems = MAX_SUBJECT_PAGE_SONGS)
             val tracks = FeedTokenEntry.Tracks(
                 pluginId = plugin.id, revision = entry.revision, songs = merged.items,
                 sourceRawItem = original, subjectKind = entry.subjectKind,
                 title = result.title.ifBlank { entry.title }, subtitle = result.subtitle.ifBlank { entry.subtitle },
                 artwork = result.artwork.ifBlank { entry.artwork }, loadedPage = result.page, hasMore = merged.hasMore,
+                partial = entry.partial || result.truncated || merged.truncated,
+                total = result.total.takeIf { it > 0 } ?: entry.total,
             )
-            JSONObject().put("ok", true)
-                .put("sheetToken", storeFeedToken(tracks, sheetToken))
-                .put("title", tracks.title).put("subtitle", tracks.subtitle)
-                .putRemoteArtwork(listOf(tracks.artwork), ArtworkUrls.Size.PLAYLIST)
-                .put("page", tracks.loadedPage).put("isEnd", !tracks.hasMore)
-                .put("items", trackItemsJson(tracks.songs)).toString()
+            sheetResponse(tracks, storeFeedToken(tracks, sheetToken), offset)
         }
+    }
+
+    private fun sheetResponse(tracks: FeedTokenEntry.Tracks, token: String, offset: Int): String {
+        val end = minOf(tracks.songs.size, offset + SHEET_WINDOW)
+        val summary = collectionSummary(tracks.songs, tracks.hasMore || tracks.partial, tracks.total)
+        return JSONObject().put("ok", true)
+            .put("sheetToken", token)
+            .put("title", tracks.title).put("subtitle", tracks.subtitle).put("summary", summary)
+            .putRemoteArtwork(listOf(tracks.artwork), ArtworkUrls.Size.PLAYLIST)
+            .put("page", tracks.loadedPage).put("isEnd", end == tracks.songs.size && !tracks.hasMore)
+            .put("offset", offset).put("items", trackItemsJson(tracks.songs.subList(offset, end), offset))
+            .toString()
     }
 
     private fun handleAccountFeedOpenSheet(value: String): String {
@@ -1044,7 +1066,7 @@ internal class PhoneRemoteCommands(
 
     private companion object {
         const val MAX_FEED_TOKENS = 48
-        const val MAX_SHEET_SONGS = 500
+        const val SHEET_WINDOW = 500
         const val CODE_TOKEN_EXPIRED = "token_expired"
         const val CODE_CACHE_EXPIRED = "cache_expired"
         const val CODE_SESSION_CHANGED = "session_changed"
@@ -1053,7 +1075,7 @@ internal class PhoneRemoteCommands(
         const val STALE_FEED_ERROR = "登录状态或音源配置已变更，请刷新"
         val defaultQualityTiers = listOf("low", "standard", "high", "super")
         val pages = setOf("home", "search", "library", "discover", "plugins")
-        val partyAllowedCommands = setOf("search", "searchQuery", "queueSearchResult", "searchMore", "searchSource", "queueRemove")
+        val partyAllowedCommands = setOf("search", "searchQuery", "queueSearchResult", "searchMore", "searchSource", "queueRemove", "queuePage")
 
         private fun truncateCodePoints(text: String, maxCodePoints: Int): String {
             if (text.codePointCount(0, text.length) <= maxCodePoints) return text

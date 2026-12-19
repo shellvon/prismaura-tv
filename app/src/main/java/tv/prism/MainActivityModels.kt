@@ -35,12 +35,14 @@ internal data class PartyRequestNotice(
     val artist: String,
     val guest: String,
     val next: Boolean,
-    val songsAhead: Int? = null,
+    val waitLabel: String,
 )
 
 internal data class PartyEnqueueResult(
-    val entryId: String = "",
-    val songsAhead: Int? = null,
+    val entryId: String,
+    val songsAhead: Int?,
+    val waitLabel: String,
+    val alreadyQueued: Boolean = false,
 )
 
 internal data class PreloadedTrack(
@@ -99,6 +101,7 @@ internal data class BrowseSnapshot(
     val albumPage: Int = 1, val albumMore: Boolean = false,
     val songsLoading: Boolean = false, val albumsLoading: Boolean = false,
     val artistSubView: String? = null,
+    val partial: Boolean = false,
 )
 
 internal data class BrowseReturn(

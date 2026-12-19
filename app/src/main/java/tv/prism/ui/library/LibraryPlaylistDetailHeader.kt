@@ -28,6 +28,7 @@ internal fun LibraryPlaylistDetailHeader(
     selectedPlaylist: MusicPlaylist,
     listName: String,
     songsCount: Int,
+    summary: String,
     libraryManage: Boolean,
     librarySelectedCount: Int,
     manageTargetsCount: Int,
@@ -138,7 +139,11 @@ internal fun LibraryPlaylistDetailHeader(
             Spacer(Modifier.width(if (shortHeight) 10.dp else 12.dp))
             if (shortHeight) {
                 val primaryText = if (libraryManage) "管理" else listName
-                val secondaryText = if (libraryManage) "已选 $librarySelectedCount / $manageTargetsCount $batchUnit" else "$songsCount 首"
+                val secondaryText = when {
+                    libraryManage -> "已选 $librarySelectedCount / $manageTargetsCount $batchUnit"
+                    viewport.isCompactBody || viewport.isLargeFont -> "$songsCount 首"
+                    else -> summary
+                }
                 PrismPrimaryFirstRow(
                     modifier = Modifier.weight(1f, fill = false),
                     gap = 6.dp,
@@ -194,10 +199,11 @@ internal fun LibraryPlaylistDetailHeader(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "$songsCount 首",
+                        summary,
                         color = c.muted,
                         fontSize = 12.5.sp,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

@@ -398,6 +398,11 @@ function syncQueuePlayingInPlace(s: RemoteSnapshot){
   var body = $("sheet-body");
   if (!body) return;
   var isPlaying = !!(s && s.playing);
+  var remaining = body.querySelector<HTMLElement>("[data-queue-remaining]");
+  if (remaining) {
+    remaining.hidden = !s.queueRemaining;
+    if (remaining.textContent !== (s.queueRemaining || "")) remaining.textContent = s.queueRemaining || "";
+  }
   var eq = body.querySelector(".queue-row.current .eq");
   if (eq) eq.classList.toggle("on", isPlaying);
   var sub = body.querySelector(".queue-row.current .queue-copy small");
@@ -480,7 +485,8 @@ export function showQueue(scrollToCurrent?: boolean){
   var radarActive = !!(sessionState.snapshot && sessionState.snapshot.personalRadarActive);
   var radioActive = !radarActive && !!(sessionState.snapshot && sessionState.snapshot.radioActive);
   var radioIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>';
-  var html = "";
+  var remaining = sessionState.snapshot.queueRemaining;
+  var html = '<p class="feed-subhead" data-queue-remaining' + (remaining ? '' : ' hidden') + '>' + esc(remaining || "") + '</p>';
   if (radarActive){
     html += '<div class="queue-endless-head"><span class="queue-endless-pill">' + radioIcon
       + esc(sessionState.snapshot.personalRadarLoading ? "私人雷达 · 续曲中…" : "私人雷达 · 无限续播") + '</span></div>';

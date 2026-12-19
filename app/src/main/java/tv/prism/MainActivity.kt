@@ -225,6 +225,7 @@ class MainActivity : ComponentActivity() {
     internal var browseSongs by mutableStateOf<List<Song>>(emptyList())
     internal var browsePage by mutableIntStateOf(1)
     internal var browseMore by mutableStateOf(false)
+    internal var browsePartial by mutableStateOf(false)
     internal var browseStatus by mutableStateOf("")
     internal var browseLoading by mutableStateOf(false)
     internal var browseJob: Job? = null

@@ -1,11 +1,16 @@
 package tv.prism.sources
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import tv.prism.library.Song
 
 internal data class PagedMergeResult<T>(
     val items: List<T>,
     val added: List<T>,
     val hasMore: Boolean,
+    val truncated: Boolean = false,
 )
 
 internal fun jsonPagedItemKey(item: JSONObject, fallbackTitle: Boolean = true): String {
@@ -30,15 +35,52 @@ internal fun <T> mergePagedItems(
     val base = if (append) existing else emptyList()
     val remaining = (maxItems.coerceAtLeast(0) - base.size).coerceAtLeast(0)
     val seen = base.mapTo(HashSet(base.size + incoming.size)) { keyOf(it) }.apply { remove("") }
-    val added = if (remaining == 0) {
+    val unique = if (remaining == 0) {
         emptyList()
     } else {
         incoming.filter { item ->
             val key = keyOf(item)
             key.isEmpty() || seen.add(key)
-        }.take(remaining)
+        }
     }
+    val added = if (unique.size > remaining) unique.take(remaining) else unique
     val merged = if (added.isEmpty()) base else base + added
     val hasMore = upstreamHasMore && merged.size < maxItems && (!append || added.isNotEmpty())
-    return PagedMergeResult(items = merged, added = added, hasMore = hasMore)
+    val truncated = unique.size > remaining || (remaining == 0 && incoming.isNotEmpty()) ||
+        (upstreamHasMore && !hasMore)
+    return PagedMergeResult(merged, added, hasMore, truncated)
+}
+
+/** A page boundary belongs to the source, independent of the phone's display window. */
+internal const val MAX_SUBJECT_PAGE_SONGS = 5_000
+
+internal data class SubjectPage(
+    val number: Int,
+    val response: JSONObject,
+    val songs: List<Song>,
+    val hasMore: Boolean,
+    val truncated: Boolean,
+)
+
+internal suspend fun PluginClient.subjectPage(
+    plugin: Plugin, kind: String, item: JSONObject, page: Int, priority: CallPriority = CallPriority.CATALOG,
+): SubjectPage {
+    val method = when (kind) {
+        "artist" -> "getArtistWorks"
+        "album" -> "getAlbumInfo"
+        else -> "getMusicSheetInfo"
+    }
+    val key = if (kind == "artist") "data" else "musicList"
+    val loaded = callPage(plugin, method, page, key, priority = priority) { p ->
+        JSONArray().put(item).put(p).apply { if (kind == "artist") put("music") }
+    }
+    return withContext(Dispatchers.Default) {
+        val items = loaded.response.optJSONArray(key)
+        val count = items?.length() ?: 0
+        val songs = (0 until minOf(count, MAX_SUBJECT_PAGE_SONGS)).mapNotNull {
+            items?.optJSONObject(it)?.let(plugin::song)
+        }
+        SubjectPage(loaded.number, loaded.response, songs, !loaded.response.optBoolean("isEnd", true),
+            count > MAX_SUBJECT_PAGE_SONGS || songs.size < count)
+    }
 }

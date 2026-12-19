@@ -81,12 +81,12 @@ export function renderAccountFeedSheet(resetScroll){
   if (af.view === "sheet" && af.sheet){
     var sh = af.sheet;
     title = sh.title || "歌单详情";
-    var subParts = [af.pluginName, sh.subtitle].filter(Boolean);
+    var subParts = [af.pluginName, sh.subtitle, af.search ? "" : sh.summary].filter(Boolean);
     if (af.search){
       var artist = af.search.type === "artist";
       var kind = artist ? "歌手作品" : af.search.type === "album" ? "专辑" : "歌单";
       html += '<div class="subject-head' + (artist ? ' artist-result' : '') + '">' + trackCover(sh)
-        + '<div><b>' + kind + (sh.items.length ? ' · ' + sh.items.length + ' 首' : '') + '</b><small>'
+        + '<div><b>' + kind + (sh.items.length ? ' · ' + esc(sh.summary || sh.items.length + ' 首') : '') + '</b><small>'
         + platformIcon(af.items[0].platformIcon) + esc(subParts.join(" · ")) + '</small></div></div>';
     } else if (subParts.length) html += '<p class="feed-subhead">' + esc(subParts.join(" · ")) + '</p>';
     var busy = sh.loading || sh.loadingMore;
@@ -344,7 +344,8 @@ export function openAccountFeedSheet(itemIndex, loadMore){
           cloudState.accountFeed.sheet.artwork = res.artwork;
           cloudState.accountFeed.sheet.artworkFallback = res.artworkFallback;
         }
-        cloudState.accountFeed.sheet.subtitle = res.subtitle || cloudState.accountFeed.sheet.subtitle;
+        cloudState.accountFeed.sheet.subtitle = res.subtitle != null ? res.subtitle : cloudState.accountFeed.sheet.subtitle;
+        cloudState.accountFeed.sheet.summary = res.summary || "";
         cloudState.accountFeed.sheet.page = Number(res.page) || 1;
         cloudState.accountFeed.sheet.isEnd = res.isEnd !== false;
         cloudState.accountFeed.sheet.items = Array.isArray(res.items) ? res.items : [];
@@ -360,7 +361,7 @@ export function openAccountFeedSheet(itemIndex, loadMore){
     sh.error = "";
     renderAccountFeedSheet(false);
     reqId = ++cloudState.accountFeedReqId;
-    postFeedAction("accountFeedSheet", {sheetToken:sh.token, page:(sh.page || 1) + 1}, 35000).then(function(res){
+    postFeedAction("accountFeedSheet", {sheetToken:sh.token, page:(sh.page || 1) + 1, offset:sh.items.length}, 35000).then(function(res){
       if (reqId !== cloudState.accountFeedReqId || !cloudState.accountFeed || cloudState.accountFeed.view !== "sheet" || !cloudState.accountFeed.sheet) return;
       var liveSrc = findCloudSourceById(targetId);
       if (!liveSrc || !liveSrc.enabled || isAccountFeedSessionChanged(cloudState.accountFeed, liveSrc)) return;
@@ -381,7 +382,8 @@ export function openAccountFeedSheet(itemIndex, loadMore){
         cloudState.accountFeed.sheet.token = res.sheetToken || cloudState.accountFeed.sheet.token;
         cloudState.accountFeed.sheet.page = Number(res.page) || (cloudState.accountFeed.sheet.page + 1);
         cloudState.accountFeed.sheet.isEnd = res.isEnd !== false;
-        cloudState.accountFeed.sheet.items = Array.isArray(res.items) ? res.items : cloudState.accountFeed.sheet.items;
+        sh.summary = res.summary || "";
+        if (Array.isArray(res.items)) sh.items = res.offset === sh.items.length ? sh.items.concat(res.items) : res.items;
         cloudState.accountFeed.sheet.tokenAutoRefreshed = false;
         cloudState.accountFeed.sheet.error = "";
       }

@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import tv.prism.LoadingStatus
 import tv.prism.MainActivity
+import tv.prism.playback.collectionSummary
 import tv.prism.TrackMenuTarget
 import tv.prism.playBrowseCollectionAndFill
 import tv.prism.library.Song
@@ -285,14 +286,23 @@ internal fun MainActivity.AlbumOrSheetDetailView(
         }
     }
 
-    val releaseSummaryText = remember(songs.size, publishDate, sourceName, isAlbum) {
+    val reportedTotal = item.optInt("worksNum")
+    val partial = browseMore || browsePartial
+    val compactSummary = viewport.useCompactCollectionSummary
+    val releaseSummaryText = remember(songs, partial, reportedTotal, publishDate, sourceName, isAlbum, compactSummary) {
         buildList {
-            if (songs.isNotEmpty()) add("${songs.size} 首")
-            if (isAlbum && publishDate.isNotBlank()) add(publishDate)
-            if (isAlbum && sourceName.isNotBlank()) add(sourceName)
+            if (songs.isNotEmpty()) add(collectionSummary(songs, partial, reportedTotal, compact = compactSummary))
+            if (isAlbum && !compactSummary && publishDate.isNotBlank()) add(publishDate)
+            if (isAlbum && !compactSummary && sourceName.isNotBlank()) add(sourceName)
         }.joinToString(" · ")
     }
 
+    // Keep the whole action row below the cover when the text column alone is too narrow.
+    val stackActions = viewport.isTightBody
+    val compactJacketSize = minOf(
+        if (short && !stacked) 108.dp else 140.dp,
+        (viewport.pageBodyWidth * 0.27f).coerceAtLeast(86.dp),
+    )
     val releaseHeadingBlock: @Composable (Boolean) -> Unit = { compact ->
         val actionUpTarget = when {
             hasArtistLink -> artistLinkFocus
@@ -362,13 +372,7 @@ internal fun MainActivity.AlbumOrSheetDetailView(
             else -> 22
         }
 
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .revealTopOnFocus(shellFocus.browseSongListState, enabled = !inTouchMode)
-                .focusGroup(),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
-        ) {
+        val metadata: @Composable () -> Unit = {
             BalancedHeadlineText(
                 text = browseTitle,
                 color = c.foreground,
@@ -433,6 +437,25 @@ internal fun MainActivity.AlbumOrSheetDetailView(
                         )
                     }
                 }
+            }
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .revealTopOnFocus(shellFocus.browseSongListState, enabled = !inTouchMode)
+                .focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        ) {
+            if (compact && stackActions) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    sleeveVisual(Modifier.size(compactJacketSize))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { metadata() }
+                }
+            } else {
+                metadata()
             }
             Spacer(Modifier.height(if (compact) 2.dp else 10.dp))
             val detailCollectionId = "$browseKind:$browsePluginId:${item.optString("id").ifBlank { browseTitle }}"
@@ -741,10 +764,6 @@ internal fun MainActivity.AlbumOrSheetDetailView(
                         contentPadding = PaddingValues(bottom = bottomPad),
                     ) {
                         item(key = "album-compact-header") {
-                            val compactJacketSize = minOf(
-                                if (short && !stacked) 108.dp else 140.dp,
-                                (viewport.pageBodyWidth * 0.27f).coerceAtLeast(86.dp),
-                            )
                             Column(Modifier.fillMaxWidth()) {
                                 Row(
                                     Modifier
@@ -753,7 +772,7 @@ internal fun MainActivity.AlbumOrSheetDetailView(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    sleeveVisual(Modifier.size(compactJacketSize))
+                                    if (!stackActions) sleeveVisual(Modifier.size(compactJacketSize))
                                     Box(Modifier.weight(1f)) {
                                         releaseHeadingBlock(true)
                                     }

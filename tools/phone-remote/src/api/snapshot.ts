@@ -153,7 +153,7 @@ export interface RemoteSnapshot {
   queueEntryId?: string;
   partyMode: boolean;
   loading?: boolean;
-  playbackPhase: "Idle" | "Connecting" | "Resolving" | "Buffering" | "Switching" | "Ready" | "Failed" | "Finished";
+  playbackPhase: "Idle" | "Connecting" | "WaitingForNetwork" | "Resolving" | "Buffering" | "Switching" | "Ready" | "Failed" | "Finished";
   playbackMessage: string;
   advancing: boolean;
   seekable: boolean;
@@ -193,6 +193,10 @@ export interface RemoteSnapshot {
   queueSize: number;
   queueIndex: number;
   queueSongs: RemoteQueueSong[];
+  partyEarlierOffset?: number;
+  partyLaterOffset?: number;
+  queueRemaining?: string;
+  partyWaitLabels?: Record<string, string>;
   qualities: RemoteChoice[];
 
   theme: string;

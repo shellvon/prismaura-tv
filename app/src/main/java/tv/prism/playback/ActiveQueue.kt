@@ -24,7 +24,9 @@ data class PersonalRadarSession(
 // Keep the UI's queue when Android recreates the activity; the audio itself lives in PlaybackService.
 internal object ActiveQueue {
     private var entries by mutableStateOf<List<Song>>(emptyList())
-    private var entryIds by mutableStateOf<List<String>>(emptyList())
+    // Every edit replaces this list. Phone snapshots can safely retain the previous value.
+    var entryIds by mutableStateOf<List<String>>(emptyList())
+        private set
     private var nextEntrySeq = 0L
 
     private fun newEntryId(): String = "q-${++nextEntrySeq}"
@@ -131,6 +133,7 @@ internal object ActiveQueue {
         next: Boolean,
         insertAfterIndex: Int? = null,
         allowCurrentDuplicate: Boolean = false,
+        promoteIndex: Int? = null,
     ): Int {
         val current = entries.getOrNull(index)?.key
         if (!allowCurrentDuplicate && current == song.key) return -1
@@ -141,6 +144,9 @@ internal object ActiveQueue {
             val split = if (index in entries.indices) index + 1 else 0
             (split until entries.size).toSet()
         }
+        if (promoteIndex != null) {
+            require(next && promoteIndex in upcomingSet && entries[promoteIndex].key == song.key)
+        }
         val nextEntries = ArrayList<Song>(entries.size + 1)
         val nextIds = ArrayList<String>(entries.size + 1)
         var removedBeforeCurrent = 0
@@ -148,7 +154,8 @@ internal object ActiveQueue {
         val anchorIndex = insertAfterIndex?.takeIf { !next && it in entries.indices }
         for (i in entries.indices) {
             val item = entries[i]
-            if (i in upcomingSet && item.key == song.key) {
+            val replace = if (promoteIndex != null) i == promoteIndex else i in upcomingSet && item.key == song.key
+            if (replace) {
                 if (i < index) removedBeforeCurrent++
                 if (anchorIndex != null && i <= anchorIndex) removedBeforeAnchor++
                 continue
@@ -163,7 +170,7 @@ internal object ActiveQueue {
             else -> nextEntries.size
         }
         nextEntries.add(at, song)
-        nextIds.add(at, newEntryId())
+        nextIds.add(at, promoteIndex?.let { entryIds[it] } ?: newEntryId())
         entryIds = nextIds
         entries = nextEntries
         index = if (adjustedCurrent < 0) 0 else adjustedCurrent

@@ -124,6 +124,7 @@ internal fun QueueDialog(
     listState: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialListIndex),
     savedCursor: MutableState<Int>? = null,
     skipEntranceAnimation: Boolean = false,
+    remaining: String = "",
     onClose: () -> Unit,
     onSongMenu: (Song, Int, FocusRequester) -> Unit,
     onPlay: (Int) -> Unit,
@@ -443,7 +444,19 @@ internal fun QueueDialog(
                                 fontSize = 12.5.sp,
                                 style = TextStyle(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            // Wrap the estimate as a unit, leaving the title and cursor together.
+                            if (remaining.isNotBlank()) {
+                                Text(
+                                    remaining,
+                                    color = c.muted,
+                                    fontSize = 12.5.sp,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         if (personalRadarActive || radio) {
                             Row(
