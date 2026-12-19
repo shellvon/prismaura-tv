@@ -392,7 +392,7 @@ class GalleryAndBreathingExperienceTest {
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             label("建筑画框", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-            label("外观", focused = true)
+            label("外观与护屏", focused = true)
 
             // Re-enter and select "黑胶唱机"
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -453,22 +453,28 @@ class GalleryAndBreathingExperienceTest {
                 true.takeIf { abs(activity.positionMs - expectedSeekMs) <= 6_500L }
             }
 
-            // Send hardware D-pad Up -> Right to natively exit touch mode back into TV remote focus on 画框!
+            // Android may consume the first key after a swipe to restore focus to the seek rail.
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-            label("沉浸", focused = true)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            label("画框", focused = true)
-            label("氛围画框 · 黑胶唱机")
-
-            // Simulate Phone H5 changing galleryStyle while TV focus remains on 画框!
+            instrumentation.waitForIdleSync()
+            if (nodes().any { it.isFocused && it.contentDescription?.toString() == "播放进度" }) {
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            }
+            label("视图", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("标准播放", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("沉浸歌词", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("氛围画框", focused = true)
+            label("黑胶唱机")
             instrumentation.runOnMainSync {
                 activity.updatePreference("galleryStyle", "poster")
             }
-            label("氛围画框 · 静夜画报")
+            label("静夜画报")
             instrumentation.runOnMainSync {
                 activity.updatePreference("galleryStyle", "vinyl")
             }
-            label("氛围画框 · 黑胶唱机")
+            label("黑胶唱机")
 
             // 3) Enter Vinyl gallery, then verify Poster (no clock/date + lyricStatus differentiation) & Architect (long orchestral artist)!
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -538,7 +544,7 @@ class GalleryAndBreathingExperienceTest {
 
             // Exit gallery back to Standard Player with Back key!
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            label("画框", focused = true)
+            label("视图", focused = true)
 
             // 4) Verify Instrumental Quiet Breathing State & occluded semantics isolation in Immersion!
             val instSong = Song(
@@ -564,8 +570,10 @@ class GalleryAndBreathingExperienceTest {
             label("纯音乐 · 静听此刻")
             label("纯音乐 · 暂无歌词")
 
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-            label("沉浸", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("标准播放", focused = true)
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("沉浸歌词", focused = true)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("Immersion foreground owns sole quiet-breathing accessibility node") {
                 val matches = nodes().filter { it.text?.toString() == "纯音乐 · 静听此刻" }

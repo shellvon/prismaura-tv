@@ -22,7 +22,12 @@ internal fun ImageRequest.Builder.playbackCover(url: String, px: Int) =
         .precision(Precision.INEXACT)
 
 internal fun ImageRequest.Builder.paletteSample(original: String, url: String = original) =
-    data(url).memoryCacheKey("$original#palette96").size(96).allowHardware(false)
+    data(url)
+        .memoryCacheKey("$original#palette96")
+        .size(96)
+        .scale(Scale.FIT)
+        .precision(Precision.EXACT)
+        .allowHardware(false)
 
 /** The next track should warm exactly the cover used by the current viewport. */
 internal data class ArtworkPrefetch(val tvPx: Int? = null, val samplePalette: Boolean = false) {

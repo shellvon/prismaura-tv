@@ -2,6 +2,7 @@ package tv.prism.ui.widgets
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
@@ -30,6 +31,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.job
 import tv.prism.library.Song
 import tv.prism.playback.playbackArtworkCandidates
 import tv.prism.sources.paletteSample
@@ -146,31 +148,62 @@ fun prismColors(
     )
 }
 
-/* Cover colours, one palette per URL; concurrent requests share one pending task. */
+/** The palette and the masked player backdrop use the same software sample (at most 96×96). */
+internal data class AmbienceSample(val url: String, val bitmap: Bitmap, val colors: List<Int>)
+
 private object AmbienceCache {
-    private val cache = object : LinkedHashMap<String, List<Int>>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Int>>?) = size > 24
+    private val cache = object : LinkedHashMap<String, AmbienceSample>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AmbienceSample>?) = size > 24
     }
-    private val pending = HashMap<String, Deferred<List<Int>>>()
+    private val pending = HashMap<String, Deferred<AmbienceSample?>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    @Synchronized fun lookup(url: String): List<Int>? = cache[url]
-    @Synchronized private fun store(url: String, colors: List<Int>) { cache[url] = colors }
-    suspend fun resolve(url: String, extract: suspend () -> List<Int>): List<Int> {
-        lookup(url)?.let { return it }
+
+    @Synchronized fun clear() {
+        cache.clear()
+        pending.clear()
+    }
+
+    @Synchronized fun lookup(url: String): AmbienceSample? = cache[url]
+
+    suspend fun resolve(context: Context, url: String): AmbienceSample? {
         val job = synchronized(this) {
             cache[url]?.let { return it }
             pending.getOrPut(url) {
-                scope.async(start = CoroutineStart.LAZY) { extract().also { if (it.isNotEmpty()) store(url, it) } }
-            }.also { task ->
-                task.invokeOnCompletion {
-                    synchronized(this@AmbienceCache) { if (pending[url] === task) pending.remove(url) }
+                scope.async(start = CoroutineStart.LAZY) {
+                    val sample = load(context, url)
+                    synchronized(this@AmbienceCache) {
+                        if (pending[url] === coroutineContext.job && sample != null) cache[url] = sample
+                    }
+                    sample
+                }.also { task ->
+                    task.invokeOnCompletion {
+                        synchronized(this@AmbienceCache) { if (pending[url] === task) pending.remove(url) }
+                    }
                 }
             }
         }
-        job.start()
         return job.await()
     }
+
+    private suspend fun load(context: Context, url: String): AmbienceSample? {
+        return try {
+            val request = ImageRequest.Builder(context).paletteSample(url).build()
+            val result = context.imageLoader.execute(request) as? SuccessResult ?: return null
+            val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return null
+            val palette = Palette.from(bitmap).generate()
+            val colors = listOfNotNull(
+                palette.mutedSwatch?.rgb, palette.vibrantSwatch?.rgb, palette.darkMutedSwatch?.rgb,
+            ).distinct().ifEmpty { listOfNotNull(palette.dominantSwatch?.rgb) }
+            AmbienceSample(url, bitmap, colors)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
+
+internal fun clearAmbienceCache() = AmbienceCache.clear()
 
 /** Typography families: crisp sans-serif for TV body/captions (<= 16.sp); serif reserved for display headlines. */
 internal val PrismSansFont: FontFamily = FontFamily.SansSerif
@@ -202,39 +235,22 @@ internal fun calibrateAmbienceColor(color: Color, isLight: Boolean): Color {
 }
 
 @Composable
-internal fun rememberAmbience(song: Song?): List<Int> {
-    if (LocalAuraVisualTier.current == AuraVisualTier.Lite) return emptyList()
+internal fun rememberAmbience(song: Song?): List<Int> = rememberAmbienceSample(song)?.colors.orEmpty()
+
+@Composable
+internal fun rememberAmbienceSample(song: Song?): AmbienceSample? {
+    if (LocalAuraVisualTier.current == AuraVisualTier.Lite) return null
     val c = LocalPrismColors.current
-    if (c.isMonoPalette()) return emptyList()
+    if (c.isMonoPalette()) return null
     val context = LocalContext.current.applicationContext
     val candidates = playbackArtworkCandidates(song).filter(::isValidArtworkUrl)
-    if (candidates.isEmpty()) return emptyList()
-    val cachedInitial = candidates.firstNotNullOfOrNull(AmbienceCache::lookup).orEmpty()
+    if (candidates.isEmpty()) return null
+    val cachedInitial = candidates.firstNotNullOfOrNull(AmbienceCache::lookup)
     val raw = produceState(initialValue = cachedInitial, candidates) {
-        for (url in candidates) {
-            val colors = AmbienceCache.resolve(url) {
-                runCatching {
-                    val request = ImageRequest.Builder(context)
-                        .paletteSample(url)
-                        .build()
-                    val bitmap = ((context.imageLoader.execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-                    if (bitmap == null) emptyList() else {
-                        val palette = Palette.from(bitmap).generate()
-                        listOfNotNull(
-                            palette.mutedSwatch?.rgb, palette.vibrantSwatch?.rgb, palette.darkMutedSwatch?.rgb,
-                        ).distinct().ifEmpty { listOfNotNull(palette.dominantSwatch?.rgb) }
-                    }
-                }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-            }
-            if (colors.isNotEmpty()) {
-                value = colors
-                return@produceState
-            }
-        }
-        value = emptyList()
-    }.value
+        value = candidates.firstNotNullOfOrNull { AmbienceCache.resolve(context, it) }
+    }.value ?: return null
     return remember(raw, c.isLight) {
-        raw.map { calibrateAmbienceColor(Color(it), c.isLight).toArgb() }
+        raw.copy(colors = raw.colors.map { calibrateAmbienceColor(Color(it), c.isLight).toArgb() })
     }
 }
 

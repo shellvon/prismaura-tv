@@ -79,6 +79,7 @@ import tv.prism.ui.widgets.PrismBackground
 import tv.prism.ui.widgets.PrismBrandMark
 import tv.prism.ui.widgets.PrismDisplayFont
 import tv.prism.ui.widgets.StatusOverlay
+import tv.prism.ui.widgets.clearAmbienceCache
 import tv.prism.ui.widgets.prismSafeDrawingPadding
 import tv.prism.ui.widgets.requestIfAttached
 
@@ -844,6 +845,7 @@ internal fun MainActivity.clearPrismShellCache(
             getSharedPreferences("discovery", Context.MODE_PRIVATE).edit().clear().apply()
             imageLoader.memoryCache?.clear()
             clearHomeBackdropAnalysis()
+            clearAmbienceCache()
             prefetchedArtKey = ""
             hotSearchCache.clear()
             discoverySession.invalidateChartCache()

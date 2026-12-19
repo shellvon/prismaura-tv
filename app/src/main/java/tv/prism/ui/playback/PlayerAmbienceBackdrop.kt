@@ -36,7 +36,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import tv.prism.library.Song
 import tv.prism.playback.effectivePlaybackArtwork
-import tv.prism.playback.fallbackPlaybackArtwork
 import tv.prism.ui.LocalPrismViewport
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.LocalAuraMotion
@@ -45,7 +44,7 @@ import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.PrismColors
 import tv.prism.ui.widgets.calibrateAmbienceColor
 import tv.prism.ui.widgets.isMonoPalette
-import tv.prism.ui.widgets.rememberAmbience
+import tv.prism.ui.widgets.rememberAmbienceSample
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -116,10 +115,12 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
         Box(Modifier.fillMaxSize().background(c.background))
         return
     }
+    val sample = rememberAmbienceSample(song)
     if (tier == AuraVisualTier.Lite || Build.VERSION.SDK_INT < 29) {
         Box(Modifier.fillMaxSize().background(c.background))
         AuraAmbience(
             song = song,
+            raw = sample?.colors.orEmpty(),
             centerX = centerX,
             centerY = centerY,
             modifier = Modifier.fillMaxSize().then(
@@ -134,18 +135,6 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
     val viewport = LocalPrismViewport.current
     val aspectTenths = ((viewport.windowWidth.value / viewport.windowHeight.value.coerceAtLeast(1f))
         .coerceIn(0.4f, 3.5f) * 10f).roundToInt()
-    val primaryArtUrl = effectivePlaybackArtwork(song)
-    val fallbackArtUrl = fallbackPlaybackArtwork(song)
-    var primaryBlurFailed by remember(primaryArtUrl) { mutableStateOf(false) }
-    val hasPrimaryBlur = primaryArtUrl.startsWith("http") || primaryArtUrl.startsWith("content")
-    val hasFallbackBlur = (fallbackArtUrl.startsWith("http") || fallbackArtUrl.startsWith("content")) &&
-        fallbackArtUrl != primaryArtUrl
-    val useFallbackBlur = (!hasPrimaryBlur || primaryBlurFailed) && hasFallbackBlur
-    val artUrl = when {
-        useFallbackBlur -> fallbackArtUrl
-        hasPrimaryBlur -> primaryArtUrl
-        else -> ""
-    }
     // Cache the static backdrop stack (base + AuraAmbience + pre-masked 64px blur + convergence scrim)
     // in a single hardware Offscreen layer so 60fps foreground lyrics/controls blit one cached texture
     // instead of re-rasterizing 5+ fullscreen gradient passes every frame.
@@ -157,20 +146,26 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
         Box(Modifier.fillMaxSize().background(c.background))
         AuraAmbience(
             song = song,
+            raw = sample?.colors.orEmpty(),
             centerX = centerX,
             centerY = centerY,
             modifier = Modifier.fillMaxSize().then(
                 if (ambientAlpha < .999f) Modifier.graphicsLayer { alpha = ambientAlpha } else Modifier,
             ),
         )
-        if (artUrl.isNotEmpty()) {
+        if (sample != null) {
             /* 换歌时上一张先留在原地，新图解码完再换上，避免中间闪一帧黑；径向透明遮罩按屏幕宽高比烘焙进 64px 位图。 */
             var wash by remember { mutableStateOf<Painter?>(null) }
-            val latestArtUrl by rememberUpdatedState(artUrl)
             val context = LocalContext.current
-            val backdrop = remember(context, artUrl, aspectTenths) {
-                ImageRequest.Builder(context).data(artUrl).size(64)
-                    .allowHardware(false).transformations(CoverBlur(aspectTenths)).build()
+            val backdrop = remember(context, sample.bitmap, aspectTenths) {
+                val blur = CoverBlur(aspectTenths)
+                ImageRequest.Builder(context)
+                    .data(sample.bitmap)
+                    .memoryCacheKey("${sample.url}#${blur.cacheKey}")
+                    .size(64)
+                    .allowHardware(false)
+                    .transformations(blur)
+                    .build()
             }
             val blurAlpha = (if (isLight) .08f else .14f) * ambientAlpha.coerceIn(0f, 1f)
             AsyncImage(
@@ -185,13 +180,7 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
                     },
                 contentScale = ContentScale.FillBounds,
                 placeholder = wash,
-                onSuccess = {
-                    if (!useFallbackBlur) primaryBlurFailed = false
-                    if (latestArtUrl == artUrl) wash = it.painter
-                },
-                onError = {
-                    if (!useFallbackBlur && latestArtUrl == artUrl) primaryBlurFailed = true
-                },
+                onSuccess = { wash = it.painter },
             )
         }
         Spacer(Modifier.fillMaxSize().playerConvergenceScrim(c))
@@ -199,7 +188,13 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
 }
 
 @Composable
-private fun AuraAmbience(song: Song?, centerX: Float, centerY: Float, modifier: Modifier = Modifier) {
+private fun AuraAmbience(
+    song: Song?,
+    raw: List<Int>,
+    centerX: Float,
+    centerY: Float,
+    modifier: Modifier = Modifier,
+) {
     val c = LocalPrismColors.current
     val tier = LocalAuraVisualTier.current
     val motion = LocalAuraMotion.current
@@ -221,7 +216,6 @@ private fun AuraAmbience(song: Song?, centerX: Float, centerY: Float, modifier: 
         })
         return
     }
-    val raw = rememberAmbience(song)
     val artwork = effectivePlaybackArtwork(song)
     val latestArtwork by rememberUpdatedState(artwork)
     val latestRaw by rememberUpdatedState(raw)
@@ -316,8 +310,10 @@ internal class CoverBlur(aspectTenths: Int = 18) : Transformation {
     override val cacheKey = "prism-cover-blur-64-masked-v3-ar${aspectTenths.coerceIn(4, 35)}"
 
     override suspend fun transform(input: Bitmap, size: CoilSize): Bitmap {
-        val srcW = input.width
-        val srcH = input.height
+        // Bitmap inputs bypass Coil's decoder. Keep the blur radius relative to the original 64px sample.
+        val scale = (64f / maxOf(input.width, input.height)).coerceAtMost(1f)
+        val srcW = (input.width * scale).roundToInt().coerceAtLeast(1)
+        val srcH = (input.height * scale).roundToInt().coerceAtLeast(1)
         val srcAspect = srcW.toFloat() / srcH.coerceAtLeast(1).toFloat()
         val cropW: Int
         val cropH: Int
@@ -334,7 +330,9 @@ internal class CoverBlur(aspectTenths: Int = 18) : Transformation {
         val height = cropH
         val pixels = IntArray(width * height)
         val horizontal = IntArray(pixels.size)
-        input.getPixels(pixels, 0, width, startX, startY, width, height)
+        val scaled = Bitmap.createScaledBitmap(input, srcW, srcH, true)
+        scaled.getPixels(pixels, 0, width, startX, startY, width, height)
+        if (scaled !== input) scaled.recycle()
         val radius = 6
 
         fun blur(source: IntArray, target: IntArray, alongRows: Boolean) {
