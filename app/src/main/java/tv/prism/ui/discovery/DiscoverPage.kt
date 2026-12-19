@@ -202,6 +202,19 @@ internal fun MainActivity.DiscoverTabHost(
     }
 }
 
+private fun CardFocusRow.nearestVisibleCard(
+    column: Int,
+    originX: Float?,
+    centerX: (FocusRequester) -> Float?,
+): FocusRequester? {
+    val visible = horizontal?.layoutInfo?.visibleItemsInfo?.map { it.index } ?: cards.indices.toList()
+    return visible.mapNotNull { index ->
+        val card = cards.getOrNull(index) ?: return@mapNotNull null
+        val x = centerX(card) ?: return@mapNotNull null
+        card to if (originX == null) abs(index - column).toFloat() else abs(x - originX)
+    }.minByOrNull { it.second }?.first
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ColumnScope.DiscoverShelvesView(
@@ -281,10 +294,6 @@ private fun ColumnScope.DiscoverShelvesView(
         val firstChartPreviewLoading = firstChartId.isNotEmpty() && firstChartId in session.chartPreviewLoadingIds
         val tagId = session.recommendationTag.optString("id")
         val leadTagLabel = session.recommendationTag.optString("title").trim().takeIf { tagId.isNotEmpty() }.orEmpty()
-        val hasRecommendTags = recommendationSource?.capabilities?.has("recommendTags") == true ||
-            session.recommendationTags.isNotEmpty() ||
-            session.recommendationTagGroups.isNotEmpty()
-
         val showSpread = hasRecommendations || hasCharts
         val showRecommendationShelf = hasRecommendations
         val showSettingsFallbackRow = !hasRecommendations && !hasCharts && (mergedArtists.isNotEmpty || savedAlbums.isNotEmpty())
@@ -398,48 +407,20 @@ private fun ColumnScope.DiscoverShelvesView(
             focusScope.coroutineContext.cancelChildren()
             // 分类在右侧。向下浏览内容时保留歌单位置，只有空行才直接进入分类。
             if (showRecommendationShelf && shelfCards.isEmpty()) {
-                if (shellFocus.recommendFirstCardFocus.requestIfAttached()) return
                 if (!fromTags && tagBarSelectedFocus.requestIfAttached()) return
             }
-            val targetRow: Int
-            val targetFocus: FocusRequester
-            when {
-                showRecommendationShelf && shelfRow >= 0 && shelfCards.isNotEmpty() -> {
-                    targetRow = shelfRow
-                    targetFocus = discoverRowMemory[shelfRow]?.takeIf { it in shelfCards } ?: shelfCards.first()
-                }
-                artistCards.isNotEmpty() && artistListRow >= 0 -> {
-                    targetRow = artistListRow
-                    targetFocus = discoverRowMemory[artistListRow]?.takeIf { it in artistCards } ?: artistCards.first()
-                }
-                albumCards.isNotEmpty() && albumListRow >= 0 -> {
-                    targetRow = albumListRow
-                    targetFocus = discoverRowMemory[albumListRow]?.takeIf { it in albumCards } ?: albumCards.first()
-                }
-                showSettingsFallbackRow && fallbackSettingsRow >= 0 -> {
-                    targetRow = fallbackSettingsRow
-                    targetFocus = settingsFallbackFocus
-                }
-                else -> {
-                    shellFocus.miniAnchor.requestIfAttached()
-                    return
-                }
+            val first = shelfRows.firstOrNull()
+            if (first == null) {
+                shellFocus.miniAnchor.requestIfAttached()
+                return
             }
-            if (runCatching { targetFocus.requestFocus() }.getOrDefault(false)) return
+            val (target, targetRow) = first
+            val card = discoverRowMemory[targetRow]?.takeIf { it in target.cards } ?: target.cards.first()
+            if (runCatching { card.requestFocus() }.getOrDefault(false)) return
             focusScope.launch {
                 shellFocus.discoverListState.revealFocusRow(targetRow, motion)
-                if (targetRow == shelfRow) {
-                    if (targetFocus.requestAfterScroll {
-                            shellFocus.recommendationRow.scrollToItem(shelfCards.indexOf(targetFocus).coerceAtLeast(0))
-                        }
-                    ) return@launch
-                    if (!fromTags && tagBarSelectedFocus.requestIfAttached()) return@launch
-                } else {
-                    repeat(6) {
-                        withFrameNanos { }
-                        if (runCatching { targetFocus.requestFocus() }.getOrDefault(false)) return@launch
-                    }
-                }
+                if (card.requestAfterScroll { target.horizontal?.scrollToItem(target.cards.indexOf(card)) }) return@launch
+                if (targetRow == shelfRow && !fromTags && tagBarSelectedFocus.requestIfAttached()) return@launch
                 shellFocus.miniAnchor.requestIfAttached()
             }
         }
@@ -469,17 +450,7 @@ private fun ColumnScope.DiscoverShelvesView(
                 if (event.type != KeyEventType.KeyDown || event.key != direction) return@onPreviewKeyEvent false
                 val x = originRequester?.let(::centerX)
                 focusScope.coroutineContext.cancelChildren()
-                fun nearest(): FocusRequester? {
-                    val visible = target.horizontal?.layoutInfo?.visibleItemsInfo?.map { it.index }
-                        ?: target.cards.indices.toList()
-                    return visible.mapNotNull { index ->
-                        target.cards.getOrNull(index)?.let { card ->
-                            centerX(card)?.let { cardX ->
-                                card to if (x == null) abs(index - column).toFloat() else abs(cardX - x)
-                            }
-                        }
-                    }.minByOrNull { it.second }?.first
-                }
+                fun nearest() = target.nearestVisibleCard(column, x, ::centerX)
                 val previous = if (target.horizontal != null) discoverRowMemory[targetRow] else null
                 val fallback = if (target.horizontal == null && target.cards.isNotEmpty()) {
                     target.cards.getOrNull(column.coerceAtMost(target.cards.lastIndex))
@@ -679,7 +650,7 @@ private fun ColumnScope.DiscoverShelvesView(
                         CompositionLocalProvider(LocalBringIntoViewSpec provides defaultReveal) {
                             RecommendationShelf(
                                 sourceName = recommendationSource.displayName,
-                                recommendations = recommendations,
+                                shelfItems = shelfRecommendations,
                                 recommendationTags = session.recommendationTags,
                                 recommendationPinnedCount = session.recommendationPinnedCount,
                                 recommendationTag = session.recommendationTag,
@@ -692,9 +663,6 @@ private fun ColumnScope.DiscoverShelvesView(
                                         session.loadRecommendations(recommendationSource, append = true)
                                     }
                                 },
-                                up = leadFocus,
-                                entry = shellFocus.recommendEntryFocus,
-                                firstCard = shellFocus.recommendFirstCardFocus,
                                 cardFocus = shelfCards,
                                 moreFocus = moreFocus,
                                 edges = { index ->
@@ -708,10 +676,7 @@ private fun ColumnScope.DiscoverShelvesView(
                                 rowState = shellFocus.recommendationRow,
                                 onMenu = { item, focus -> onShowSubjectMenu(recommendationSource, "sheet", item, focus) },
                                 modifier = discoverRow(shelfRow).padding(top = if (short) 8.dp else 12.dp),
-                                currentSource = recommendationSource,
                                 recommendationTagGroups = session.recommendationTagGroups,
-                                hasRecommendTags = hasRecommendTags,
-                                skipLeadingItem = true,
                                 tagBarSelectedFocus = tagBarSelectedFocus,
                                 onUpFromTagBar = ::focusSpreadTop,
                                 onDownFromTagBar = { focusBelowSpread(fromTags = true) },

@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import org.json.JSONObject
 import tv.prism.catalog.Discovery
-import tv.prism.sources.Plugin
 import tv.prism.ui.LocalPrismViewport
 import tv.prism.ui.rememberInTouchMode
 import tv.prism.ui.widgets.CARD_ANCHORED_RING_ALPHA
@@ -130,14 +129,13 @@ private fun ShelfSkeletonRow(
  * - Header: Left serif "推荐歌单" + Right lightweight inline `.tagBar` (`全部` + up to 3 pinned tags + `|` + `全部分类 ›`).
  *   If the selected tag isn't among the quick slots, it replaces the last quick slot.
  *   If the source has no `recommendTags` capability, `.tagBar` is hidden completely.
- * - Horizontal `.shelf`: Shows remaining playlists (strictly omitting item 0 when [skipLeadingItem] is true
- *   because item 0 is already promoted as the top editorial Lead), 7 cards across on TV with 20.dp spacing.
+ * - The parent promotes the first playlist to the lead and supplies only the remaining cards.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RecommendationShelf(
     sourceName: String,
-    recommendations: List<JSONObject>,
+    shelfItems: List<JSONObject>,
     recommendationTags: List<JSONObject>,
     recommendationPinnedCount: Int = 0,
     recommendationTag: JSONObject,
@@ -146,25 +144,15 @@ internal fun RecommendationShelf(
     recommendationStatus: String,
     onSelectTag: (JSONObject) -> Unit,
     onMore: () -> Unit,
-    up: FocusRequester,
-    entry: FocusAnchor,
-    firstCard: FocusAnchor,
     cardFocus: List<FocusRequester>,
     moreFocus: FocusRequester,
     edges: (Int) -> Modifier,
     rowState: LazyListState,
     onMenu: (JSONObject, FocusRequester) -> Unit,
     modifier: Modifier = Modifier,
-    availableSources: List<Plugin> = emptyList(),
-    currentSource: Plugin? = null,
-    onSelectSource: ((String) -> Unit)? = null,
-    recommendationTagGroups: List<Pair<String, List<JSONObject>>> = emptyList(),
-    hasRecommendTags: Boolean = (currentSource?.capabilities?.has("recommendTags") == true) ||
-        recommendationTags.isNotEmpty() ||
-        recommendationTagGroups.isNotEmpty(),
-    skipLeadingItem: Boolean = false,
-    tagBarSelectedFocus: FocusAnchor? = null,
-    onUpFromTagBar: (() -> Unit)? = null,
+    recommendationTagGroups: List<Pair<String, List<JSONObject>>>,
+    tagBarSelectedFocus: FocusAnchor,
+    onUpFromTagBar: () -> Unit,
     onDownFromTagBar: () -> Unit,
     onOpen: (JSONObject) -> Unit,
 ) {
@@ -174,12 +162,9 @@ internal fun RecommendationShelf(
     val latestInTouchMode by rememberUpdatedState(inTouchMode)
     val windowFocused = LocalWindowInfo.current.isWindowFocused
 
-    val shelfItems = remember(recommendations, skipLeadingItem) {
-        if (skipLeadingItem) recommendations.drop(1) else recommendations
-    }
     val tagId = recommendationTag.optString("id")
     var focusedIndex by remember { mutableIntStateOf(-1) }
-    var pagingIndex by remember(tagId, sourceName) { mutableStateOf<Int?>(null) }
+    var pagingIndex by remember(moreFocus) { mutableStateOf<Int?>(null) }
     val pendingIndex = pagingIndex
     // Capture focus before LazyRow removes or moves the paging tile on a successful append.
     val returnToPage = pendingIndex == focusedIndex && windowFocused && !inTouchMode
@@ -188,11 +173,8 @@ internal fun RecommendationShelf(
         if (recommendationLoading) return@LaunchedEffect
         if (returnToPage && (shelfItems.size > index || !recommendationMore)) {
             val target = minOf(index, shelfItems.lastIndex)
-            if (target >= 0) {
-                cardFocus[target].requestAfterScroll { rowState.scrollToItem(target) }
-            } else {
-                (tagBarSelectedFocus ?: entry).requestIfAttached()
-            }
+            val restored = target >= 0 && cardFocus[target].requestAfterScroll { rowState.scrollToItem(target) }
+            if (!restored && !tagBarSelectedFocus.requestIfAttached()) onUpFromTagBar()
         }
         pagingIndex = null
     }
@@ -213,7 +195,9 @@ internal fun RecommendationShelf(
     val choices = remember(recommendationTags, recommendationPinnedCount) {
         Discovery.recommendationChoices(recommendationTags, recommendationPinnedCount)
     }
-    val showTagBar = hasRecommendTags && (choices.isNotEmpty() || recommendationTagGroups.isNotEmpty())
+    val showTagBar = choices.isNotEmpty() || recommendationTagGroups.isNotEmpty()
+    // Keep the paging tile mounted until focus has moved off it.
+    if (!showTagBar && shelfItems.isEmpty() && !recommendationMore && !recommendationLoading && pendingIndex == null) return
     val compactBody = viewport.isCompactBody
     val short = viewport.isShortHeight
     val isFlatUntitled = remember(recommendationPinnedCount, recommendationTagGroups) {
@@ -281,7 +265,7 @@ internal fun RecommendationShelf(
     }
 
     val upFromTagBarModifier = Modifier.onPreviewKeyEvent { event ->
-        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp && onUpFromTagBar != null) {
+        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
             onUpFromTagBar()
             true
         } else {
@@ -297,12 +281,8 @@ internal fun RecommendationShelf(
                 return@onPreviewKeyEvent true
             }
         }
-        if (onUpFromTagBar != null) {
-            onUpFromTagBar()
-            true
-        } else {
-            runCatching { up.requestFocus() }.getOrDefault(false)
-        }
+        onUpFromTagBar()
+        true
     }
 
     val shelfCols = when {
@@ -337,12 +317,10 @@ internal fun RecommendationShelf(
                             val leftTarget = allIds.getOrNull(index - 1)?.let { categoryAnchor(it).requester }
                             val rightTarget = allIds.getOrNull(index + 1)?.let { categoryAnchor(it).requester }
                             return Modifier
-                                .then(if (isSelectedAnchor && tagBarSelectedFocus != null) Modifier.focusAnchor(tagBarSelectedFocus) else Modifier)
-                                .then(if (isSelectedAnchor && !skipLeadingItem) Modifier.focusAnchor(entry) else Modifier)
+                                .then(if (isSelectedAnchor) Modifier.focusAnchor(tagBarSelectedFocus) else Modifier)
                                 .focusAnchor(categoryAnchor(barId))
                                 .then(upFromTagBarModifier)
                                 .focusProperties {
-                                    if (onUpFromTagBar == null) this.up = up
                                     left = leftTarget ?: FocusRequester.Cancel
                                     right = rightTarget ?: FocusRequester.Cancel
                                 }
@@ -440,14 +418,6 @@ internal fun RecommendationShelf(
             shelfItems.isEmpty() && !recommendationMore && pagingIndex == null -> {
                 if (recommendationLoading) {
                     ShelfSkeletonRow(cols = shelfCols, cardWidth = cardWidth, gap = shelfGap)
-                } else if (!skipLeadingItem && recommendationStatus.isNotBlank()) {
-                    Text(
-                        text = recommendationStatus,
-                        color = c.muted,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                    )
                 }
             }
 
@@ -473,8 +443,6 @@ internal fun RecommendationShelf(
                         val focus = if (sheet != null) cardFocus[index] else moreFocus
                         val baseModifier = Modifier
                             .focusRequester(focus)
-                            .then(if (index == 0) Modifier.focusAnchor(firstCard) else Modifier)
-                            .then(if (index == 0 && !skipLeadingItem && !showTagBar) Modifier.focusAnchor(entry) else Modifier)
                             .then(upFromShelfModifier)
                             .focusProperties {
                                 if (index == 0) left = FocusRequester.Cancel
@@ -516,7 +484,7 @@ internal fun RecommendationShelf(
                         }
                     }
                 }
-                if (recommendationStatus.isNotBlank() && recommendations.isNotEmpty()) {
+                if (recommendationStatus.isNotBlank()) {
                     Text(
                         text = recommendationStatus,
                         color = c.muted,
