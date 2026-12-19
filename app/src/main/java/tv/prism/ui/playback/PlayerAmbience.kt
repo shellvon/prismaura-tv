@@ -53,8 +53,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import tv.prism.library.Song
 import tv.prism.lyrics.LyricStatus
 import tv.prism.playback.PlaybackPhase
@@ -249,36 +247,7 @@ internal fun QuietBreathingAura(
     val motion = LocalAuraMotion.current
     val isLight = c.isLight
     val allowHardwareMotion = Build.VERSION.SDK_INT >= 29
-    val raw = rememberAmbience(song)
-    val artwork = effectivePlaybackArtwork(song)
-    val latestArtwork by rememberUpdatedState(artwork)
-    val latestRaw by rememberUpdatedState(raw)
-    var settled by remember { mutableStateOf("" to emptyList<Int>()) }
-    LaunchedEffect(artwork) {
-        if (artwork.isBlank()) {
-            settled = "" to emptyList()
-            return@LaunchedEffect
-        }
-        val initial = latestRaw
-        if (initial.isNotEmpty()) {
-            if (isActive && latestArtwork == artwork) settled = artwork to initial
-            return@LaunchedEffect
-        }
-        delay(600L)
-        if (isActive && latestArtwork == artwork && latestRaw.isEmpty()) {
-            settled = artwork to emptyList()
-        }
-    }
-    LaunchedEffect(artwork, raw) {
-        if (artwork.isNotBlank() && raw.isNotEmpty() && isActive && latestArtwork == artwork) {
-            settled = artwork to raw
-        }
-    }
-    val ambience = when {
-        artwork.isBlank() -> emptyList()
-        raw.isNotEmpty() -> raw
-        else -> settled.second
-    }
+    val ambience = rememberAmbience(song)
     val primaryTarget = remember(ambience, c, isLight) {
         val sample = ambience.firstOrNull()?.let(::Color) ?: c.accent
         calibrateAmbienceColor(sample, isLight)

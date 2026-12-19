@@ -7,11 +7,52 @@ import coil.decode.DataSource
 import coil.decode.ImageSource
 import coil.fetch.Fetcher
 import coil.fetch.SourceResult
+import coil.intercept.Interceptor
+import coil.network.HttpException
 import coil.request.CachePolicy
+import coil.request.ErrorResult
 import coil.request.ImageRequest
+import coil.request.ImageResult
 import coil.request.Options
+import coil.request.SuccessResult
 import coil.size.Precision
 import coil.size.Scale
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
+
+/** Let one request populate Coil's disk cache. Each consumer still decodes at its own size. */
+internal class ArtworkRequestInterceptor : Interceptor {
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<ImageResult?>>()
+
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val request = chain.request
+        val url = request.data as? String ?: return chain.proceed(request)
+        if ((!url.startsWith("https://") && !url.startsWith("http://")) ||
+            request.diskCachePolicy != CachePolicy.ENABLED || !request.networkCachePolicy.readEnabled ||
+            request.diskCacheKey != null || request.headers.size != 0
+        ) return chain.proceed(request)
+
+        val done = CompletableDeferred<ImageResult?>()
+        while (true) {
+            val active = pending.putIfAbsent(url, done) ?: break
+            when (val result = active.await()) {
+                is SuccessResult -> if (result.diskCacheKey == url) return chain.proceed(request)
+                is ErrorResult -> if (result.throwable is HttpException || result.throwable is IOException) {
+                    return ErrorResult(request.error, request, result.throwable)
+                }
+                null -> Unit // The owner left the screen. A remaining consumer can take over.
+            }
+        }
+        var result: ImageResult? = null
+        try {
+            return chain.proceed(request).also { result = it }
+        } finally {
+            pending.remove(url, done)
+            done.complete(result)
+        }
+    }
+}
 
 /** Share decoded pixels only when the resolved URL and large display size match. */
 internal fun ImageRequest.Builder.playbackCover(url: String, px: Int) =

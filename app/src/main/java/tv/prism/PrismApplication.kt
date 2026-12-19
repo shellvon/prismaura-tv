@@ -25,6 +25,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import tv.prism.sources.ArtworkRequestInterceptor
 import tv.prism.sources.PlaylistCovers
 import tv.prism.updates.AppUpdates
 import tv.prism.remote.CrashReportServer
@@ -34,7 +35,11 @@ import tv.prism.remote.qrCodeBitmap
 class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provider {
     internal val appUpdates by lazy { AppUpdates(this) }
     internal val playlistImageLoader by lazy {
-        imageLoader.newBuilder().okHttpClient { PlaylistCovers.client() }.build()
+        // The restricted playlist client must not share in-flight failures with the default client.
+        imageLoader.newBuilder()
+            .components { add(ArtworkRequestInterceptor()) }
+            .okHttpClient { PlaylistCovers.client() }
+            .build()
     }
     private val crashScanExecutor by lazy { Executors.newSingleThreadExecutor() }
 
@@ -47,6 +52,7 @@ class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provid
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components { add(ArtworkRequestInterceptor()) }
         .okHttpClient {
             // Raise per-host concurrency from OkHttp's default 5 so 12–18 artist portraits load in parallel.
             OkHttpClient.Builder()

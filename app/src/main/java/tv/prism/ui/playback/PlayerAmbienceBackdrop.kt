@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -32,10 +30,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size as CoilSize
 import coil.transform.Transformation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import tv.prism.library.Song
-import tv.prism.playback.effectivePlaybackArtwork
 import tv.prism.ui.LocalPrismViewport
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.LocalAuraMotion
@@ -119,7 +114,6 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
     if (tier == AuraVisualTier.Lite || Build.VERSION.SDK_INT < 29) {
         Box(Modifier.fillMaxSize().background(c.background))
         AuraAmbience(
-            song = song,
             raw = sample?.colors.orEmpty(),
             centerX = centerX,
             centerY = centerY,
@@ -145,7 +139,6 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
     ) {
         Box(Modifier.fillMaxSize().background(c.background))
         AuraAmbience(
-            song = song,
             raw = sample?.colors.orEmpty(),
             centerX = centerX,
             centerY = centerY,
@@ -189,7 +182,6 @@ internal fun PlayerBackdrop(song: Song?, centerX: Float, centerY: Float, ambient
 
 @Composable
 private fun AuraAmbience(
-    song: Song?,
     raw: List<Int>,
     centerX: Float,
     centerY: Float,
@@ -216,39 +208,7 @@ private fun AuraAmbience(
         })
         return
     }
-    val artwork = effectivePlaybackArtwork(song)
-    val latestArtwork by rememberUpdatedState(artwork)
-    val latestRaw by rememberUpdatedState(raw)
-    var settled by remember { mutableStateOf("" to emptyList<Color>()) }
-    LaunchedEffect(artwork) {
-        if (artwork.isBlank()) {
-            settled = "" to emptyList()
-            return@LaunchedEffect
-        }
-        val initial = latestRaw
-        if (initial.isNotEmpty()) {
-            if (isActive && latestArtwork == artwork) {
-                settled = artwork to initial.map(::Color)
-            }
-            return@LaunchedEffect
-        }
-        // Hold previous cover tint briefly while the new track's palette extracts; fall back cleanly on timeout.
-        delay(600L)
-        if (isActive && latestArtwork == artwork && latestRaw.isEmpty()) {
-            settled = artwork to emptyList()
-        }
-    }
-    LaunchedEffect(artwork, raw) {
-        if (artwork.isNotBlank() && raw.isNotEmpty() && isActive && latestArtwork == artwork) {
-            settled = artwork to raw.map(::Color)
-        }
-    }
-    val stops = when {
-        artwork.isBlank() -> emptyList()
-        raw.isNotEmpty() -> raw.map(::Color)
-        else -> settled.second
-    }
-
+    val stops = remember(raw) { raw.map(::Color) }
     val primaryTarget = remember(stops, c, isLight) {
         val sample = stops.getOrNull(0) ?: lerp(c.accent, c.glow, .45f)
         calibrateAmbienceColor(sample, isLight)
