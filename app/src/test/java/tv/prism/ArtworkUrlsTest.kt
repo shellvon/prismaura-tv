@@ -91,6 +91,28 @@ class ArtworkUrlsTest {
         assertTrue(JSONObject().putRemoteArtwork(filtered, ArtworkUrls.Size.THUMBNAIL).length() == 0)
         assertNull(ArtworkUrls.highResOrNull(netease))
         assertNull(ArtworkUrls.highResOrNull("$netease&param=1200y1200"))
+        assertEquals("$netease&param=1080y1080", ArtworkUrls.highResOrNull("$netease&param=800y800", 1080))
+        assertNull(ArtworkUrls.highResOrNull("$netease&param=1500y1500", 1280))
+        assertNull(ArtworkUrls.highResOrNull(netease, 1280))
+    }
+
+    @Test
+    fun largeHeroUpgradesOnlyVerifiedCoverFormats() {
+        val yt = "https://yt3.googleusercontent.com/cover"
+        val square = "$yt=w600-h600-l90-rj"
+        assertEquals("$yt=w1080-h1080-l90-rj", ArtworkUrls.highResOrNull(square, 1080))
+        assertEquals("$yt=s1280-c-k-c0x00ffffff-no-rj",
+            ArtworkUrls.highResOrNull("$yt=s600-c-k-c0x00ffffff-no-rj", 1280))
+        assertNull(ArtworkUrls.highResOrNull(square))
+        assertNull(ArtworkUrls.highResOrNull("$square?query=keep", 1080))
+        assertNull(ArtworkUrls.highResOrNull("https://i.ytimg.com/vi/abc/hq720.jpg?sqp=keep", 1080))
+        val kw = "https://img2.kuwo.cn/star/albumcover/800/example.jpg"
+        assertEquals(kw.replace("/800/", "/1000/"), ArtworkUrls.highResOrNull(kw, 1080))
+        assertNull(ArtworkUrls.highResOrNull(kw))
+        assertNull(ArtworkUrls.highResOrNull(kw.replace("albumcover", "starheads"), 1080))
+        assertNull(ArtworkUrls.highResOrNull("https://imge.kugou.com/stdmusic/800/cover.jpg", 1080))
+        val qq = "https://y.gtimg.cn/music/photo_new/T002R150x150M000example.jpg"
+        assertEquals(qq.replace("150x150", "800x800"), ArtworkUrls.highResOrNull(qq, 1080))
     }
 
     @Test

@@ -658,6 +658,10 @@ internal fun MainActivity.PrismApp() {
     val motionEnabled = hostState.isAtLeast(Lifecycle.State.STARTED) && !reduceMotion &&
         (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
     val visualTier = rememberAuraVisualTier()
+    val prefetch = remember(prismViewport, visualTier) {
+        ArtworkPrefetch(prismViewport.tvCoverPx(visualTier), samplePalette = visualTier != AuraVisualTier.Lite)
+    }
+    SideEffect { artworkPrefetch = prefetch }
     val isMarqueeSuspended = remember { { repeatedDirection != KeyEvent.KEYCODE_UNKNOWN } }
 
     val playbackVisibleInForeground = playbackActive && hostState.isAtLeast(Lifecycle.State.RESUMED)

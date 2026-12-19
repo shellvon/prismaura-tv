@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import tv.prism.library.Song
 import tv.prism.playback.playbackArtworkCandidates
+import tv.prism.sources.paletteSample
 
 enum class AuraVisualTier { Lite, Standard, Rich }
 
@@ -214,9 +215,7 @@ internal fun rememberAmbience(song: Song?): List<Int> {
             val colors = AmbienceCache.resolve(url) {
                 runCatching {
                     val request = ImageRequest.Builder(context)
-                        .data(url)
-                        .size(96)
-                        .allowHardware(false)
+                        .paletteSample(url)
                         .build()
                     val bitmap = ((context.imageLoader.execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
                     if (bitmap == null) emptyList() else {

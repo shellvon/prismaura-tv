@@ -50,6 +50,7 @@ import tv.prism.playback.VideoSource
 import tv.prism.remote.ContentTask
 import tv.prism.remote.PhoneSessions
 import tv.prism.remote.PhoneSnapshotMemo
+import tv.prism.sources.ArtworkPrefetch
 import tv.prism.sources.Plugin
 import tv.prism.sources.PluginReplacement
 import tv.prism.sources.PluginWorkers
@@ -372,6 +373,7 @@ class MainActivity : ComponentActivity() {
     internal var resumeRestoreDone: Boolean = true
     internal var preloadJob: Job? = null
     internal var preloadAttemptedKey = ""
+    internal var artworkPrefetch = ArtworkPrefetch()
     internal var prefetchedArtKey = ""
     internal val phoneSnapshotMemo = PhoneSnapshotMemo()
     internal val cachedAutomaticWorkers by lazy { PluginWorkers.automatic(this) }

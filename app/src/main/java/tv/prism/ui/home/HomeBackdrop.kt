@@ -52,6 +52,8 @@ import kotlinx.coroutines.withContext
 import tv.prism.library.Song
 import tv.prism.playback.effectivePlaybackArtwork
 import tv.prism.playback.fallbackPlaybackArtwork
+import tv.prism.sources.ArtworkUrls
+import tv.prism.sources.playbackCover
 import tv.prism.ui.LocalPrismViewport
 import tv.prism.ui.widgets.AuraVisualTier
 import tv.prism.ui.widgets.LocalAuraMotion
@@ -61,6 +63,7 @@ import tv.prism.ui.widgets.isMonoPalette
 import tv.prism.ui.widgets.isValidArtworkUrl
 import tv.prism.ui.widgets.rememberCoverArtworkSource
 import tv.prism.ui.widgets.resolveEditorialTone
+import tv.prism.ui.widgets.tvCoverPx
 
 internal enum class BackdropFraming {
     Standard,
@@ -264,7 +267,14 @@ private fun HomeEditorialPhotoBackdrop(
     val context = LocalContext.current.applicationContext
 
     val latestFallback by rememberUpdatedState(onFallbackToRecord)
-    val source = rememberCoverArtworkSource(trimmedArtwork, sampleSize = if (lite) 720 else 960)
+    // 普通方封面在 1080p 电视上铺满约 1037px 宽的区域。
+    val tvPx = viewport.tvCoverPx(tier)
+    val targetPx = tvPx ?: if (lite) 720 else 960
+    val source = rememberCoverArtworkSource(
+        trimmedArtwork,
+        sampleSize = targetPx,
+        highResPx = tvPx ?: ArtworkUrls.Size.PLAYER.px,
+    )
     var analysis by remember(trimmedArtwork) {
         mutableStateOf(BackdropAnalysisCache.get(trimmedArtwork) ?: BackdropAnalysis())
     }
@@ -318,15 +328,11 @@ private fun HomeEditorialPhotoBackdrop(
         if (isMono) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
     }
 
-    val backdropRequest = remember(context, source.url, source.cacheIdentityUrl, source.placeholderCacheKey, lite) {
-        val targetPx = if (lite) 720 else 960
+    val backdropRequest = remember(context, source.url, source.placeholderCacheKey, targetPx) {
         ImageRequest.Builder(context)
-            .data(source.url)
-            .memoryCacheKey("${source.cacheIdentityUrl}#home_hero_$targetPx")
+            .playbackCover(source.url, targetPx)
             .apply {
                 source.placeholderCacheKey?.let { placeholderMemoryCacheKey(it) }
-                size(targetPx)
-                precision(Precision.INEXACT)
                 crossfade(false)
             }
             .build()

@@ -33,6 +33,10 @@ import tv.prism.PrismApplication
 import tv.prism.library.MusicPlaylist
 import tv.prism.library.Song
 import tv.prism.sources.ArtworkUrls
+import tv.prism.sources.CachedCover
+import tv.prism.sources.playbackCover
+import tv.prism.ui.LocalPrismViewport
+import tv.prism.ui.PrismViewport
 
 private val LEADING_MONOGRAM_PUNCT_RE = Regex("^[\\s\\[【(（《\"'#「『]+")
 
@@ -43,6 +47,11 @@ internal fun artworkMonogramInitial(title: String): String {
     return String(Character.toChars(source.codePointAt(0))).uppercase(Locale.ROOT)
 }
 
+internal fun PrismViewport.tvCoverPx(tier: AuraVisualTier): Int? =
+    if (isTv && isExpandedWidth && !isPortrait) {
+        if (tier == AuraVisualTier.Lite) 1080 else 1280
+    } else null
+
 internal data class CoverArtworkSource(
     val url: String,
     val cacheIdentityUrl: String,
@@ -51,16 +60,20 @@ internal data class CoverArtworkSource(
 )
 
 @Composable
-internal fun rememberCoverArtworkSource(artwork: String, sampleSize: Int?): CoverArtworkSource {
+internal fun rememberCoverArtworkSource(
+    artwork: String,
+    sampleSize: Int?,
+    highResPx: Int = ArtworkUrls.Size.PLAYER.px,
+): CoverArtworkSource {
     val isHighResTarget = sampleSize == null || sampleSize >= 720
-    val preferred = remember(artwork, sampleSize) {
+    val preferred = remember(artwork, sampleSize, highResPx) {
         when {
-            isHighResTarget -> ArtworkUrls.highResOrNull(artwork)
+            isHighResTarget -> ArtworkUrls.highResOrNull(artwork, highResPx)
             sampleSize in 1..360 -> ArtworkUrls.thumbnailOrNull(artwork, sampleSize)
             else -> null
         }
     }
-    var fellBack by remember(artwork, sampleSize) { mutableStateOf(false) }
+    var fellBack by remember(artwork, sampleSize, highResPx) { mutableStateOf(false) }
     val usingPreferred = preferred != null && !fellBack
     return CoverArtworkSource(
         url = if (usingPreferred) preferred!! else artwork,
@@ -89,18 +102,21 @@ internal fun coverRequest(
     val motion = LocalAuraMotion.current
     val tier = LocalAuraVisualTier.current
     val fade = if (motion && tier != AuraVisualTier.Lite) crossfadeMs else 0
-    return remember(context, url, cacheKeyBase, sampleSize, fade, placeholderCacheKey) {
+    val tvPx = LocalPrismViewport.current.tvCoverPx(tier)
+    return remember(context, url, cacheKeyBase, sampleSize, fade, placeholderCacheKey, tvPx) {
         ImageRequest.Builder(context)
-            .data(url)
-            .memoryCacheKey(if (sampleSize != null) "$cacheKeyBase#s$sampleSize" else "$cacheKeyBase#full")
             .apply {
                 if (placeholderCacheKey != null) placeholderMemoryCacheKey(placeholderCacheKey)
-                if (sampleSize != null) {
+                if (sampleSize == null || sampleSize >= 1080) {
+                    playbackCover(url, sampleSize ?: 1080)
+                } else {
+                    data(url)
+                    memoryCacheKey("$cacheKeyBase#s$sampleSize")
+                    if (sampleSize <= 360 && url != cacheKeyBase) {
+                        fetcherFactory(CachedCover(cacheKeyBase, tvPx ?: ArtworkUrls.Size.PLAYER.px))
+                    }
                     size(sampleSize)
                     precision(if (sampleSize <= 320) Precision.INEXACT else Precision.EXACT)
-                } else {
-                    size(1080)
-                    precision(Precision.INEXACT)
                 }
                 if (fade > 0) crossfade(fade) else crossfade(false)
             }
@@ -287,7 +303,9 @@ internal fun MusicArtwork(
         else -> ""
     }
     val hasArtwork = activeArtwork.isNotEmpty()
-    val source = rememberCoverArtworkSource(activeArtwork, sampleSize)
+    val tvPx = if (sampleSize == 1080) LocalPrismViewport.current.tvCoverPx(LocalAuraVisualTier.current) else null
+    val decodePx = tvPx ?: sampleSize
+    val source = rememberCoverArtworkSource(activeArtwork, decodePx, tvPx ?: ArtworkUrls.Size.PLAYER.px)
     var loaded by remember(activeArtwork) { mutableStateOf(false) }
     var loadFailed by remember(activeArtwork) { mutableStateOf(false) }
     val showTintedMonogram = !hasArtwork || loadFailed
@@ -428,7 +446,7 @@ internal fun MusicArtwork(
                 imageLoader = imageLoader,
                 model = coverRequest(
                     url = source.url,
-                    sampleSize = sampleSize,
+                    sampleSize = decodePx,
                     placeholderCacheKey = source.placeholderCacheKey,
                     cacheKeyBase = source.cacheIdentityUrl,
                 ),

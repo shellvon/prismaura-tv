@@ -102,20 +102,12 @@ internal fun MainActivity.upcomingAutoSong(): Song? = upcomingAutoSongIndex()?.l
 
 internal fun MainActivity.prefetchArtwork(song: Song, streamSong: Song? = null) {
     val art = tv.prism.playback.effectivePlaybackArtwork(song, streamSong)
-    if (art.isBlank() || prefetchedArtKey == "${song.key}|$art") return
+    val key = "${song.key}|$art|${artworkPrefetch.tvPx}"
+    if (art.isBlank() || prefetchedArtKey == key) return
     if (!art.startsWith("http://") && !art.startsWith("https://") && !art.startsWith("content://")) return
-    prefetchedArtKey = "${song.key}|$art"
+    prefetchedArtKey = key
     val loader = coil.Coil.imageLoader(this)
-    val fullArt = tv.prism.sources.ArtworkUrls.highResOrNull(art) ?: art
-    loader.enqueue(
-        coil.request.ImageRequest.Builder(this)
-            .data(fullArt)
-            .memoryCacheKey("$fullArt#full")
-            .size(1080)
-            .precision(coil.size.Precision.INEXACT)
-            .build(),
-    )
-    loader.enqueue(coil.request.ImageRequest.Builder(this).data(art).size(96).allowHardware(false).build())
+    loader.enqueue(artworkPrefetch.request(this, loader, art))
 }
 
 internal fun MainActivity.maybePreloadNext(player: Player) {
