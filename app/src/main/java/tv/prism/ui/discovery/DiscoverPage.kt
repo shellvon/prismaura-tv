@@ -323,12 +323,14 @@ private fun ColumnScope.DiscoverShelvesView(
         val settingsFallbackFocus = remember { FocusRequester() }
         val settingsFallbackCards = remember(settingsFallbackFocus) { listOf(settingsFallbackFocus) }
 
-        val shelfCards = if (hasRecommendations) {
-            shelfRecommendations.map {
-                shellFocus.detailFocus("recommend:${recommendationSource.id}:${it.optString("id")}")
+        val moreFocus = remember(recommendationSource?.id, tagId) { FocusRequester() }
+        val shelfCards = buildList {
+            if (hasRecommendations) {
+                shelfRecommendations.mapTo(this) {
+                    shellFocus.detailFocus("recommend:${recommendationSource.id}:${it.optString("id")}")
+                }
+                if (session.recommendationMore) add(moreFocus)
             }
-        } else {
-            emptyList()
         }
         val artistCards = mergedArtists.entries.map { shellFocus.detailFocus(it.focusKey) }
         val albumFocusKeys = remember(savedAlbums) {
@@ -532,17 +534,6 @@ private fun ColumnScope.DiscoverShelvesView(
             return stepToTargetRow(direction, row.getOrNull(column), column, next)
         }
 
-        fun stepDownFromShelfMore(moreFocus: FocusRequester): Modifier {
-            val next = shelfRows.firstOrNull { it.second > shelfRow }
-            return trackCard(moreFocus, shelfRow).then(
-                if (next != null) {
-                    stepToTargetRow(Key.DirectionDown, moreFocus, shelfCards.size, next)
-                } else {
-                    Modifier.focusProperties { if (shellFocus.miniAnchor.attached) down = shellFocus.miniFocus }
-                },
-            )
-        }
-
         val defaultReveal = LocalBringIntoViewSpec.current
         val verticalReveal = remember(defaultReveal) {
             FocusRowRevealSpec(defaultReveal) { focusedDiscoverRow != null }
@@ -704,8 +695,8 @@ private fun ColumnScope.DiscoverShelvesView(
                                 up = leadFocus,
                                 entry = shellFocus.recommendEntryFocus,
                                 firstCard = shellFocus.recommendFirstCardFocus,
-                                below = shellFocus.discoverBelowFocus,
-                                cardFocus = { sheet -> shellFocus.detailFocus("recommend:${recommendationSource.id}:${sheet.optString("id")}") },
+                                cardFocus = shelfCards,
+                                moreFocus = moreFocus,
                                 edges = { index ->
                                     val req = shelfCards.getOrNull(index)
                                     if (req != null) {
@@ -724,8 +715,6 @@ private fun ColumnScope.DiscoverShelvesView(
                                 tagBarSelectedFocus = tagBarSelectedFocus,
                                 onUpFromTagBar = ::focusSpreadTop,
                                 onDownFromTagBar = { focusBelowSpread(fromTags = true) },
-                                moreEdges = ::stepDownFromShelfMore,
-                                miniAnchor = shellFocus.miniAnchor,
                             ) {
                                 activity.openBrowse(recommendationSource, it, "sheet", "recommend:${recommendationSource.id}:${it.optString("id")}")
                             }

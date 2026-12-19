@@ -3309,10 +3309,16 @@ class TvExperienceTest {
                         ]
                     };
                 },
-                async getRecommendPlaylistsByTag(tag) {
+                async getRecommendPlaylistsByTag(tag, page) {
+                    if (page === 2) {
+                        return { isEnd: false, data: [{ id: 'next', title: '下一页首张' }] };
+                    }
+                    if (page > 2) {
+                        return { isEnd: true, data: [{ id: 'last', title: '末页首张' }] };
+                    }
                     const tagTitle = (tag && tag.title) ? tag.title : '推荐';
                     return {
-                        isEnd: true,
+                        isEnd: false,
                         data: [{ id: 'sheet-' + (tag && tag.id || 'def'), title: tagTitle + '歌单' },
                             ...Array.from({length: 10}, (_, i) => ({id: 'card-' + i, title: '推荐卡' + i}))]
                     };
@@ -3375,6 +3381,23 @@ class TvExperienceTest {
             label("打开推荐歌单 推荐歌单", focused = true)
             press(KeyEvent.KEYCODE_DPAD_DOWN)
             label("推荐卡1", focused = true)
+
+            for (index in 2..9) {
+                press(KeyEvent.KEYCODE_DPAD_RIGHT)
+                label("推荐卡$index", focused = true)
+            }
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("更多歌单", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            label("全部", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("更多歌单", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("下一页首张", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("更多歌单", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("末页首张", focused = true)
 
             press(KeyEvent.KEYCODE_DPAD_UP)
             label("全部", focused = true)

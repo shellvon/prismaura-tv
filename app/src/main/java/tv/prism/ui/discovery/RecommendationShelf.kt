@@ -149,8 +149,8 @@ internal fun RecommendationShelf(
     up: FocusRequester,
     entry: FocusAnchor,
     firstCard: FocusAnchor,
-    below: FocusAnchor,
-    cardFocus: (JSONObject) -> FocusRequester,
+    cardFocus: List<FocusRequester>,
+    moreFocus: FocusRequester,
     edges: (Int) -> Modifier,
     rowState: LazyListState,
     onMenu: (JSONObject, FocusRequester) -> Unit,
@@ -166,8 +166,6 @@ internal fun RecommendationShelf(
     tagBarSelectedFocus: FocusAnchor? = null,
     onUpFromTagBar: (() -> Unit)? = null,
     onDownFromTagBar: () -> Unit,
-    moreEdges: (FocusRequester) -> Modifier = { Modifier },
-    miniAnchor: FocusAnchor? = null,
     onOpen: (JSONObject) -> Unit,
 ) {
     val c = LocalPrismColors.current
@@ -182,15 +180,16 @@ internal fun RecommendationShelf(
     val tagId = recommendationTag.optString("id")
     var focusedIndex by remember { mutableIntStateOf(-1) }
     var pagingIndex by remember(tagId, sourceName) { mutableStateOf<Int?>(null) }
-    val moreFocus = remember { FocusRequester() }
     val pendingIndex = pagingIndex
+    // Capture focus before LazyRow removes or moves the paging tile on a successful append.
+    val returnToPage = pendingIndex == focusedIndex && windowFocused && !inTouchMode
     LaunchedEffect(shelfItems.size, recommendationLoading, recommendationMore, pendingIndex) {
         val index = pendingIndex ?: return@LaunchedEffect
         if (recommendationLoading) return@LaunchedEffect
-        if (!latestInTouchMode && shelfItems.size == index && !recommendationMore && focusedIndex == index) {
-            val previous = shelfItems.lastIndex
-            if (previous >= 0) {
-                cardFocus(shelfItems[previous]).requestAfterScroll { rowState.scrollToItem(previous) }
+        if (returnToPage && (shelfItems.size > index || !recommendationMore)) {
+            val target = minOf(index, shelfItems.lastIndex)
+            if (target >= 0) {
+                cardFocus[target].requestAfterScroll { rowState.scrollToItem(target) }
             } else {
                 (tagBarSelectedFocus ?: entry).requestIfAttached()
             }
@@ -471,7 +470,7 @@ internal fun RecommendationShelf(
                         key = { index -> shelfKeys.getOrNull(index) ?: "rec-more" },
                     ) { index ->
                         val sheet = shelfItems.getOrNull(index)
-                        val focus = if (sheet != null) cardFocus(sheet) else moreFocus
+                        val focus = if (sheet != null) cardFocus[index] else moreFocus
                         val baseModifier = Modifier
                             .focusRequester(focus)
                             .then(if (index == 0) Modifier.focusAnchor(firstCard) else Modifier)
@@ -480,27 +479,8 @@ internal fun RecommendationShelf(
                             .focusProperties {
                                 if (index == 0) left = FocusRequester.Cancel
                                 if (index == totalCards - 1) right = FocusRequester.Cancel
-                                if (sheet == null) {
-                                    when {
-                                        below.attached -> down = below.requester
-                                        miniAnchor?.attached == true -> down = miniAnchor.requester
-                                    }
-                                }
                             }
-                            .then(
-                                if (sheet != null) {
-                                    edges(index)
-                                } else {
-                                    moreEdges(moreFocus)
-                                        .onPreviewKeyEvent { event ->
-                                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                                                below.requestIfAttached() || (miniAnchor?.requestIfAttached() == true)
-                                            } else {
-                                                false
-                                            }
-                                        }
-                                },
-                            )
+                            .then(edges(index))
                         if (sheet != null) {
                             DiscoverEditorialSquareTile(
                                 title = editorialSheetTitle(sheet),
