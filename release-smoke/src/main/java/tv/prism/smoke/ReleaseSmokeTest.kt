@@ -34,7 +34,7 @@ class ReleaseSmokeTest {
         ensureMultiWindowAccess()
         launchApp()
         tapNode(awaitClickableLabel("设置", timeoutMs = 8_000))
-        awaitNode("settings appearance section", timeoutMs = 6_000) { nodeText(it) in setOf("外观与护屏", "外观") }
+        awaitSettingsPage()
         awaitNode("settings sources section", timeoutMs = 4_000) { nodeText(it) in setOf("音源管理", "音源") }
 
         tapNode(awaitClickableLabel("搜索", timeoutMs = 8_000))
@@ -92,8 +92,10 @@ class ReleaseSmokeTest {
         val pluginUrl = "http://127.0.0.1:${server.port}/smoke-${System.currentTimeMillis()}.js"
         try {
             launchApp()
-            tapNode(awaitClickableLabel("设置", timeoutMs = 12_000))
-            tapNode(awaitClickableLabel("音源管理", timeoutMs = 8_000))
+            // The empty home screen also has an 音源管理 button during the page transition.
+            check(awaitClickableLabel("设置", timeoutMs = 12_000).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            awaitSettingsPage()
+            check(awaitClickableLabel("音源管理", timeoutMs = 8_000).performAction(AccessibilityNodeInfo.ACTION_CLICK))
             val sourcesAdd = awaitClickableLabel("添加音源", timeoutMs = 8_000)
             tapNode(sourcesAdd)
 
@@ -163,6 +165,10 @@ class ReleaseSmokeTest {
         } ?: return false
         tapNode(clickableTarget(dismiss) ?: dismiss)
         return true
+    }
+
+    private fun awaitSettingsPage() {
+        awaitNode("settings appearance section", timeoutMs = 6_000) { nodeText(it) in setOf("外观与护屏", "外观") }
     }
 
     private fun launchApp() {
