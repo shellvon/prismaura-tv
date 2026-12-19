@@ -64,14 +64,29 @@ export function bindBackupDiagnosticsEvents() {
     if ($("backup-include-credentials")) $("backup-include-credentials").disabled = true;
     $("musicfree-import").disabled = true;
     if (includeCredentials) toast("请在" + host + "按「确认导出」以包含敏感凭据");
-    fetchJson("/action", {
-      method:"POST",
+    var controller = new AbortController();
+    var timer = setTimeout(function(){ controller.abort(); }, 35000);
+    fetch(base + "/action", {
+      method:"POST", cache:"no-store", signal:controller.signal,
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({type:"backup", value:JSON.stringify({includeCredentials:includeCredentials}), cid:partyClientId})
-    }, 35000)
-      .then(function(j){
-        if (!j.ok || !j.data){ toast(j.error || "导出失败"); return; }
-        var blob = new Blob([j.data], {type:"application/json"});
+      body:JSON.stringify({type:"backup", download:true, value:JSON.stringify({includeCredentials:includeCredentials}), cid:partyClientId})
+    })
+      .then(function(response): Promise<Blob | null>{
+        if (response.status === 401 || response.status === 403) throw Object.assign(new Error("expired"), {expired:true});
+        if (response.ok && response.headers.get("Content-Type") === "application/octet-stream"){
+          var expected = Number(response.headers.get("Content-Length"));
+          return response.blob().then(function(blob){
+            if (!blob.size || blob.size !== expected) throw new Error("incomplete");
+            return blob;
+          });
+        }
+        return response.json().then(function(j){
+          if (!response.ok || !j.ok || !j.data){ toast(j.error || "导出失败"); return null; }
+          return new Blob([j.data], {type:"application/json"});
+        });
+      })
+      .then(function(blob){
+        if (!blob) return;
         var a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download = backupName();
@@ -82,6 +97,7 @@ export function bindBackupDiagnosticsEvents() {
       })
       .catch(function(err){ online(false, !!(err && err.expired)); toast("备份导出失败，请检查连接后重试"); })
       .then(function(){
+        clearTimeout(timer);
         backupState.backupExporting = false;
         if (sessionState.snapshot) render(sessionState.snapshot, true);
         else {

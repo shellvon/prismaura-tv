@@ -69,10 +69,9 @@ internal class PhoneRemoteCommands(
         val homeShelf: (id: String, visible: Boolean) -> Unit,
         val showPlayer: (Boolean) -> Unit,
         val page: (String) -> Unit,
-        val backup: suspend () -> String,
+        val backup: suspend (includeCredentials: Boolean) -> JSONObject,
         val restore: (String) -> Unit,
         val importMusicFree: (suspend (String) -> MusicFreeImportResult)? = null,
-        val backupWithCredentials: (suspend () -> String)? = null,
         val requestRestore: (suspend (String) -> String?)? = null,
     )
 
@@ -489,17 +488,31 @@ internal class PhoneRemoteCommands(
         val request = withContext(Dispatchers.Default) { JSONObject(raw) }
         val type = request.optString("type")
         val value = request.optString("value").trim()
-        withContext(Dispatchers.Main) {
-            check(!isRestoring()) { "正在恢复备份，请稍候" }
-            if (isPartyMode() && type !in partyAllowedCommands) {
-                error("聚会点歌模式已开启，仅支持搜索点歌与查看队列")
-            }
-        }
+        checkAllowed(type)
         dispatch(clientId, type, value)
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
         JSONObject().put("ok", false).put("error", error.message ?: "操作失败").toString()
+    }
+
+    private suspend fun checkAllowed(type: String) = withContext(Dispatchers.Main) {
+        check(!isRestoring()) { "正在恢复备份，请稍候" }
+        if (isPartyMode() && type !in partyAllowedCommands) {
+            error("聚会点歌模式已开启，仅支持搜索点歌与查看队列")
+        }
+    }
+
+    suspend fun exportBackup(value: String): JSONObject {
+        checkAllowed("backup")
+        val includeCredentials = when (value) {
+            "", "0", "false" -> false
+            "1", "true" -> true
+            else -> JSONObject(value).optBoolean("includeCredentials", false)
+        }
+        val root = app.backup(includeCredentials)
+        checkAllowed("backup")
+        return root
     }
 
     suspend fun execute(raw: String): String = execute("", raw)
@@ -643,20 +656,6 @@ internal class PhoneRemoteCommands(
         when (type) {
             "accountFeed" -> return handleAccountFeed(value)
             "accountFeedSheet" -> return handleAccountFeedSheet(value)
-            "backup" -> {
-                val includeCredentials = value.isNotEmpty() && withContext(Dispatchers.Default) {
-                    if (value == "true" || value == "1") true
-                    else JSONObject(value).optBoolean("includeCredentials", false)
-                }
-                val data = if (includeCredentials && app.backupWithCredentials != null) {
-                    app.backupWithCredentials.invoke()
-                } else {
-                    app.backup()
-                }
-                return withContext(Dispatchers.Default) {
-                    JSONObject().put("ok", true).put("data", data).toString()
-                }
-            }
             "restore" -> {
                 require(value.isNotEmpty()) { "备份内容为空" }
                 val requestRestore = app.requestRestore

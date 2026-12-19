@@ -1113,7 +1113,7 @@ class SourceRecoveryTest {
                 homeShelf = { _, _ -> },
                 showPlayer = {},
                 page = {},
-                backup = { "{}" },
+                backup = { JSONObject() },
                 restore = {},
             ),
             accountFeeds = PhoneRemoteCommands.AccountFeeds(

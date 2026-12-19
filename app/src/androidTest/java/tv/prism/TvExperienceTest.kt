@@ -3024,7 +3024,7 @@ class TvExperienceTest {
                     homeShelf = { _, _ -> },
                     showPlayer = {},
                     page = {},
-                    backup = { "{}" },
+                    backup = { JSONObject() },
                     restore = {},
                 ),
             )

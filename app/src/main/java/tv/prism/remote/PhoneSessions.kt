@@ -6,11 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONObject
 
 internal data class RemoteSessionHandlers(
     val snapshot: (clientId: String) -> String,
     val snapshotEncoder: ((clientId: String) -> (() -> String))? = null,
     val command: suspend (clientId: String, String) -> String,
+    val exportBackup: (suspend (String) -> JSONObject)? = null,
     val importMusicFree: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
     val restoreBackup: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
     val diagnostics: (suspend () -> String)? = null,
@@ -198,6 +200,7 @@ internal class PhoneSessions(
             snapshotEncoder = handlers.snapshotEncoder,
             command = handlers.command,
             partyOnly = partyOnly,
+            exportBackup = handlers.exportBackup,
             importMusicFree = handlers.importMusicFree,
             restoreBackup = handlers.restoreBackup,
             diagnostics = handlers.diagnostics,
@@ -210,6 +213,7 @@ internal class PhoneSessions(
         snapshot: (clientId: String) -> String,
         command: suspend (clientId: String, String) -> String,
         partyOnly: Boolean = false,
+        exportBackup: (suspend (String) -> JSONObject)? = null,
         importMusicFree: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
         restoreBackup: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
         diagnostics: (suspend () -> String)? = null,
@@ -235,6 +239,7 @@ internal class PhoneSessions(
                 onClientActivity = { clientId, kind ->
                     if (kind != "page") onRemoteActivity(session, clientId)
                 },
+                exportBackup = exportBackup,
                 importMusicFree = importMusicFree,
                 restoreBackup = restoreBackup,
             )

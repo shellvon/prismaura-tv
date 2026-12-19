@@ -47,8 +47,6 @@ import javax.crypto.spec.GCMParameterSpec
 import tv.prism.catalog.PluginCapabilities
 import tv.prism.library.backupArray
 import tv.prism.library.backupObject
-import tv.prism.library.readBackupFile
-import tv.prism.library.replaceBackupFile
 import tv.prism.library.Song
 import tv.prism.updates.compareVersions
 import tv.prism.playback.MediaCacheTtl
@@ -189,7 +187,7 @@ class Plugins(private val context: Context, val client: PluginClient) {
 
     private val mutex = Mutex()
     private val updateMutex = Mutex()
-    private val file = AtomicFile(File(context.filesDir, "plugins.json"))
+    private val storage = PluginStorage(context)
     private val mediaCache = MediaSourceCache(File(context.cacheDir, "media-sources"))
     internal val accountFeeds = AccountFeedStore()
     internal var mediaCacheClock: () -> Long = System::currentTimeMillis
@@ -213,7 +211,7 @@ class Plugins(private val context: Context, val client: PluginClient) {
     }
 
     private fun read(): PluginsState = try {
-        readBackupFile(file)?.let { parse(JSONObject(it.toString(Charsets.UTF_8))) } ?: PluginsState()
+        storage.read()?.let(::parse) ?: PluginsState()
     } catch (e: Exception) { PluginsState(error = "插件数据读取失败，已停止写入：${e.message}") }
 
     private fun parse(root: JSONObject): PluginsState {
@@ -223,6 +221,7 @@ class Plugins(private val context: Context, val client: PluginClient) {
             Plugin(p.getString("id"), p.optString("url"), p.getString("source"), p.getJSONObject("metadata"), p.backupObject("variables"),
                 p.optBoolean("enabled", true), p.optString("origin"), p.optBoolean("pinnedVersion", false))
         }
+        require(plugins.mapTo(hashSetOf()) { it.id }.size == plugins.size) { "音源标识重复" }
         val subscriptions = root.backupArray("subscriptions")
         val removed = root.backupObject("removed").let { obj ->
             obj.keys().asSequence().associateWith { obj.getString(it) }
@@ -242,25 +241,24 @@ class Plugins(private val context: Context, val client: PluginClient) {
 
     private fun write(state: PluginsState) {
         check(mutable.value.error == null) { mutable.value.error ?: "数据读取失败" }
-        val plugins = JSONArray()
-        state.plugins.forEach { p -> plugins.put(JSONObject().put("id", p.id).put("url", p.url).put("source", p.source).put("metadata", p.metadata).put("variables", p.variables)
-            .put("enabled", p.enabled).put("origin", p.origin).put("pinnedVersion", p.pinnedVersion)) }
-        val removed = JSONObject().apply { state.removed.forEach { (url, id) -> put(url, id) } }
-        val root = JSONObject().put("plugins", plugins).put("subscriptions", JSONArray(state.subscriptions)).put("removed", removed)
-            .put("subscriptionDescriptions", JSONObject(state.subscriptionDescriptions))
-        val stream = file.startWrite()
-        try { stream.write(root.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
-        catch (e: Exception) { file.failWrite(stream); throw e }
+        storage.write(state)
         mutable.value = state
     }
 
     /* 备份保留插件源码、配置变量和订阅地址；恢复时整份替换，不做合并。 */
-    fun backupRoot(): JSONObject {
+    fun backupRoot(includeCredentials: Boolean): JSONObject {
         val state = mutable.value
         check(state.error == null) { state.error ?: "插件数据读取失败，无法导出备份" }
         val plugins = JSONArray()
-        state.plugins.forEach { p -> plugins.put(JSONObject().put("id", p.id).put("url", p.url).put("source", p.source)
-            .put("metadata", p.metadata).put("variables", p.variables).put("enabled", p.enabled).put("origin", p.origin).put("pinnedVersion", p.pinnedVersion)) }
+        state.plugins.forEach { p ->
+            val variables = JSONObject()
+            p.variables.keys().forEach { key ->
+                if (includeCredentials || !isCredentialKey(key)) variables.put(key, p.variables.get(key))
+            }
+            plugins.put(JSONObject().put("id", p.id).put("url", p.url).put("source", p.source)
+                .put("metadata", p.metadata).put("variables", variables).put("enabled", p.enabled)
+                .put("origin", p.origin).put("pinnedVersion", p.pinnedVersion))
+        }
         val removed = JSONObject().apply { state.removed.forEach { (url, id) -> put(url, id) } }
         return JSONObject().put("plugins", plugins).put("subscriptions", JSONArray(state.subscriptions)).put("removed", removed)
             .put("subscriptionDescriptions", JSONObject(state.subscriptionDescriptions))
@@ -271,9 +269,9 @@ class Plugins(private val context: Context, val client: PluginClient) {
         return parse(root)
     }
 
-    internal suspend fun restoreBackup(root: JSONObject, next: PluginsState, afterWrite: suspend () -> Unit) = mutex.withLock {
+    internal suspend fun restoreBackup(next: PluginsState, afterWrite: suspend () -> Unit) = mutex.withLock {
         val previousIds = mutable.value.plugins.map { it.id }
-        replaceBackupFile(file, root, afterWrite)
+        storage.replace(next, afterWrite)
         mutable.value = next
         val affectedIds = (previousIds + next.plugins.map { it.id }).distinct()
         cleanupRemovedPlugins(affectedIds)
@@ -422,7 +420,10 @@ class Plugins(private val context: Context, val client: PluginClient) {
                     )
                 } else {
                     checkVersion(incoming, old)
-                    val identified = if (old == null) incoming.copy(id = state.removed[url] ?: incoming.id) else incoming
+                    val removedId = state.removed[url]
+                    val identified = if (old == null && removedId != null && state.plugins.none { it.id == removedId }) {
+                        incoming.copy(id = removedId)
+                    } else incoming
                     val sameSubscriptionChannelMoved = old != null &&
                         incoming.subscriptionManaged &&
                         manifestUrls != null &&

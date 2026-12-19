@@ -311,10 +311,14 @@ internal fun MainActivity.openPhoneRemoteHub(
                     page = destination
                     playerOpen = false
                 },
-                backup = { withContext(Dispatchers.IO) { LibraryBackup.build(this@openPhoneRemoteHub, library, plugins, includeCredentials = false).toString() } },
+                backup = { includeCredentials ->
+                    if (includeCredentials) requestCredentialBackup()
+                    withContext(Dispatchers.IO) {
+                        LibraryBackup.build(this@openPhoneRemoteHub, library, plugins, includeCredentials)
+                    }
+                },
                 restore = ::restorePhoneBackup,
                 importMusicFree = ::importMusicFreePhoneBackup,
-                backupWithCredentials = ::requestCredentialBackup,
                 requestRestore = ::requestPhoneBackupRestore,
             ),
             accountFeeds = PhoneRemoteCommands.AccountFeeds(
@@ -378,6 +382,7 @@ internal fun MainActivity.openPhoneRemoteHub(
             snapshot = snapshot,
             snapshotEncoder = snapshotEncoder,
             command = commands::execute,
+            exportBackup = commands::exportBackup,
             importMusicFree = { _, raw -> commands.importMusicFreeBackup(raw) },
             restoreBackup = { _, raw -> commands.restoreNativeBackup(raw) },
             diagnostics = { buildDiagnosticsReportMarkdown() },

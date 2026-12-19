@@ -84,7 +84,7 @@ class MusicFreeBackupTest {
             homeShelf = { _, _ -> },
             showPlayer = {},
             page = {},
-            backup = { "{}" },
+            backup = { JSONObject() },
             restore = {},
             importMusicFree = { raw -> MusicFreeBackup.importInto(library, installedPlugins, raw) },
         ),

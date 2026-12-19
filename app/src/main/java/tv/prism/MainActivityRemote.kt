@@ -760,7 +760,7 @@ internal fun MainActivity.changePhoneSearchSourceImpl(id: String) {
     searchViewModel.state.value.draft.takeIf { it.isNotBlank() }?.let { search(it, navigating = true) }
 }
 
-internal suspend fun MainActivity.requestCredentialBackupImpl(): String {
+internal suspend fun MainActivity.requestCredentialBackupImpl() {
     val host = tv.prism.ui.resolveHostDeviceLabel(this)
     val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
     withContext(Dispatchers.Main) {
@@ -788,9 +788,6 @@ internal suspend fun MainActivity.requestCredentialBackupImpl(): String {
         }
         true -> {
             withContext(Dispatchers.Main) { status = "已确认导出含凭据的备份" }
-            return withContext(Dispatchers.IO) {
-                LibraryBackup.build(this@requestCredentialBackupImpl, library, plugins, includeCredentials = true).toString()
-            }
         }
     }
 }

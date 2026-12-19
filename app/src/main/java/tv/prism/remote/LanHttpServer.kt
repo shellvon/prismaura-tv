@@ -55,6 +55,7 @@ class PhoneInput(
     private val allowRepeatSubmit: Boolean = false,
     private val onClientActivity: ((clientId: String, kind: String) -> Unit)? = null,
     private val importMusicFree: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
+    private val exportBackup: (suspend (String) -> JSONObject)? = null,
     private val restoreBackup: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
     private val diagnostics: (suspend () -> String)? = null,
     private val isPartyMode: () -> Boolean = { false },
@@ -147,6 +148,8 @@ class PhoneInput(
         socket.use { client ->
         var authorized = false
         var receivedAnyByte = false
+        var legacyBackup = false
+        var downloadStarted = false
         try {
             val headerDeadlineNs = System.nanoTime() + HEADER_READ_DEADLINE_MS * 1_000_000L
             val input = client.getInputStream().buffered()
@@ -369,9 +372,29 @@ class PhoneInput(
                         client.getOutputStream().apply { write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray()); flush() }
                     }
                     val payload = body(length)
-                    val actionCid = runCatching { JSONObject(payload).optString("cid") }.getOrNull()
+                    val action = runCatching { JSONObject(payload) }.getOrNull()
+                    val actionCid = action?.optString("cid")
                         ?.takeIf { CLIENT_ID_PATTERN.matches(it) } ?: clientId
                     onClientActivity?.let { cb -> main.post { cb(actionCid, "action") } }
+                    if (action?.optString("type") == "backup" && exportBackup != null) {
+                        val download = action.optBoolean("download", false)
+                        // Older /action clients expect even declined commands as HTTP 200 with ok=false.
+                        legacyBackup = !download
+                        val root = runBlocking {
+                            withTimeout(30_000) {
+                                check(!this@PhoneInput.socket.isClosed && !revoked.get()) { "会话已结束" }
+                                exportBackup.invoke(action.optString("value").trim())
+                            }
+                        }
+                        sendBackupDownload(context.cacheDir, root, download) { size, input ->
+                            onMain { check(!revoked.get() && !isPartyMode()) { "会话已结束" } }
+                            downloadStarted = true
+                            val type = if (download) "application/octet-stream" else "application/json; charset=utf-8"
+                            replyHeaders(client, 200, type, size, "no-store")
+                            input.copyTo(client.getOutputStream())
+                        }
+                        return
+                    }
                     // Only the HTTP worker waits; commands parse/serialize off-Main and hop to Main only for fast state mutations.
                     val result = runBlocking {
                         withTimeout(30_000) {
@@ -456,7 +479,7 @@ class PhoneInput(
         } catch (e: Exception) {
             // Speculative browser preconnect sockets close or time out before sending any bytes;
             // silently drop them instead of writing an HTTP 400 error into a pooled connection.
-            if (!receivedAnyByte) return
+            if (!receivedAnyByte || downloadStarted) return
             val errorMessage = when (e) {
                 is java.net.SocketTimeoutException -> "连接超时，请返回重试"
                 else -> e.message
@@ -467,7 +490,7 @@ class PhoneInput(
                         else "<a class=\"button\" href=\"/$token\">返回填写</a>"
                     reply(client, 400, "text/html; charset=utf-8", inputPage("未能发送", errorMessage ?: "请检查填写内容后重试。", content))
                 } else if (remote && authorized) {
-                    reply(client, 400, "application/json; charset=utf-8", JSONObject().put("ok", false).put("error", errorMessage ?: "请求失败").toString())
+                    reply(client, if (legacyBackup) 200 else 400, "application/json; charset=utf-8", JSONObject().put("ok", false).put("error", errorMessage ?: "请求失败").toString())
                 } else reply(client, 400, "text/plain; charset=utf-8", errorMessage ?: "Bad Request")
             }
         }
@@ -486,6 +509,11 @@ class PhoneInput(
     }
 
     private fun reply(client: Socket, code: Int, type: String, bytes: ByteArray, cacheControl: String) {
+        replyHeaders(client, code, type, bytes.size.toLong(), cacheControl)
+        client.getOutputStream().apply { write(bytes); flush() }
+    }
+
+    private fun replyHeaders(client: Socket, code: Int, type: String, length: Long, cacheControl: String) {
         val status = when (code) {
             200 -> "OK"
             403 -> "Forbidden"
@@ -502,8 +530,7 @@ class PhoneInput(
         else
             "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$cspNonce'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         client.getOutputStream().apply {
-            write("HTTP/1.1 $code $status\r\nContent-Type: $type\r\nCache-Control: $cacheControl\r\nReferrer-Policy: $referrerPolicy\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: $csp\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            write(bytes); flush()
+            write("HTTP/1.1 $code $status\r\nContent-Type: $type\r\nCache-Control: $cacheControl\r\nReferrer-Policy: $referrerPolicy\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: $csp\r\nContent-Length: $length\r\nConnection: close\r\n\r\n".toByteArray())
         }
     }
 

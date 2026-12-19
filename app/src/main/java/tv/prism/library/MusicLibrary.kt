@@ -25,7 +25,6 @@ import tv.prism.sources.MusicPlatform
 import tv.prism.sources.PlaylistCovers
 import tv.prism.sources.Plugins
 import tv.prism.sources.SourcePlatforms
-import tv.prism.sources.isCredentialKey
 import tv.prism.updates.AppUpdates
 
 private fun itemIdentity(data: JSONObject, fallback: String): String =
@@ -639,8 +638,7 @@ object LibraryBackup {
             UPDATES_BACKUP_KEY,
             JSONObject().put(AppUpdates.REMIND_PREFERENCE, AppUpdates.readRemindPreference(context)),
         )
-        val rawPluginsRoot = plugins.backupRoot()
-        val exportedPluginsRoot = if (includeCredentials) rawPluginsRoot else stripPluginCredentials(rawPluginsRoot)
+        val exportedPluginsRoot = plugins.backupRoot(includeCredentials)
         return JSONObject()
             .put("app", "PrismAura")
             .put("format", 1)
@@ -671,21 +669,6 @@ object LibraryBackup {
             }
         }
         if (changed) search.put("recent_artists", artists.toString())
-    }
-
-    private fun stripPluginCredentials(root: JSONObject): JSONObject {
-        val copy = JSONObject(root.toString())
-        val pluginsArr = copy.optJSONArray("plugins") ?: return copy
-        for (i in 0 until pluginsArr.length()) {
-            val pluginObj = pluginsArr.optJSONObject(i) ?: continue
-            val vars = pluginObj.optJSONObject("variables") ?: continue
-            val filtered = JSONObject()
-            vars.keys().forEach { key ->
-                if (!isCredentialKey(key)) filtered.put(key, vars.opt(key))
-            }
-            pluginObj.put("variables", filtered)
-        }
-        return copy
     }
 
     suspend fun apply(context: Context, library: MusicLibrary, plugins: Plugins, root: JSONObject) {
@@ -730,7 +713,7 @@ object LibraryBackup {
         }
         withContext(Dispatchers.IO + NonCancellable) {
             library.restoreBackup(libraryRoot, nextLibrary) {
-                plugins.restoreBackup(pluginRoot, nextPlugins) {
+                plugins.restoreBackup(nextPlugins) {
                     val previous = mutableListOf<Pair<SharedPreferences, Map<String, *>>>()
                     try {
                         for (change in changes) {

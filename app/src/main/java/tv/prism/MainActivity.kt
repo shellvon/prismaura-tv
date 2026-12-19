@@ -540,7 +540,7 @@ class MainActivity : ComponentActivity() {
     internal fun togglePhonePlayback() = togglePlayback()
     internal fun changePhoneSearchType(type: String) = changePhoneSearchTypeImpl(type)
     internal fun changePhoneSearchSource(id: String) = changePhoneSearchSourceImpl(id)
-    internal suspend fun requestCredentialBackup(): String = requestCredentialBackupImpl()
+    internal suspend fun requestCredentialBackup() = requestCredentialBackupImpl()
     internal suspend fun requestPhoneBackupRestore(value: String): String = requestPhoneBackupRestoreImpl(value)
     internal fun restorePhoneBackup(value: String) = restorePhoneBackupImpl(value)
     internal suspend fun importMusicFreePhoneBackup(raw: String): MusicFreeImportResult = importMusicFreePhoneBackupImpl(raw)

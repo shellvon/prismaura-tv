@@ -21,7 +21,10 @@ import tv.prism.library.LibraryBackup
 import tv.prism.library.MusicLibrary
 import tv.prism.sources.AppPlugins
 import tv.prism.sources.PluginClient
+import tv.prism.sources.Plugin
+import tv.prism.sources.PluginStorage
 import tv.prism.sources.Plugins
+import tv.prism.sources.PluginsState
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -42,6 +45,71 @@ class PluginUpdatePolicyTest {
 
     private fun pluginScript(platform: String, version: String): String =
         "module.exports = { platform: ${JSONObject.quote(platform)}, version: ${JSONObject.quote(version)}, search: async () => ({ isEnd: true, data: [] }) };"
+
+    @Test
+    fun updatingOnePluginMigratesLegacySourcesAndKeepsOtherSourceFile() = runBlocking {
+        val storage = isolatedContext()
+        val qq = "q".repeat(256 * 1024)
+        val other = "o".repeat(256 * 1024)
+        val legacy = JSONArray().put(JSONObject().put("id", "qq").put("source", qq).put("metadata", JSONObject()))
+            .put(JSONObject().put("id", "other").put("source", other).put("metadata", JSONObject()))
+        val index = File(storage.filesDir, "plugins.json")
+        index.writeText(JSONObject().put("plugins", legacy).toString(), Charsets.UTF_8)
+
+        val store = PluginStorage(storage)
+        val old = store.read()!!.getJSONArray("plugins")
+        assertEquals(qq, old.getJSONObject(0).getString("source"))
+        val original = PluginsState(plugins = listOf(
+            Plugin("qq", "", qq, JSONObject(), JSONObject()),
+            Plugin("other", "", other, JSONObject(), JSONObject()),
+        ))
+        store.write(original)
+        val firstIndex = JSONObject(index.readText())
+        val firstPlugins = firstIndex.getJSONArray("plugins")
+        assertFalse(firstPlugins.getJSONObject(0).has("source"))
+        val otherHash = firstPlugins.getJSONObject(1).getString("sourceSha256")
+        val otherFile = File(storage.filesDir, "installed-plugin-sources/$otherHash.js")
+        assertEquals(other, otherFile.readText())
+        val lastModified = otherFile.lastModified()
+
+        val updated = original.copy(plugins = listOf(original.plugins[0].copy(source = "$qq updated"), original.plugins[1]))
+        store.write(updated)
+        val secondPlugins = JSONObject(index.readText()).getJSONArray("plugins")
+        assertEquals(otherHash, secondPlugins.getJSONObject(1).getString("sourceSha256"))
+        assertEquals(lastModified, otherFile.lastModified())
+        assertEquals(2, File(storage.filesDir, "installed-plugin-sources").listFiles()!!.size)
+        val reloaded = PluginStorage(storage).read()!!.getJSONArray("plugins")
+        assertEquals("$qq updated", reloaded.getJSONObject(0).getString("source"))
+        assertEquals(other, reloaded.getJSONObject(1).getString("source"))
+
+        val failed = runCatching {
+            store.replace(updated.copy(plugins = listOf(updated.plugins[0].copy(source = "failed"), updated.plugins[1]))) {
+                error("后续备份恢复失败")
+            }
+        }
+        assertTrue(failed.isFailure)
+        val afterRollback = PluginStorage(storage).read()!!.getJSONArray("plugins")
+        assertEquals("$qq updated", afterRollback.getJSONObject(0).getString("source"))
+        assertEquals(other, afterRollback.getJSONObject(1).getString("source"))
+    }
+
+    @Test
+    fun updatingOneOfSevenLargePluginsKeepsIndexSmall() {
+        val storage = isolatedContext()
+        val store = PluginStorage(storage)
+        val plugins = (0 until 7).map { number ->
+            Plugin("plugin-$number", "", "$number" + "x".repeat(700 * 1024), JSONObject(), JSONObject())
+        }
+        store.write(PluginsState(plugins))
+        val index = File(storage.filesDir, "plugins.json")
+        assertTrue(index.length() < 16 * 1024)
+        store.write(PluginsState(plugins.mapIndexed { number, plugin ->
+            if (number == 3) plugin.copy(source = "updated" + plugin.source) else plugin
+        }))
+        assertTrue(index.length() < 16 * 1024)
+        assertEquals(7, File(storage.filesDir, "installed-plugin-sources").listFiles()!!.size)
+        assertEquals(7, PluginStorage(storage).read()!!.getJSONArray("plugins").length())
+    }
 
     @Test
     fun autoUpdateDefaultsOffAndRoundTripsThroughBackup() = runBlocking {
