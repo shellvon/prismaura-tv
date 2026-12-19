@@ -86,6 +86,9 @@ private object BackdropAnalysisCache {
     }
 
     @Synchronized
+    fun clear() = cache.clear()
+
+    @Synchronized
     fun get(url: String): BackdropAnalysis? = cache[url]
 
     @Synchronized
@@ -93,6 +96,8 @@ private object BackdropAnalysisCache {
         cache[url] = analysis
     }
 }
+
+internal fun clearHomeBackdropAnalysis() = BackdropAnalysisCache.clear()
 
 private data class BackdropTargetState(
     val key: String,
@@ -163,11 +168,13 @@ internal fun HomeShellBackdropHost(
     val fallback = fallbackPlaybackArtwork(song)
     val hasValidPrimary = song != null && isValidArtworkUrl(primary)
     val hasValidFallback = song != null && isValidArtworkUrl(fallback) && fallback != primary
-    val primaryCached = remember(primary) {
-        if (hasValidPrimary) BackdropAnalysisCache.get(primary) else null
+    // A temporary downgrade to a tiny original must not disqualify its HD variant.
+    val highResPx = LocalPrismViewport.current.tvCoverPx(tier) ?: ArtworkUrls.Size.PLAYER.px
+    val primaryCached = remember(primary, highResPx) {
+        if (hasValidPrimary) BackdropAnalysisCache.get(ArtworkUrls.highResOrNull(primary, highResPx) ?: primary) else null
     }
-    var primaryFailed by remember(song?.key, primary) { mutableStateOf(false) }
-    var primaryTooSmall by remember(song?.key, primary) {
+    var primaryFailed by remember(song?.key, primary, highResPx) { mutableStateOf(false) }
+    var primaryTooSmall by remember(song?.key, primary, highResPx) {
         mutableStateOf(primaryCached?.tooSmall == true)
     }
 
@@ -178,11 +185,11 @@ internal fun HomeShellBackdropHost(
         else -> ""
     }
     val hasActiveUrl = song != null && activeArtwork.isNotEmpty()
-    val fallbackCached = remember(fallback) {
-        if (hasValidFallback) BackdropAnalysisCache.get(fallback) else null
+    val fallbackCached = remember(fallback, highResPx) {
+        if (hasValidFallback) BackdropAnalysisCache.get(ArtworkUrls.highResOrNull(fallback, highResPx) ?: fallback) else null
     }
-    var fallbackFailed by remember(song?.key, fallback) { mutableStateOf(false) }
-    var fallbackTooSmall by remember(song?.key, fallback) {
+    var fallbackFailed by remember(song?.key, fallback, highResPx) { mutableStateOf(false) }
+    var fallbackTooSmall by remember(song?.key, fallback, highResPx) {
         mutableStateOf(fallbackCached?.tooSmall == true)
     }
 
@@ -275,10 +282,10 @@ private fun HomeEditorialPhotoBackdrop(
         sampleSize = targetPx,
         highResPx = tvPx ?: ArtworkUrls.Size.PLAYER.px,
     )
-    var analysis by remember(trimmedArtwork) {
-        mutableStateOf(BackdropAnalysisCache.get(trimmedArtwork) ?: BackdropAnalysis())
+    var analysis by remember(source.url) {
+        mutableStateOf(BackdropAnalysisCache.get(source.url) ?: BackdropAnalysis())
     }
-    var decodedSize by remember(trimmedArtwork) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var decodedSize by remember(source.url) { mutableStateOf<Pair<Int, Int>?>(null) }
 
     val fallbackTone = remember(songKey, title, c) {
         resolveEditorialTone(title, c)
@@ -296,8 +303,8 @@ private fun HomeEditorialPhotoBackdrop(
     )
 
     // Off-main-thread 64x64 pixel inspection (top printed banner, white margins, ambient swatch).
-    LaunchedEffect(trimmedArtwork, source.url, decodedSize) {
-        if (BackdropAnalysisCache.get(trimmedArtwork) != null) return@LaunchedEffect
+    LaunchedEffect(source.url, decodedSize) {
+        if (BackdropAnalysisCache.get(source.url) != null) return@LaunchedEffect
         val dims = decodedSize ?: return@LaunchedEffect
         val result = withContext(Dispatchers.IO) {
             runCatching {
@@ -317,7 +324,7 @@ private fun HomeEditorialPhotoBackdrop(
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         }
         if (!isActive || result == null) return@LaunchedEffect
-        BackdropAnalysisCache.put(trimmedArtwork, result)
+        BackdropAnalysisCache.put(source.url, result)
         analysis = result
         if (result.tooSmall) {
             latestFallback(true)
@@ -421,7 +428,7 @@ private fun HomeEditorialPhotoBackdrop(
                     if (natW > 0 && natH > 0) {
                         if (minOf(natW, natH) < 220) {
                             val smallResult = BackdropAnalysis(tooSmall = true)
-                            BackdropAnalysisCache.put(trimmedArtwork, smallResult)
+                            BackdropAnalysisCache.put(source.url, smallResult)
                             analysis = smallResult
                             latestFallback(true)
                         } else {
@@ -431,7 +438,7 @@ private fun HomeEditorialPhotoBackdrop(
                                 ar < 0.79f -> BackdropFraming.Tall
                                 else -> analysis.framing
                             }
-                            if (BackdropAnalysisCache.get(trimmedArtwork) == null && quickFraming != analysis.framing) {
+                            if (BackdropAnalysisCache.get(source.url) == null && quickFraming != analysis.framing) {
                                 analysis = analysis.copy(framing = quickFraming)
                             }
                             decodedSize = natW to natH

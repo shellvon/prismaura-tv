@@ -68,6 +68,7 @@ import tv.prism.ui.discovery.BrowseDetailTopBarState
 import tv.prism.ui.discovery.DetailFloatingTopBar
 import tv.prism.ui.home.HomeEmptyVinylBackdrop
 import tv.prism.ui.home.HomeShellBackdropHost
+import tv.prism.ui.home.clearHomeBackdropAnalysis
 import tv.prism.ui.widgets.ActiveInputSession
 import tv.prism.ui.widgets.AuraClock
 import tv.prism.ui.widgets.FocusAnchor
@@ -841,6 +842,9 @@ internal fun MainActivity.clearPrismShellCache(
                 images?.clear()
             }
             getSharedPreferences("discovery", Context.MODE_PRIVATE).edit().clear().apply()
+            imageLoader.memoryCache?.clear()
+            clearHomeBackdropAnalysis()
+            prefetchedArtKey = ""
             hotSearchCache.clear()
             discoverySession.invalidateChartCache()
             plugins.clearAllAccountFeeds(preserveAuthSession = true)
