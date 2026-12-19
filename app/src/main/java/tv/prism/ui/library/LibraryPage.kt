@@ -511,7 +511,7 @@ internal fun LibraryPage(
         actions.resolveCollectionResume?.invoke(playlistCollectionId, selectedPlaylist.songs)
     } else null
     val playlistResumable = selectedPlaylist != null && !filterActive && term.isBlank() &&
-        playlistResumeIndex != null && playlistResumeIndex > 0 && actions.playCollectionAt != null
+        playlistResumeIndex != null && actions.playCollectionAt != null
     val playlistPlayableCount = if (filterActive && term.isNotBlank()) (matches?.size ?: 0) else songs.size
     val playlistCanPlayNow = selectedPlaylist != null && !filterPending && playlistPlayableCount > 0
     val playlistShortHeader = selectedPlaylist != null && viewport.isShortHeight
@@ -652,7 +652,7 @@ internal fun LibraryPage(
                     val list = matches.orEmpty()
                     val playFrom = actions.playCollectionAt
                     if (!filterActive && term.isBlank() && playFrom != null && playlistCollectionId != null) {
-                        playFrom(list, 0, playlistCollectionId)
+                        playFrom(list, 0, playlistCollectionId, false)
                     } else {
                         actions.playAll(list)
                     }
@@ -660,7 +660,7 @@ internal fun LibraryPage(
                 resumeIndex = playlistResumeIndex,
                 onResumeFrom = actions.playCollectionAt?.let { playFrom ->
                     playlistCollectionId?.let { cid ->
-                        { startIdx -> playFrom(selectedPlaylist.songs, startIdx, cid) }
+                        { startIdx -> playFrom(selectedPlaylist.songs, startIdx, cid, true) }
                     }
                 },
                 onToggleFind = { if (filterActive) closeFilter() else findingSong = true },

@@ -235,7 +235,7 @@ internal fun MainActivity.startRadioImpl(restart: Boolean = false, keepCurrent: 
                 radioRetryAt = 0L
                 if (continuing != null) {
                     ActiveQueue.radio = true
-                    ActiveQueue.collectionId = ""
+                    ActiveQueue.setCollection("")
                     val identity = Discovery.radioIdentity(continuing)
                     ActiveQueue.radioRecent = (ActiveQueue.radioRecent.filterNot { it == identity } + identity).takeLast(80)
                     queue = listOf(continuing) + songs.filterNot { Discovery.sameRadioRecording(it, continuing) }

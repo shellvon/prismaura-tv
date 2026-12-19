@@ -69,7 +69,7 @@ internal fun LibraryPlaylistDetailHeader(
     val filteringResults = filterActive && filterTerm.isNotBlank()
     val playableCount = if (filteringResults) (filteredSongsCount ?: 0) else songsCount
     val canPlayNow = !filterPending && playableCount > 0
-    val resumable = !filteringResults && resumeIndex != null && resumeIndex > 0 && onResumeFrom != null
+    val resumable = !filteringResults && resumeIndex != null && onResumeFrom != null
     val effectiveStackHeader = stackHeader ||
         (resumable && canFind && viewport.pageBodyWidth < 760.dp) ||
         (!libraryManage && canPlayNow && canFind && viewport.pageBodyWidth < 620.dp)

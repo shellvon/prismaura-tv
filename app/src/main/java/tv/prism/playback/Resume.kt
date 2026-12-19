@@ -20,6 +20,7 @@ data class PlaybackResume(
     val shuffleOrder: List<Int> = emptyList(),
     val finished: Boolean = false,
     val personalRadar: PersonalRadarSession? = null,
+    val collectionId: String = "",
 )
 
 /** Last queue and position, so the next launch can put the needle back down where it stopped. */
@@ -70,6 +71,7 @@ class ResumeStore(context: Context) {
                     shuffle.takeIf { it.size == entries.size }.orEmpty(),
                     current != null && root.optBoolean("finished"),
                     personalRadar = restoredRadar,
+                    collectionId = if (isRadio || restoredRadar != null) "" else root.optString("collectionId"),
                 )
             }.getOrNull()
         }
@@ -85,6 +87,7 @@ class ResumeStore(context: Context) {
                 resume.shuffleOrder,
                 resume.finished,
                 resume.personalRadar,
+                resume.collectionId,
             )
             synchronized(fileLock) {
                 if (sig == lastPeriodicSignature && (resume.songs.isEmpty() == !file.baseFile.exists())) {
@@ -100,6 +103,7 @@ class ResumeStore(context: Context) {
                 resume.shuffleOrder,
                 resume.finished,
                 resume.personalRadar,
+                resume.collectionId,
             )
         }
     }
@@ -113,6 +117,7 @@ class ResumeStore(context: Context) {
         shuffleOrder: List<Int>,
         finished: Boolean,
         personalRadar: PersonalRadarSession? = null,
+        collectionId: String = "",
     ): String {
         if (songs.isEmpty()) return "empty"
         val currentKey = songs.getOrNull(index)?.key.orEmpty()
@@ -130,7 +135,7 @@ class ResumeStore(context: Context) {
         val radarSig = if (!radio && personalRadar != null) {
             "${personalRadar.pluginId}:${personalRadar.nextPage}:${personalRadar.hasMore}:${personalRadar.sourceName}"
         } else ""
-        return "${songs.size}|$index|$currentKey|$queueHash|${position.coerceAtLeast(0L)}|$radio|$finished|${radioRecent.size}|$recentHash|${shuffleOrder.hashCode()}|$radarSig"
+        return "${songs.size}|$index|$currentKey|$queueHash|${position.coerceAtLeast(0L)}|$radio|$finished|${radioRecent.size}|$recentHash|${shuffleOrder.hashCode()}|$radarSig|$collectionId"
     }
 
     fun write(
@@ -152,7 +157,8 @@ class ResumeStore(context: Context) {
         shuffleOrder: List<Int> = emptyList(),
         finished: Boolean = false,
         personalRadar: PersonalRadarSession? = null,
-    ) = writeInternal(songs, index, position, radio, radioRecent, shuffleOrder, finished, personalRadar)
+        collectionId: String = "",
+    ) = writeInternal(songs, index, position, radio, radioRecent, shuffleOrder, finished, personalRadar, collectionId)
 
     private fun writeInternal(
         songs: List<Song>,
@@ -163,10 +169,11 @@ class ResumeStore(context: Context) {
         shuffleOrder: List<Int> = emptyList(),
         finished: Boolean = false,
         personalRadar: PersonalRadarSession? = null,
+        collectionId: String = "",
     ) {
         synchronized(fileLock) {
             runCatching {
-                val nextSignature = buildSignature(songs, index, position, radio, radioRecent, shuffleOrder, finished, personalRadar)
+                val nextSignature = buildSignature(songs, index, position, radio, radioRecent, shuffleOrder, finished, personalRadar, collectionId)
                 if (songs.isEmpty()) {
                     file.delete()
                     if (!file.baseFile.exists()) {
@@ -211,6 +218,8 @@ class ResumeStore(context: Context) {
                         .put("radioRecent", JSONArray(radioRecent.takeLast(80)))
                         .put("shuffleOrder", JSONArray(savedOrder))
                         .apply {
+                            // A cropped queue no longer has the original collection's slot indices or end.
+                            if (collectionId.isNotBlank() && retained.size == songs.size) put("collectionId", collectionId)
                             if (!radio && personalRadar != null) {
                                 put(
                                     "personalRadar",

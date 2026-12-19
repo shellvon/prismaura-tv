@@ -310,6 +310,8 @@ class MainActivity : ComponentActivity() {
     internal val failedSongs = mutableSetOf<String>()
     internal var autoSkipToken = 0; internal var autoSkipJob: Job? = null
     internal var suppressLaunchAutoSkip = false
+    internal var launchRetryUntil = 0L
+    internal var launchRetries = 0
 
     internal var lyricJob: Job? = null
     internal var lyrics by mutableStateOf<List<LyricLine>>(emptyList())
@@ -373,6 +375,7 @@ class MainActivity : ComponentActivity() {
         }
     internal var resumeRestoreDone: Boolean = true
     internal var lastSavedEntryId: String? = null
+    internal var lastSavedFinished = false
     internal var preloadJob: Job? = null
     internal var preloadAttemptedKey = ""
     internal var artworkPrefetch = ArtworkPrefetch()
@@ -447,7 +450,8 @@ class MainActivity : ComponentActivity() {
         radio: Boolean = false,
         radarSession: PersonalRadarSession? = null,
         collectionId: String = "",
-    ) = playQueueImpl(songs, index, radio, radarSession, collectionId)
+        startAt: Long = 0L,
+    ) = playQueueImpl(songs, index, radio, radarSession, collectionId, startAt)
     internal fun playPersonalRadar(
         plugin: Plugin, songs: List<Song>, startIndex: Int = 0,
         loadedPage: Int = 1, hasMore: Boolean = true, shuffle: Boolean = false,
@@ -457,7 +461,8 @@ class MainActivity : ComponentActivity() {
         shuffle: Boolean = false,
         startIndex: Int = 0,
         collectionId: String = "",
-    ) = playCollectionImpl(songs, shuffle, startIndex, collectionId)
+        resume: Boolean = false,
+    ) = playCollectionImpl(songs, shuffle, startIndex, collectionId, resume)
     internal fun playSingle(song: Song) = playSingleImpl(song)
     internal fun playAlternateSource(
         original: Song, candidateSong: Song, matchesRecording: Boolean = false,

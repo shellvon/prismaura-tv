@@ -23,6 +23,7 @@ import tv.prism.library.Song
 import tv.prism.lyrics.LyricCalibration
 import tv.prism.lyrics.LyricStatus
 import tv.prism.playback.ActiveQueue
+import tv.prism.playback.isTemporaryNetworkFailure
 import tv.prism.playback.PersonalRadarSession
 import tv.prism.playback.PlaybackMode
 import tv.prism.playback.PlaybackPhase
@@ -130,8 +131,10 @@ internal fun MainActivity.playQueueImpl(
     radio: Boolean = false,
     radarSession: PersonalRadarSession? = null,
     collectionId: String = "",
+    startAt: Long = 0L,
 ) {
     if (songs.isEmpty()) return
+    saveCollectionProgress()
     bumpPlaybackIntent()
     if (!radio) leaveRadio()
     if (radarSession == null || radio) leavePersonalRadar()
@@ -153,7 +156,7 @@ internal fun MainActivity.playQueueImpl(
         collectionContextId = collectionId,
     )
     syncSessionQueueState()
-    playAt(index, restart = true)
+    playAt(index, restart = true, startAt = startAt)
 }
 
 internal fun MainActivity.playPersonalRadarImpl(
@@ -187,21 +190,25 @@ internal fun MainActivity.playCollectionImpl(
     shuffle: Boolean = false,
     startIndex: Int = 0,
     collectionId: String = "",
+    resume: Boolean = false,
 ) {
     if (songs.isEmpty()) return
+    if (resume && collectionId == ActiveQueue.collectionId) saveCollectionProgress()
+    val progress = if (resume && !shuffle) collectionProgress.resolve(collectionId, songs) else null
     bumpPlaybackIntent()
     updatePreference("mode", (if (shuffle) PlaybackMode.SHUFFLE else PlaybackMode.SEQUENTIAL).id)
     val index = if (shuffle) songs.indices.random() else startIndex.coerceIn(0, songs.lastIndex)
-    playQueue(songs, index = index, collectionId = collectionId)
+    playQueue(songs, index = progress?.index ?: index, collectionId = collectionId, startAt = progress?.positionMs ?: 0L)
 }
 
 /* A single pick joins the listening context instead of replacing it: insert right after
    the current track and play it, so 上一首 is still what you were hearing. */
 internal fun MainActivity.playSingleImpl(song: Song) {
+    saveCollectionProgress()
     bumpPlaybackIntent()
     leaveRadio()
     leavePersonalRadar()
-    ActiveQueue.collectionId = ""
+    ActiveQueue.setCollection("")
     if (queue.isEmpty()) { playQueue(listOf(song)); return }
     playAt(ActiveQueue.placeForImmediatePlayback(song))
 }
@@ -265,7 +272,7 @@ internal fun MainActivity.playAlternateSourceImpl(
         }
         else -> {
             leaveRadio()
-            ActiveQueue.collectionId = ""
+            ActiveQueue.setCollection("")
             ActiveQueue.placeForImmediatePlayback(original)
         }
     }
@@ -281,6 +288,7 @@ internal fun MainActivity.playAlternateSourceImpl(
 }
 
 internal fun MainActivity.enqueueSongImpl(song: Song, next: Boolean) {
+    saveCollectionProgress()
     if (!ActiveQueue.enqueue(song, next)) {
         status = "这首歌已是当前曲目"
         return
@@ -293,6 +301,7 @@ internal fun MainActivity.enqueueSongImpl(song: Song, next: Boolean) {
 
 internal fun MainActivity.removeQueueItemImpl(index: Int) {
     if (index !in queue.indices) return
+    saveCollectionProgress()
     val removedEntryId = ActiveQueue.entryIdAt(index)
     clearPreload()
     val autoplay = controller?.playWhenReady == true
@@ -374,6 +383,7 @@ internal fun MainActivity.playAtImpl(
 ) {
     val song = queue.getOrNull(index) ?: return
     val player = controller ?: run { reportPlayback("播放器未连接"); return }
+    if (allowAutoSkip) launchRetryUntil = 0L
     suppressLaunchAutoSkip = autoplay && !allowAutoSkip
     if (autoplay && activeMv != null) {
         activeMv = null
@@ -400,6 +410,7 @@ internal fun MainActivity.playAtImpl(
                 player.play()
                 playbackState = player.playbackState
                 playbackPhase = if (playbackState == Player.STATE_READY) PlaybackPhase.Ready else PlaybackPhase.Buffering
+                saveReadyResume()
                 if (openPlayer) playerOpen = true
                 reportPlayback("正在播放：${song.title}")
                 lifecycleScope.launch { runCatching { library.record(song) } }
@@ -416,8 +427,8 @@ internal fun MainActivity.playAtImpl(
             return
         }
     }
-    if (ActiveQueue.collectionId.isNotBlank() && index in queue.indices) {
-        collectionProgress.record(ActiveQueue.collectionId, song.key, index, startAt)
+    ActiveQueue.collectionIndex(index)?.let { slot ->
+        collectionProgress.record(ActiveQueue.collectionId, song.key, slot, startAt)
     }
     /* A manual pick starts a fresh pass; an automatic skip is part of the current one. */
     if (!autoSkip) { failedSongs.clear(); autoSkipToken++; autoSkipJob?.cancel(); autoSkipJob = null }
@@ -555,7 +566,7 @@ internal fun MainActivity.playAtImpl(
             pinnedCounts = pinnedSources.pluginCounts(),
             searchLatencies = searchSession.latenciesSnapshot(),
             onPrimaryExhausted = {
-                if (usingPinned) pinnedSources.unpin(song.key)
+                if (usingPinned && !networkDisconnected()) pinnedSources.unpin(song.key)
             },
         )
         val canPin = (sourceSong == null || pinSource) && !ephemeralAudition
@@ -565,6 +576,8 @@ internal fun MainActivity.playAtImpl(
             pinOnReady = canPin,
             preserveBetterLyrics = preserveBetterLyrics,
         ) {
+            if (suppressLaunchAutoSkip && (sources.primaryNetworkFailure || networkDisconnected()) &&
+                waitForLaunchNetwork(song, startAt)) return@PlaybackRecovery
             advanceAfterFailure(song, sources.terminalFailureMessage(if (ephemeralAudition) "所选音源暂不可播放" else "未找到可播放的同版本"), autoplay && !ephemeralAudition)
         }
         recovery = pass
@@ -602,7 +615,7 @@ internal fun MainActivity.playAtImpl(
                     withTimeoutOrNull(SourceRecovery.PRIMARY_RESOLVE_MS) {
                         plugins.mediaSource(plugin, streamSong, tier)
                     } ?: run {
-                        val timeoutErr = IllegalStateException("获取播放地址超时")
+                        val timeoutErr = java.net.SocketTimeoutException("获取播放地址超时")
                         failure = timeoutErr
                         lastError = timeoutErr
                         null
@@ -629,7 +642,7 @@ internal fun MainActivity.playAtImpl(
                    is the plugin saying it does not serve this tier. */
                 if (failure == null) unsupported += tier
             }
-            val result = resolved ?: throw IllegalStateException(protectionFailure?.let { "$it；其余音质未能播放" } ?: lastError?.message ?: "插件未返回有效播放地址")
+            val result = resolved ?: throw IllegalStateException(protectionFailure?.let { "$it；其余音质未能播放" } ?: lastError?.message ?: "插件未返回有效播放地址", lastError)
             val actualTier = result.optString("quality").ifBlank { resolvedTier }
             val wantPlay = resolvePlayIntent.consume(resolveToken, fallback = autoplay) && activeMv == null
             playingQuality = actualTier
@@ -652,22 +665,18 @@ internal fun MainActivity.playAtImpl(
             }
             ActiveQueue.source = PlayingSource(song.key, streamSong, pinEligible = pinEligible)
             loadLyrics(plugin, streamSong, keepExistingIfBetter = preserveBetterLyrics)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            if (!currentCoroutineContext().isActive) throw e
-            val wantPlay = resolvePlayIntent.consume(resolveToken, fallback = autoplay)
-            if (usingPinned) {
-                pinnedSources.unpin(song.key)
-                ActiveQueue.source = null
-                playAt(index, openPlayer = false, autoplay = wantPlay, startAt = positionMs, autoSkip = autoSkip, restart = true, allowAutoSkip = allowAutoSkip)
-                return@launch
-            }
-            advanceAfterFailure(song, e.message ?: "插件没有返回播放地址", wantPlay)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException && !currentCoroutineContext().isActive) throw e
             val wantPlay = resolvePlayIntent.consume(resolveToken, fallback = autoplay)
+            val temporary = e.isTemporaryNetworkFailure() || networkDisconnected()
+            if (temporary && wantPlay && suppressLaunchAutoSkip && waitForLaunchNetwork(song, positionMs)) return@launch
             if (usingPinned) {
-                pinnedSources.unpin(song.key)
+                if (!temporary) pinnedSources.unpin(song.key)
                 ActiveQueue.source = null
-                playAt(index, openPlayer = false, autoplay = wantPlay, startAt = positionMs, autoSkip = autoSkip, restart = true, allowAutoSkip = allowAutoSkip)
+                playAt(
+                    index, openPlayer = false, autoplay = wantPlay, startAt = positionMs, autoSkip = autoSkip,
+                    restart = true, sourceSong = song, allowAutoSkip = allowAutoSkip,
+                )
                 return@launch
             }
             advanceAfterFailure(song, e.message ?: "插件没有返回播放地址", wantPlay)
@@ -863,6 +872,16 @@ internal fun MainActivity.updatePendingResolveIntent(wantPlay: Boolean): Boolean
         return true
     }
     if (!resolvePlayIntent.active) return false
+    if (!wantPlay && playbackPhase == PlaybackPhase.WaitingForNetwork) {
+        resolving?.cancel()
+        resolvePlayIntent.clear()
+        launchRetryUntil = 0L
+        suppressLaunchAutoSkip = false
+        playbackPhase = PlaybackPhase.Idle
+        controller?.pause()
+        reportPlayback("已暂停")
+        return true
+    }
     resolvePlayIntent.setIntent(wantPlay)
     val title = queue.getOrNull(queueIndex)?.title.orEmpty()
     if (!wantPlay) {

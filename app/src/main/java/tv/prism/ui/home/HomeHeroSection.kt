@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import java.util.Locale
+import tv.prism.playback.PlaybackPhase
 import tv.prism.library.Song
 import tv.prism.ui.LocalPrismViewport
 import tv.prism.ui.PrismShellChromeMode
@@ -181,7 +182,7 @@ internal fun HomeHeroSection(
     modifier: Modifier = Modifier,
     playerButtonAnchor: FocusAnchor? = null,
     isSparse: Boolean = false,
-    playbackFailed: Boolean = false,
+    phase: PlaybackPhase = PlaybackPhase.Idle,
     onPrevious: (() -> Unit)? = null,
     onNext: (() -> Unit)? = null,
     onOpenPlayer: ((FocusRequester?) -> Unit)? = null,
@@ -263,9 +264,10 @@ internal fun HomeHeroSection(
         else -> 21.dp
     }
     val primaryDiscoverOnly = song == null && hasSources && !hasSearchSources && onDiscover != null
+    val replay = phase == PlaybackPhase.Failed || phase == PlaybackPhase.Finished
     val primaryActionDesc = when {
         song != null && playing -> "暂停 ${song.title}"
-        song != null && playbackFailed -> "重新播放 ${song.title}"
+        song != null && replay -> "重新播放 ${song.title}"
         song != null -> "继续播放 ${song.title}"
         primaryDiscoverOnly -> "发现音乐"
         hasSources -> "搜索音乐"
@@ -296,7 +298,7 @@ internal fun HomeHeroSection(
                 HeroEyebrowRow(
                     playing = playing,
                     radioActive = radioActive,
-                    playbackFailed = playbackFailed,
+                    phase = phase,
                     resumePositionMs = resumePositionMs,
                     sessionRestored = sessionRestored,
                     compact = isCompact,
@@ -547,7 +549,7 @@ internal fun HomeHeroSection(
                             HeroButtonSlot.Orb -> HeroOrbButton(
                                 icon = when {
                                     playing -> "pause"
-                                    playbackFailed -> "refresh"
+                                    replay -> "refresh"
                                     else -> "play"
                                 },
                                 description = primaryActionDesc,
@@ -793,13 +795,15 @@ internal fun formatHeroResumeClock(ms: Long): String {
 private fun HeroEyebrowRow(
     playing: Boolean,
     radioActive: Boolean,
-    playbackFailed: Boolean,
+    phase: PlaybackPhase,
     resumePositionMs: Long,
     sessionRestored: Boolean,
     compact: Boolean,
 ) {
     val c = LocalPrismColors.current
+    val playbackFailed = phase == PlaybackPhase.Failed
     val statusText = when {
+        phase == PlaybackPhase.Finished || phase == PlaybackPhase.WaitingForNetwork -> phase.message
         playbackFailed -> "播放中断"
         playing && radioActive -> "极光电台 · 正在播放"
         playing -> "正在播放"

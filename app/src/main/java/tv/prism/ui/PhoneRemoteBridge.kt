@@ -18,6 +18,7 @@ import tv.prism.remote.PhoneRemoteCommands
 import tv.prism.remote.RemoteSessionHandlers
 import tv.prism.sources.Plugin
 import tv.prism.sources.subjectPage
+import tv.prism.playSubjectCollection
 import tv.prism.sources.accountFeedRevision
 import tv.prism.sources.accountFeedSessionRevision
 import tv.prism.sources.fetchAccountFeed
@@ -352,6 +353,11 @@ internal fun MainActivity.openPhoneRemoteHub(
                 },
                 playSingle = { song -> playSingle(song) },
                 playCollection = { songs, shuffle -> playCollection(songs, shuffle = shuffle) },
+                playSubject = { plugin, kind, item, page, shuffle ->
+                    val id = if (shuffle || kind == "artist") "" else "$kind:${plugin.id}:${item.optString("id").ifBlank { page.title }}"
+                    playSubjectCollection(plugin, kind, item, page.songs, page.page, page.hasMore,
+                        shuffle = shuffle, collectionId = id, partial = page.truncated)
+                },
                 enqueueSong = { song, next ->
                     val alreadyCurrent = queue.getOrNull(queueIndex)?.key == song.key
                     enqueueSong(song, next)

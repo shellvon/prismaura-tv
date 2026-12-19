@@ -200,6 +200,7 @@ internal fun MainActivity.enqueuePartySongImpl(song: Song, next: Boolean, guest:
         }
         anchor
     } else null
+    saveCollectionProgress()
     val target = ActiveQueue.enqueueEntry(
         song,
         next,

@@ -475,6 +475,7 @@ internal fun MainActivity.AlbumOrSheetDetailView(
                                 playBrowseCollectionAndFill(
                                     shuffle = false,
                                     startIndex = detailResumeIndex,
+                                    resume = true,
                                     collectionId = detailCollectionId,
                                 )
                             },

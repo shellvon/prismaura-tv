@@ -12,6 +12,7 @@ internal enum class PlaybackPhase(
 ) {
     Idle,
     Connecting("正在连接播放器…", loading = true),
+    WaitingForNetwork("等待网络恢复…", loading = true),
     Resolving("正在解析音源…", loading = true),
     Buffering("正在缓冲…", loading = true),
     Switching("正在尝试其他音质或音源…", loading = true),

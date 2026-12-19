@@ -99,7 +99,7 @@ internal fun shouldCollapseChromeForIme(viewport: PrismViewport): Boolean =
 
 private fun roomMiniPlaybackStatus(phase: PlaybackPhase): String = when {
     phase == PlaybackPhase.Failed -> "播放中断"
-    phase == PlaybackPhase.Finished -> "队列已播完"
+    phase == PlaybackPhase.WaitingForNetwork -> phase.message
     phase.holdControls -> phase.message
     else -> ""
 }

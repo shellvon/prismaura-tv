@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import tv.prism.playback.PlaybackPhase
 import tv.prism.library.LibraryState
 import tv.prism.library.Song
 import tv.prism.ui.LocalPrismViewport
@@ -87,7 +88,7 @@ internal data class HomePageState(
     val radioActive: Boolean,
     val radioLoading: Boolean,
     val radioStatus: String,
-    val playbackFailed: Boolean = false,
+    val phase: PlaybackPhase = PlaybackPhase.Idle,
     val resumePositionMs: Long,
     val canOpenArtist: Boolean = false,
     val sessionRestored: Boolean = false,
@@ -526,7 +527,7 @@ internal fun HomePage(
         HomeHeroSection(
             song = state.song,
             playing = state.playing,
-            playbackFailed = state.playbackFailed,
+            phase = state.phase,
             resumePositionMs = state.resumePositionMs,
             radioActive = state.radioActive,
             hasSources = state.hasActiveSources,

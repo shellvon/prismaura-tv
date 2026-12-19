@@ -53,7 +53,10 @@ internal object ActiveQueue {
     var songs: List<Song>
         get() = entries
         set(value) {
-            if (value.isEmpty()) preloadedNext = null
+            if (value.isEmpty()) {
+                preloadedNext = null
+                setCollection("")
+            }
             val nextIds = deriveEntryIds(value)
             entryIds = nextIds
             order = order.updated(value.map { it.key }, nextIds)
@@ -67,7 +70,40 @@ internal object ActiveQueue {
     var index by mutableIntStateOf(-1)
     var radio by mutableStateOf(false)
     var personalRadar by mutableStateOf<PersonalRadarSession?>(null)
+    // A queue edit can shift slots or insert unrelated songs. Keep the original immutable
+    // entry IDs so even two occurrences of the same song retain their own collection index.
+    private var originalSlots: List<String>? = null
     var collectionId by mutableStateOf("")
+        private set
+
+    fun setCollection(id: String) {
+        originalSlots = null
+        collectionId = id
+        collectionComplete = true
+    }
+
+    fun extendCollection(merged: List<Song>) {
+        val priorSize = entries.size
+        songs = merged
+        // Background pages belong to the collection even if the listener edited the queue.
+        originalSlots = originalSlots?.let { it + entryIds.drop(priorSize) }
+    }
+
+    private fun beforeQueueEdit() {
+        if (collectionId.isNotBlank() && originalSlots == null) originalSlots = entryIds
+    }
+
+    fun collectionIndex(queueIndex: Int): Int? {
+        if (collectionId.isBlank()) return null
+        val slots = originalSlots ?: return queueIndex
+        val id = entryIdAt(queueIndex) ?: return null
+        return slots.indexOf(id).takeIf { it >= 0 }
+    }
+
+    val intactCollection get() = collectionComplete && originalSlots == null
+
+    // Finishing a bounded prefix must not clear the full playlist's listening position.
+    var collectionComplete = true
     var listenKey = ""
     var listenMs = 0L
     var listenCounted = false
@@ -101,7 +137,7 @@ internal object ActiveQueue {
         preloadedNext = null
         radio = radioMode
         personalRadar = if (radioMode) null else radarSession
-        collectionId = if (radioMode || radarSession != null) "" else collectionContextId
+        setCollection(if (radioMode || radarSession != null) "" else collectionContextId)
         val nextIds = List(items.size) { newEntryId() }
         entryIds = nextIds
         entries = items
@@ -147,6 +183,7 @@ internal object ActiveQueue {
         if (promoteIndex != null) {
             require(next && promoteIndex in upcomingSet && entries[promoteIndex].key == song.key)
         }
+        beforeQueueEdit()
         val nextEntries = ArrayList<Song>(entries.size + 1)
         val nextIds = ArrayList<String>(entries.size + 1)
         var removedBeforeCurrent = 0
@@ -186,6 +223,7 @@ internal object ActiveQueue {
 
     fun removeAt(removeIndex: Int) {
         if (removeIndex !in entries.indices) return
+        beforeQueueEdit()
         val nextEntries = entries.toMutableList().also { it.removeAt(removeIndex) }
         val nextIds = entryIds.toMutableList().also {
             if (removeIndex in it.indices) it.removeAt(removeIndex)
@@ -193,6 +231,7 @@ internal object ActiveQueue {
         order = order.removedAt(removeIndex)
         entryIds = nextIds
         entries = nextEntries
+        if (entries.isEmpty()) setCollection("")
     }
 }
 

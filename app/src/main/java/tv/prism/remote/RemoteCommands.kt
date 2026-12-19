@@ -98,6 +98,8 @@ internal class PhoneRemoteCommands(
         val playSingle: (song: Song) -> Unit,
         val playCollection: (songs: List<Song>, shuffle: Boolean) -> Unit,
         val enqueueSong: (song: Song, next: Boolean) -> Boolean,
+        val playSubject: (Plugin, String, JSONObject, AccountSheetPage, Boolean) -> Unit =
+            { _, _, _, page, shuffle -> playCollection(page.songs, shuffle) },
         val playPersonalRadar: (plugin: Plugin, songs: List<Song>, startIndex: Int, loadedPage: Int, hasMore: Boolean, shuffle: Boolean) -> Unit = { _, songs, startIndex, _, _, shuffle ->
             if (shuffle || startIndex <= 0) playCollection(songs, shuffle) else playSingle(songs[startIndex])
         },
@@ -471,8 +473,19 @@ internal class PhoneRemoteCommands(
                     .put("message", if (shuffle) "已开始随机播放私人雷达" else "已开始播放私人雷达（自动续曲）")
                     .toString()
             }
-            feeds.playCollection(entry.songs, shuffle)
-            return JSONObject().put("ok", true).put("message", if (shuffle) "已开始随机播放" else "已开始播放全部").toString()
+            if (entry.sourceRawItem != null) {
+                val page = AccountSheetPage(
+                    entry.title, entry.subtitle, entry.artwork, entry.songs, entry.loadedPage,
+                    hasMore = entry.hasMore, truncated = entry.partial, total = entry.total,
+                )
+                feeds.playSubject(plugin, entry.subjectKind, entry.sourceRawItem, page, shuffle)
+            } else feeds.playCollection(entry.songs, shuffle)
+            val message = when {
+                entry.hasMore || entry.partial -> "已加入 ${entry.songs.size} 首" + if (shuffle) " · 随机播放" else ""
+                shuffle -> "已开始随机播放"
+                else -> "已开始播放全部"
+            }
+            return JSONObject().put("ok", true).put("message", message).toString()
         }
         val index = payload.optInt("index", -1)
         val song = entry.songs.getOrNull(index) ?: return feedError("歌曲已失效，请刷新")

@@ -21,6 +21,7 @@ import tv.prism.library.Song
 import tv.prism.lyrics.LyricCalibration
 import tv.prism.lyrics.LyricStatus
 import tv.prism.playback.ActiveQueue
+import tv.prism.playback.isTemporaryNetworkFailure
 import tv.prism.playback.PlaybackMode
 import tv.prism.playback.PlaybackPhase
 import tv.prism.playback.PlayingSource
@@ -233,6 +234,7 @@ internal fun MainActivity.finishCurrentTrack() {
             playbackPhase = PlaybackPhase.Finished
             controller?.pause()
             playing = false
+            saveResumeIfActive()
             reportPlayback(PlaybackPhase.Finished.message)
         }
         else -> step(1) // Shuffle wraps within the current random order.
@@ -381,6 +383,8 @@ internal fun MainActivity.handleStreamError(id: String, error: PlaybackException
     val original = queue.getOrNull(queueIndex) ?: return
     val streamSong = playbackSong() ?: original
     val wasPlaying = player.playWhenReady
+    if (suppressLaunchAutoSkip && wasPlaying && original.pluginId != "local" && error.isTemporaryNetworkFailure() &&
+        waitForLaunchNetwork(original, at)) return
     // Refresh an expired URL once before the usual failure recovery.
     if (recovery == null && httpCode in setOf("403", "404", "410") && original.pluginId != "local" &&
         remintKey != original.key) {
@@ -445,7 +449,6 @@ internal fun MainActivity.handleStreamError(id: String, error: PlaybackException
                     it.first == original.key && (it.second.allowCrossSource || !autoSourceFallback) && it.second.allowCrossSource
                 }?.second
             } else null
-            if (existing == null && remembered == null && stalePinned && remainingLowerTiers.isEmpty()) pinnedSources.unpin(original.key)
             val sources = existing?.sources ?: remembered ?: SourceRecovery(
                 plugins = plugins,
                 original = original,
@@ -457,7 +460,7 @@ internal fun MainActivity.handleStreamError(id: String, error: PlaybackException
                 pinnedCounts = pinnedSources.pluginCounts(),
                 searchLatencies = searchSession.latenciesSnapshot(),
                 onPrimaryExhausted = {
-                    if (stalePinned) pinnedSources.unpin(original.key)
+                    if (stalePinned && !networkDisconnected()) pinnedSources.unpin(original.key)
                 },
             )
             recoveryMemory = null
@@ -483,7 +486,6 @@ internal fun MainActivity.handleStreamError(id: String, error: PlaybackException
             recoveryMemory?.takeIf { it.first == original.key && !it.second.allowCrossSource }?.second
         } else null
         if (existingSame != null || rememberedSame != null || remainingLowerTiers.isNotEmpty() || stalePinned) {
-            if (existingSame == null && rememberedSame == null && stalePinned && remainingLowerTiers.isEmpty()) pinnedSources.unpin(original.key)
             val sources = existingSame?.sources ?: rememberedSame ?: SourceRecovery(
                 plugins = plugins,
                 original = original,
@@ -493,7 +495,7 @@ internal fun MainActivity.handleStreamError(id: String, error: PlaybackException
                 initialTiers = remainingLowerTiers,
                 fallbackToOriginal = stalePinned,
                 onPrimaryExhausted = {
-                    if (stalePinned) pinnedSources.unpin(original.key)
+                    if (stalePinned && !networkDisconnected()) pinnedSources.unpin(original.key)
                 },
             )
             recoveryMemory = null
@@ -550,7 +552,7 @@ internal fun MainActivity.continueRecoveryImpl(pass: PlaybackRecovery, startAt: 
                         if (pass.autoplay && activeMv == null) player.play()
                         val duration = withTimeoutOrNull(SourceRecovery.PREPARE_MS) { ready.await() }
                         if (duration == null) {
-                            preparationFailure = IllegalStateException("音频加载超时")
+                            preparationFailure = java.net.SocketTimeoutException("音频加载超时")
                         } else {
                             val actualSeconds = if (duration > 0) duration / 1000.0 else 0.0
                             val ephemeralAudition = !pass.pinOnReady &&
@@ -584,11 +586,14 @@ internal fun MainActivity.continueRecoveryImpl(pass: PlaybackRecovery, startAt: 
                         playbackPhase = PlaybackPhase.Ready
                         loadedKey = original.key
                         saveReadyResume()
-                        ActiveQueue.source = PlayingSource(original.key, stream.song, pinEligible = pass.pinOnReady)
-                        if (stream.song.key == original.key) {
-                            pinnedSources.unpin(original.key)
-                        } else if (pass.pinOnReady && sameRecording(original, stream.song)) {
-                            pinnedSources.pin(original.key, stream.song)
+                        val preservePin = pass.sources.primary.key != original.key &&
+                            (pass.sources.primaryNetworkFailure || networkDisconnected())
+                        ActiveQueue.source = PlayingSource(original.key, stream.song, pinEligible = pass.pinOnReady && !preservePin)
+                        if (!preservePin) {
+                            if (stream.song.key == original.key) pinnedSources.unpin(original.key)
+                            else if (pass.pinOnReady && sameRecording(original, stream.song)) {
+                                pinnedSources.pin(original.key, stream.song)
+                            }
                         }
                         playingQuality = stream.source.optString("quality").ifBlank { stream.quality }
                         playingRequestedTier = stream.quality

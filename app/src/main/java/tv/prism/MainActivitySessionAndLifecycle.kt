@@ -119,6 +119,8 @@ internal fun MainActivity.createPlayerListener(): Player.Listener = object : Pla
     }
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         playing = playWhenReady
+        if (!playWhenReady && playbackPhase == PlaybackPhase.Ready && ActiveQueue.isActiveHost(hostId) &&
+            ActiveQueue.collectionId.isNotBlank()) saveCollectionProgress()
     }
     override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
         applySuppressionReason(playbackSuppressionReason)
@@ -283,6 +285,7 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
                 if (queue.isEmpty() && saved != null) {
                     queue = saved.songs
                     queueIndex = saved.index
+                    ActiveQueue.setCollection(saved.collectionId)
                     ActiveQueue.radio = saved.radio
                     ActiveQueue.radioRecent = saved.radioRecent
                     pendingRadarRestore = if (saved.radio) null else saved.personalRadar
@@ -497,13 +500,7 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
             val at = resumePending
             if (at >= 0 && queue.isNotEmpty()) {
                 resumePending = -1
-                playAt(
-                    queueIndex,
-                    openPlayer = false,
-                    autoplay = shouldAutoResumeOnLaunch(retryPlayback, autoResume, activeMv != null),
-                    startAt = at,
-                    allowAutoSkip = retryPlayback,
-                )
+                restorePlayback(at, retryPlayback)
             } else if (retryPlayback && queue.isNotEmpty()) {
                 playAt(queueIndex, openPlayer = false, startAt = positionMs, sourceSong = ephemeralSourceOverride())
             }
@@ -522,6 +519,7 @@ internal fun MainActivity.pauseSessionOnStop() {
     playerScreenOff = false
     screenOffSettled = true
     wakeKeys.clear()
+    if (playbackPhase == PlaybackPhase.WaitingForNetwork) updatePendingResolveIntent(false)
     saveResumeIfActive()
     if (!phoneSessions.keepAliveForLocalBrowser) closePhoneSessions()
 }

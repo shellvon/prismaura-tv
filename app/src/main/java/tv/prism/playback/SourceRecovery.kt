@@ -1,6 +1,7 @@
 package tv.prism.playback
 
 import android.net.Uri
+import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -143,6 +144,18 @@ internal fun rankAlternatePlugins(
     ).map { it.value }
 }
 
+// The plugin process sometimes forwards a network exception as plain text.
+internal fun Throwable.isTemporaryNetworkFailure(): Boolean = generateSequence(this) { it.cause }.take(8).any {
+    it is java.net.UnknownHostException || it is java.net.ConnectException ||
+        it is java.net.SocketTimeoutException || it is java.net.NoRouteToHostException ||
+        it is TimeoutCancellationException ||
+        (it is PlaybackException && (it.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            it.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)) || it.message?.let { text ->
+            text.contains("Unable to resolve host", true) || text.contains("UnknownHostException", true) ||
+                text.contains("Network is unreachable", true) || text.contains("SocketTimeoutException", true)
+        } == true
+}
+
 /**
  * One track's finite recovery pass.
  *
@@ -228,6 +241,8 @@ internal class SourceRecovery(
     val unsupported = mutableMapOf<String, Set<String>>()
     var protectionFailure: String? = null
         private set
+    @Volatile var primaryNetworkFailure = false
+        private set
     var failureDetail: String? = null
         private set
     val triedCrossSource: Boolean
@@ -271,7 +286,7 @@ internal class SourceRecovery(
                 true
             }
         }
-        if (fire) onPrimaryExhausted?.invoke()
+        if (fire && !primaryNetworkFailure) onPrimaryExhausted?.invoke()
     }
 
     private fun primaryHasMore(): Boolean = synchronized(lock) {
@@ -288,6 +303,7 @@ internal class SourceRecovery(
 
     fun failed(error: Throwable? = null) {
         val activeSong = current?.song ?: primary
+        if (activeSong.key == primary.key && error?.isTemporaryNetworkFailure() == true) primaryNetworkFailure = true
         recordFailure(activeSong.pluginId, error?.message)
         val drmMessage = drmErrorMessageOrNull(error)
         if (drmMessage != null) {
@@ -421,6 +437,7 @@ internal class SourceRecovery(
             recordProtection(e.message)
             return null
         } catch (_: TimeoutCancellationException) {
+            if (target.key == primary.key) primaryNetworkFailure = true
             recordFailure(owner.id, "获取播放地址超时")
             return null
         } catch (e: CancellationException) {
@@ -428,6 +445,7 @@ internal class SourceRecovery(
             recordFailure(owner.id, e.message)
             return null
         } catch (e: Exception) {
+            if (target.key == primary.key && e.isTemporaryNetworkFailure()) primaryNetworkFailure = true
             recordFailure(owner.id, e.message)
             return null
         }

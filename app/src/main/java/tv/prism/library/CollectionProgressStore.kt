@@ -13,7 +13,7 @@ import org.json.JSONObject
  * - Stores only the last played song identity + index + position per collectionId (capped at 64 collections).
  * - Resolves safely across track deletions, reorders, and duplicate tracks without making network calls.
  * - Never auto-resumes on page entry; UI only offers an explicit "继续播放 · 第 N 首" action when a valid
- *   non-first track cursor exists.
+ *   track cursor exists.
  */
 data class CollectionProgress(
     val songKey: String,
@@ -64,6 +64,9 @@ internal class CollectionProgressStore private constructor(
         }
     }
 
+    private fun visible(index: Int, size: Int, positionMs: Long): Boolean =
+        positionMs > 0L || (index > 0 && size >= MIN_COLLECTION_SIZE)
+
     fun record(collectionId: String, songKey: String, index: Int, positionMs: Long = 0L) {
         val cleanId = collectionId.trim()
         val cleanKey = songKey.trim()
@@ -74,11 +77,14 @@ internal class CollectionProgressStore private constructor(
             positionMs = positionMs.coerceAtLeast(0L),
             updatedAtMs = System.currentTimeMillis(),
         )
+        val headerChanged: Boolean
         val serialized = synchronized(lock) {
             val prev = entries[cleanId]
-            if (prev != null && prev.songKey == next.songKey && prev.index == next.index) {
-                return
-            }
+            val sameTrack = prev != null && prev.songKey == next.songKey && prev.index == next.index
+            if (sameTrack && prev?.positionMs == next.positionMs) return
+            // The smallest possible collection containing this slot covers short playlists too.
+            headerChanged = !sameTrack || visible(index, index + 1, prev.positionMs) !=
+                visible(index, index + 1, next.positionMs)
             entries.remove(cleanId)
             entries[cleanId] = next
             while (entries.size > MAX_COLLECTIONS) {
@@ -88,23 +94,29 @@ internal class CollectionProgressStore private constructor(
             toJsonLocked().toString()
         }
         prefs?.edit { putString(KEY_ENTRIES, serialized) }
-        revision++
+        // Position ticks must persist without invalidating every open collection header.
+        if (headerChanged) revision++
     }
 
     /**
      * Resolves a safe resumable track index for [collectionId] within [songs]:
-     * - Requires at least 3 tracks and a saved target beyond track #0 (index > 0).
+     * - The first track is only resumable when it has a nonzero position.
      * - Prefers exact (index, songKey) match so duplicate songs resume at the exact occurrence.
-     * - Falls back to first matching songKey after playlist reordering.
+     * - Only relocate by key when the match after reordering is unambiguous.
      * - Returns null if the saved song was removed from the collection.
      */
-    fun resolveIndex(collectionId: String, songs: List<Song>): Int? {
+    fun resolveIndex(collectionId: String, songs: List<Song>): Int? = resolve(collectionId, songs)?.index
+
+    fun resolve(collectionId: String, songs: List<Song>): CollectionProgress? {
         val cleanId = collectionId.trim()
-        if (cleanId.isEmpty() || songs.size < MIN_COLLECTION_SIZE) return null
+        if (cleanId.isEmpty() || songs.isEmpty()) return null
         val saved = synchronized(lock) { entries[cleanId] } ?: return null
         val exact = saved.index.takeIf { it in songs.indices && songs[it].key == saved.songKey }
-        val resolved = exact ?: songs.indexOfFirst { it.key == saved.songKey }.takeIf { it >= 0 }
-        return resolved?.takeIf { it > 0 }
+        val index = exact ?: songs.indices.singleOrNull { songs[it].key == saved.songKey } ?: return null
+        val duration = (songs[index].durationSeconds * 1000).toLong()
+        val position = saved.positionMs.takeUnless { duration > 0 && it >= duration } ?: 0L
+        if (!visible(index, songs.size, position)) return null
+        return saved.copy(index = index, positionMs = position)
     }
 
     fun remove(collectionId: String) {

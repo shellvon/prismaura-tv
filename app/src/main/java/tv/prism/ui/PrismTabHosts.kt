@@ -89,7 +89,7 @@ internal fun MainActivity.HomeTabHost(
             openSources = { add -> latestOnOpenSources(add) },
             showGuide = { overlays.guideOpen = true },
             continuePlayback = {
-                if (playing && playbackPhase != PlaybackPhase.Failed) {
+                if ((playing && playbackPhase != PlaybackPhase.Failed) || playbackPhase == PlaybackPhase.WaitingForNetwork) {
                     pausePlayback()
                 } else if (queue.isNotEmpty()) {
                     overlays.playerOrigin = page to (
@@ -129,7 +129,7 @@ internal fun MainActivity.HomeTabHost(
                 queueOpen = true
             },
             togglePlayback = {
-                if (playing && playbackPhase != PlaybackPhase.Failed) {
+                if ((playing && playbackPhase != PlaybackPhase.Failed) || playbackPhase == PlaybackPhase.WaitingForNetwork) {
                     pausePlayback()
                 } else if (queue.isNotEmpty()) {
                     resumePlayback()
@@ -206,7 +206,7 @@ internal fun MainActivity.HomeTabHost(
             hasImportSources = hasImportSources,
             hasQueue = queue.isNotEmpty(),
             song = currentHeroSong,
-            playing = playing &&
+            playing = playbackPhase == PlaybackPhase.WaitingForNetwork || playing &&
                 playbackState != Player.STATE_IDLE &&
                 playbackState != Player.STATE_ENDED &&
                 !playbackFailed,
@@ -214,7 +214,7 @@ internal fun MainActivity.HomeTabHost(
             radioActive = tv.prism.playback.ActiveQueue.radio,
             radioLoading = radioLoading,
             radioStatus = radioStatus,
-            playbackFailed = playbackFailed,
+            phase = playbackPhase,
             resumePositionMs = if (playing || playbackFailed) 0L else positionMs,
             canOpenArtist = canOpenHeroArtist,
             sessionRestored = !playedInSession && !playing && positionMs > 0L,
@@ -555,8 +555,8 @@ internal fun MainActivity.LibraryTabHost(
             LibraryPageActions(
                 playSong = { playSingle(it) },
                 playAll = { playCollection(it) },
-                playCollectionAt = { songs, startIndex, collectionId ->
-                    playCollection(songs, shuffle = false, startIndex = startIndex, collectionId = collectionId)
+                playCollectionAt = { songs, startIndex, collectionId, resume ->
+                    playCollection(songs, shuffle = false, startIndex = startIndex, collectionId = collectionId, resume = resume)
                 },
                 resolveCollectionResume = { collectionId, songs ->
                     val unusedRevision = collectionProgress.revision

@@ -37,6 +37,7 @@ import tv.prism.sources.SyncResult
 import tv.prism.sources.jsonPagedItemKey
 import tv.prism.sources.mergePagedItems
 import tv.prism.sources.subjectPage
+import tv.prism.sources.accountFeedSessionRevision
 
 internal fun MainActivity.searchUsingSourcesImpl(ids: Set<String>) {
     check(!busy) { "请等待当前操作完成后再切换音源" }
@@ -331,16 +332,21 @@ internal fun MainActivity.playBrowseCollectionAndFill(
     shuffle: Boolean = false,
     startIndex: Int = 0,
     collectionId: String = "",
+    resume: Boolean = false,
 ) {
-    val initialSongs = browseSongs.toList()
-    if (initialSongs.isEmpty()) return
-    val item = browseItem
-    val kind = browseKind
-    val startPage = browsePage
-    val hasMore = browseMore
-    val detailGen = browseGeneration
     val plugin = plugins.state.value.plugins.firstOrNull { it.id == browsePluginId }
-    playCollection(initialSongs, shuffle = shuffle, startIndex = startIndex, collectionId = collectionId)
+    playSubjectCollection(plugin, browseKind, browseItem, browseSongs, browsePage, browseMore, shuffle,
+        startIndex = startIndex, collectionId = collectionId, resume = resume, detailGen = browseGeneration, partial = browsePartial)
+}
+
+internal fun MainActivity.playSubjectCollection(
+    plugin: Plugin?, kind: String, item: JSONObject?, songs: List<Song>, startPage: Int, hasMore: Boolean,
+    shuffle: Boolean = false, startIndex: Int = 0, collectionId: String = "", resume: Boolean = false,
+    detailGen: Int? = null, partial: Boolean = false,
+) {
+    if (songs.isEmpty()) return
+    playCollection(songs, shuffle = shuffle, startIndex = startIndex, collectionId = collectionId, resume = resume)
+    ActiveQueue.collectionComplete = !hasMore && !partial
     if (hasMore && item != null && plugin != null) {
         startBrowseQueueBackgroundFill(
             plugin = plugin,
@@ -348,6 +354,7 @@ internal fun MainActivity.playBrowseCollectionAndFill(
             item = item,
             startPage = startPage,
             detailGeneration = detailGen,
+            partial = partial,
         )
     }
 }
@@ -367,41 +374,30 @@ internal fun MainActivity.startBrowseQueueBackgroundFill(
     maxPages: Int = MAX_COLLECT_ALL_BROWSE_PAGES,
     maxSongs: Int = MAX_COLLECT_ALL_BROWSE_SONGS,
     pacingMs: Long = PLAY_ALL_PAGE_PACING_MS,
+    partial: Boolean = false,
 ) {
     browseQueueFillJob?.cancel()
     val intentGen = playbackIntentGeneration
-    val method = when (kind) {
-        "artist" -> "getArtistWorks"
-        "album" -> "getAlbumInfo"
-        else -> "getMusicSheetInfo"
+    val session = plugins.accountFeedSessionRevision(plugin)
+    fun current(): Boolean {
+        if (playbackIntentGeneration != intentGen || queue.isEmpty() || !ActiveQueue.isActiveHost(hostId)) return false
+        val live = plugins.state.value.plugins.firstOrNull { it.id == plugin.id && it.enabled } ?: return false
+        return plugins.accountFeedSessionRevision(live) == session
     }
-    val listKey = if (kind == "artist") "data" else "musicList"
     browseQueueFillJob = lifecycleScope.launch {
         var pageNum = startPage
+        var incomplete = partial
         var hasMore = true
         var pagesFetched = 0
         try {
             while (hasMore && pagesFetched < maxPages && queue.size < maxSongs) {
                 if (pacingMs > 0L) delay(pacingMs)
-                if (playbackIntentGeneration != intentGen || queue.isEmpty()) return@launch
+                if (!current()) return@launch
                 val nextPage = pageNum + 1
-                val loaded = plugins.client.callPage(
-                    plugin = plugin,
-                    method = method,
-                    firstPage = nextPage,
-                    itemsKey = listKey,
-                    priority = CallPriority.BACKGROUND,
-                ) { p ->
-                    val args = JSONArray().put(item).put(p)
-                    if (kind == "artist") args.put("music")
-                    args
-                }
-                if (playbackIntentGeneration != intentGen || queue.isEmpty()) return@launch
-                val result = loaded.response
-                val items = result.optJSONArray(listKey)
-                val count = items?.length() ?: 0
-                val incoming = (0 until minOf(count, 200)).mapNotNull { items?.optJSONObject(it)?.let(plugin::song) }
-                val upstreamHasMore = !result.optBoolean("isEnd", true)
+                val loaded = plugins.client.subjectPage(plugin, kind, item, nextPage, CallPriority.BACKGROUND)
+                if (!current()) return@launch
+                val incoming = loaded.songs
+                val upstreamHasMore = loaded.hasMore
                 val mergedQueue = mergePagedItems(
                     ActiveQueue.songs, incoming, append = true,
                     upstreamHasMore = upstreamHasMore,
@@ -410,9 +406,11 @@ internal fun MainActivity.startBrowseQueueBackgroundFill(
                 pageNum = loaded.number
                 pagesFetched++
                 hasMore = mergedQueue.hasMore
+                incomplete = incomplete || loaded.truncated || mergedQueue.truncated
+                ActiveQueue.collectionComplete = !hasMore && !incomplete
                 if (mergedQueue.added.isNotEmpty()) {
                     val oldSize = ActiveQueue.songs.size
-                    ActiveQueue.songs = mergedQueue.items
+                    ActiveQueue.extendCollection(mergedQueue.items)
                     if (playMode == PlaybackMode.SHUFFLE && !ActiveQueue.radio) {
                         val appendedIndices = (oldSize until ActiveQueue.songs.size).toSet()
                         ActiveQueue.order = ActiveQueue.order.shuffleRange(appendedIndices)
@@ -420,21 +418,16 @@ internal fun MainActivity.startBrowseQueueBackgroundFill(
                     syncSessionQueueState()
                     saveResume()
                 }
-                if (detailGeneration != null && browseGeneration == detailGeneration) {
+                if (detailGeneration != null && browseGeneration == detailGeneration && pageNum > browsePage) {
                     val mergedDetail = mergePagedItems(
                         browseSongs, incoming, append = true,
                         upstreamHasMore = upstreamHasMore,
                         keyOf = { it.key },
                     )
                     if (mergedDetail.added.isNotEmpty()) browseSongs = mergedDetail.items
-                    if (pageNum > browsePage) {
-                        browsePage = pageNum
-                        browseMore = if (mergedDetail.added.isEmpty() && upstreamHasMore && browseJob?.isActive == true) {
-                            browseMore
-                        } else {
-                            mergedDetail.hasMore
-                        }
-                    }
+                    browsePage = pageNum
+                    browseMore = mergedDetail.hasMore
+                    browsePartial = browsePartial || loaded.truncated || mergedDetail.truncated
                 }
             }
         } catch (e: CancellationException) {
@@ -474,18 +467,13 @@ internal fun MainActivity.loadAllBrowseSongsAndRun(
     browseJob = lifecycleScope.launch {
         browseLoading = true
         var accumulated = browseSongs.distinctBy { it.key }
+        // Limit automatic expansion only. Keep every track the user has already loaded.
+        val actionLimit = maxOf(accumulated.size, MAX_COLLECT_ALL_BROWSE_SONGS)
         var pageNum = browsePage
         var hasMore = browseMore
         var pagesFetched = 0
         var failedPartial = false
-        var capped = false
         try {
-            val method = when (kind) {
-                "artist" -> "getArtistWorks"
-                "album" -> "getAlbumInfo"
-                else -> "getMusicSheetInfo"
-            }
-            val listKey = if (kind == "artist") "data" else "musicList"
             while (hasMore && pagesFetched < MAX_COLLECT_ALL_BROWSE_PAGES && accumulated.size < MAX_COLLECT_ALL_BROWSE_SONGS) {
                 if (cancelOnPlaybackChange && playbackIntentGeneration != startPlaybackIntent) return@launch
                 if (pagesFetched > 0) delay(PLAY_ALL_PAGE_PACING_MS)
@@ -493,32 +481,20 @@ internal fun MainActivity.loadAllBrowseSongsAndRun(
                 if (cancelOnPlaybackChange && playbackIntentGeneration != startPlaybackIntent) return@launch
                 status = "正在准备$actionLabel（已加载 ${accumulated.size} 首）…"
                 val nextPage = pageNum + 1
-                val loaded = plugins.client.callPage(plugin, method, nextPage, listKey) { p ->
-                    val args = JSONArray().put(item).put(p)
-                    if (kind == "artist") args.put("music")
-                    args
-                }
+                val loaded = plugins.client.subjectPage(plugin, kind, item, nextPage)
                 if (generation != browseGeneration) return@launch
-                val result = loaded.response
-                val items = result.optJSONArray(listKey)
-                val count = items?.length() ?: 0
-                val incoming = (0 until minOf(count, 200)).mapNotNull { items?.optJSONObject(it)?.let(plugin::song) }
-                val merged = mergePagedItems(
-                    accumulated, incoming, append = true,
-                    upstreamHasMore = !result.optBoolean("isEnd", true),
-                    keyOf = { it.key }, maxItems = MAX_COLLECT_ALL_BROWSE_SONGS,
-                )
+                val merged = mergePagedItems(accumulated, loaded.songs, append = true,
+                    upstreamHasMore = loaded.hasMore, keyOf = { it.key })
+                browsePartial = browsePartial || loaded.truncated || merged.truncated
                 accumulated = merged.items
                 pageNum = loaded.number
                 pagesFetched++
-                if (accumulated.size >= MAX_COLLECT_ALL_BROWSE_SONGS) capped = true
                 hasMore = merged.hasMore
                 browseSongs = accumulated
                 browsePage = pageNum
                 browseMore = hasMore
                 if (cancelOnPlaybackChange && playbackIntentGeneration != startPlaybackIntent) return@launch
             }
-            if (hasMore && !capped) capped = true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -530,11 +506,11 @@ internal fun MainActivity.loadAllBrowseSongsAndRun(
         }
         if (generation != browseGeneration) return@launch
         if (cancelOnPlaybackChange && playbackIntentGeneration != startPlaybackIntent) return@launch
-        val resultSongs = accumulated
+        val resultSongs = accumulated.take(actionLimit)
         status = when {
             resultSongs.isEmpty() -> "暂无可操作歌曲"
             failedPartial -> "后续分页加载中断，已使用已加载的 ${resultSongs.size} 首歌"
-            capped -> "歌曲较多，已使用前 ${resultSongs.size} 首歌"
+            hasMore || browsePartial || resultSongs.size < accumulated.size -> "歌曲较多，已使用前 ${resultSongs.size} 首歌"
             else -> ""
         }
         if (resultSongs.isNotEmpty()) onReady(resultSongs)
@@ -547,33 +523,14 @@ internal fun MainActivity.playRemoteSheetImpl(plugin: Plugin, sheet: JSONObject)
     status = "正在加载「$sheetTitle」…"
     lifecycleScope.launch {
         try {
-            val loaded = plugins.client.callPage(plugin, "getMusicSheetInfo", 1, "musicList") { page ->
-                JSONArray().put(sheet).put(page)
-            }
+            val loaded = plugins.client.subjectPage(plugin, "sheet", sheet, 1)
             if (playbackIntentGeneration != intentGen) return@launch
-            val items = loaded.response.optJSONArray("musicList")
-            val count = items?.length() ?: 0
-            val rawSongs = (0 until minOf(count, 200)).mapNotNull { items?.optJSONObject(it)?.let(plugin::song) }
-            val merged = mergePagedItems(
-                existing = emptyList(),
-                incoming = rawSongs,
-                append = false,
-                upstreamHasMore = !loaded.response.optBoolean("isEnd", true),
-                keyOf = { it.key },
-                maxItems = MAX_COLLECT_ALL_BROWSE_SONGS,
-            )
+            val merged = mergePagedItems(emptyList(), loaded.songs, false, loaded.hasMore, keyOf = { it.key })
             if (merged.items.isEmpty()) {
                 status = "「$sheetTitle」暂无可播放曲目"
             } else {
-                playCollection(merged.items)
-                if (merged.hasMore) {
-                    startBrowseQueueBackgroundFill(
-                        plugin = plugin,
-                        kind = "sheet",
-                        item = sheet,
-                        startPage = loaded.number,
-                    )
-                }
+                playSubjectCollection(plugin, "sheet", sheet, merged.items, loaded.number, merged.hasMore,
+                    collectionId = "sheet:${plugin.id}:${sheet.optString("id").ifBlank { sheetTitle }}", partial = loaded.truncated)
             }
         } catch (e: CancellationException) {
             throw e

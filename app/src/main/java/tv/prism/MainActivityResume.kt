@@ -8,12 +8,23 @@ import tv.prism.playback.PlaybackResume
 /** A track change can happen after onStop. Save the exact queue entry before the next periodic tick. */
 internal fun MainActivity.saveReadyResume() {
     val entry = ActiveQueue.entryIdAt(queueIndex) ?: return
-    if (entry != lastSavedEntryId) saveResumeIfActive()
+    if (entry != lastSavedEntryId || lastSavedFinished) saveResumeIfActive()
 }
 
 internal fun MainActivity.saveResumeIfActive() {
     if (isResumeStoreInitialized && resumeRestoreDone && !exitingAfterResumeSave && ActiveQueue.isActiveHost(hostId)) {
         saveResume()
+    }
+}
+
+internal fun MainActivity.saveCollectionProgress(position: Long? = null) {
+    val id = ActiveQueue.collectionId.takeIf { it.isNotBlank() } ?: return
+    val song = queue.getOrNull(queueIndex) ?: return
+    val slot = ActiveQueue.collectionIndex(queueIndex) ?: return
+    if (playbackPhase == PlaybackPhase.Finished) {
+        if (ActiveQueue.intactCollection) collectionProgress.remove(id)
+    } else {
+        collectionProgress.record(id, song.key, slot, position ?: trustedPosition())
     }
 }
 
@@ -26,10 +37,10 @@ internal fun MainActivity.saveResumeImpl() {
     val recent = ActiveQueue.radioRecent
     val radar = if (radio) null else ActiveQueue.personalRadar
     val order = if (playMode == PlaybackMode.SHUFFLE && !radio) ActiveQueue.order.indices else emptyList()
-    if (ActiveQueue.collectionId.isNotBlank() && index in songs.indices) {
-        collectionProgress.record(ActiveQueue.collectionId, songs[index].key, index, position)
-    }
+    saveCollectionProgress(position)
     lastSavedEntryId = ActiveQueue.entryIdAt(index)
+    lastSavedFinished = playbackPhase == PlaybackPhase.Finished
     resumeStore.enqueueWrite(PlaybackResume(songs, index, position, radio, recent, order,
-        finished = playbackPhase == PlaybackPhase.Finished, personalRadar = radar))
+        finished = lastSavedFinished, personalRadar = radar,
+        collectionId = ActiveQueue.collectionId.takeIf { ActiveQueue.intactCollection }.orEmpty()))
 }
