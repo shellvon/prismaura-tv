@@ -392,10 +392,13 @@ private fun ColumnScope.DiscoverShelvesView(
             }
         }
 
-        fun stepDownFromSpread() {
+        fun focusBelowSpread(fromTags: Boolean = false) {
             focusScope.coroutineContext.cancelChildren()
-            if (showRecommendationShelf && tagBarSelectedFocus.requestIfAttached()) return
-            if (showRecommendationShelf && shellFocus.recommendFirstCardFocus.requestIfAttached()) return
+            // 分类在右侧。向下浏览内容时保留歌单位置，只有空行才直接进入分类。
+            if (showRecommendationShelf && shelfCards.isEmpty()) {
+                if (shellFocus.recommendFirstCardFocus.requestIfAttached()) return
+                if (!fromTags && tagBarSelectedFocus.requestIfAttached()) return
+            }
             val targetRow: Int
             val targetFocus: FocusRequester
             when {
@@ -423,10 +426,17 @@ private fun ColumnScope.DiscoverShelvesView(
             if (runCatching { targetFocus.requestFocus() }.getOrDefault(false)) return
             focusScope.launch {
                 shellFocus.discoverListState.revealFocusRow(targetRow, motion)
-                repeat(6) {
-                    withFrameNanos { }
-                    if (showRecommendationShelf && targetRow == shelfRow && tagBarSelectedFocus.requestIfAttached()) return@launch
-                    if (runCatching { targetFocus.requestFocus() }.getOrDefault(false)) return@launch
+                if (targetRow == shelfRow) {
+                    if (targetFocus.requestAfterScroll {
+                            shellFocus.recommendationRow.scrollToItem(shelfCards.indexOf(targetFocus).coerceAtLeast(0))
+                        }
+                    ) return@launch
+                    if (!fromTags && tagBarSelectedFocus.requestIfAttached()) return@launch
+                } else {
+                    repeat(6) {
+                        withFrameNanos { }
+                        if (runCatching { targetFocus.requestFocus() }.getOrDefault(false)) return@launch
+                    }
                 }
                 shellFocus.miniAnchor.requestIfAttached()
             }
@@ -663,7 +673,7 @@ private fun ColumnScope.DiscoverShelvesView(
                             chartRetryFocus = chartRetryFocus,
                             chartEntryAnchor = if (belowTargetKind == "chart-spread") shellFocus.discoverBelowFocus else null,
                             upFocus = navTabFocus,
-                            onStepDownFromSpread = ::stepDownFromSpread,
+                            onStepDownFromSpread = { focusBelowSpread() },
                             onFocusTracked = { req ->
                                 shellFocus.discoverFocusMemory.value = req to spreadRow
                             },
@@ -713,7 +723,7 @@ private fun ColumnScope.DiscoverShelvesView(
                                 skipLeadingItem = true,
                                 tagBarSelectedFocus = tagBarSelectedFocus,
                                 onUpFromTagBar = ::focusSpreadTop,
-                                onUpFromShelf = ::focusSpreadTop,
+                                onDownFromTagBar = { focusBelowSpread(fromTags = true) },
                                 moreEdges = ::stepDownFromShelfMore,
                                 miniAnchor = shellFocus.miniAnchor,
                             ) {

@@ -684,14 +684,19 @@ internal fun SearchPage(
                             !target.attached
                     ) {
                         focusScope.coroutineContext.cancelChildren()
+                        // 联想区没有懒加载行，空内容时无需等待一个不会挂载的结果节点。
+                        if (suggestionsVisible) {
+                            if (runCatching { focus.mini.requestFocus() }.getOrDefault(false)) {
+                                focus.onFocused(focus.input.requester)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
                         focusScope.launch {
                             val reached =
                                 target.requester.requestAfterScroll {
-                                    if (
-                                        !suggestionsVisible &&
-                                            (displayMusicResults.isNotEmpty() || entities.isNotEmpty())
-                                    )
+                                    if (displayMusicResults.isNotEmpty() || entities.isNotEmpty()) {
                                         focus.list.scrollToItem(0)
+                                    }
                                 }
                             /* 迷你条是这一屏最后的落点，它总在。 */
                             if (

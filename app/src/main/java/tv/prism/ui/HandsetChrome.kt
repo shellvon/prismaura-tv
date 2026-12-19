@@ -699,6 +699,8 @@ internal fun MainActivity.ShellMiniPlayerBar(
     val titleVisualFocused = rememberVisualFocusActive(titleFocused)
 
     fun restoreBodyFocus(): Boolean {
+        fun focusSearchEntry() = shellFocus.searchInputFocus.requestIfAttached() || shellFocus.focusActiveTab("search")
+
         val handled = when {
             page == "search" && !searchSuggestionsVisible -> {
                 val memory = shellFocus.searchFocusMemory.value
@@ -709,7 +711,7 @@ internal fun MainActivity.ShellMiniPlayerBar(
                         if (!requester.requestAfterScroll { shellFocus.searchListState.scrollToItem(index) } &&
                             !shellFocus.searchResultsFocus.requestIfAttached()
                         ) {
-                            shellFocus.searchInputFocus.requestIfAttached()
+                            focusSearchEntry()
                         }
                     }
                     true
@@ -794,8 +796,12 @@ internal fun MainActivity.ShellMiniPlayerBar(
         if (handled) return true
         val mem = shellFocus.bodyFocusMemory.value
         if (mem != null && runCatching { mem.requestFocus() }.getOrDefault(false)) return true
-        val fallback = if (page == "search" && hasSearchResults) shellFocus.searchResultsFocus else entryFocus(page)
-        return fallback?.requestIfAttached() == true
+        if (page == "search") {
+            // 编辑草稿时旧结果仍可能有数据，但结果节点已离开页面。
+            return (!searchSuggestionsVisible && hasSearchResults && shellFocus.searchResultsFocus.requestIfAttached()) ||
+                focusSearchEntry()
+        }
+        return entryFocus(page)?.requestIfAttached() == true
     }
 
     val upRoute = Modifier.onPreviewKeyEvent { event ->

@@ -35,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -54,9 +53,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -69,7 +65,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 import tv.prism.catalog.Discovery
 import tv.prism.sources.Plugin
@@ -170,7 +165,7 @@ internal fun RecommendationShelf(
     skipLeadingItem: Boolean = false,
     tagBarSelectedFocus: FocusAnchor? = null,
     onUpFromTagBar: (() -> Unit)? = null,
-    onUpFromShelf: (() -> Unit)? = null,
+    onDownFromTagBar: () -> Unit,
     moreEdges: (FocusRequester) -> Modifier = { Modifier },
     miniAnchor: FocusAnchor? = null,
     onOpen: (JSONObject) -> Unit,
@@ -180,7 +175,6 @@ internal fun RecommendationShelf(
     val inTouchMode = rememberInTouchMode()
     val latestInTouchMode by rememberUpdatedState(inTouchMode)
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val scope = rememberCoroutineScope()
 
     val shelfItems = remember(recommendations, skipLeadingItem) {
         if (skipLeadingItem) recommendations.drop(1) else recommendations
@@ -287,35 +281,6 @@ internal fun RecommendationShelf(
         }
     }
 
-    val cardPositions = remember { mutableMapOf<Int, LayoutCoordinates>() }
-    val categoryPositions = remember { mutableMapOf<String, LayoutCoordinates>() }
-    fun centerX(coordinates: LayoutCoordinates?): Float? =
-        coordinates?.takeIf { it.isAttached }?.let { it.positionInRoot().x + it.size.width / 2f }
-
-    fun focusShelfFromTagBar(tagKey: String) {
-        scope.launch {
-            if (shelfItems.isEmpty() && recommendationMore) {
-                if (moreFocus.requestAfterScroll { rowState.scrollToItem(0) }) return@launch
-            }
-            if (shelfItems.isEmpty()) {
-                if (!below.requestIfAttached()) miniAnchor?.requestIfAttached()
-                return@launch
-            }
-            val x = centerX(categoryPositions[tagKey])
-            val layout = rowState.layoutInfo
-            val closest = layout.visibleItemsInfo
-                .filter {
-                    it.index in shelfItems.indices &&
-                        it.offset < layout.viewportEndOffset && it.offset + it.size > layout.viewportStartOffset
-                }
-                .mapNotNull { item -> centerX(cardPositions[item.index])?.let { item.index to it } }
-                .minByOrNull { (_, cardX) -> if (x == null) 0f else kotlin.math.abs(cardX - x) }
-                ?.first
-            val target = closest ?: 0
-            cardFocus(shelfItems[target]).requestAfterScroll { rowState.scrollToItem(target) }
-        }
-    }
-
     val upFromTagBarModifier = Modifier.onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp && onUpFromTagBar != null) {
             onUpFromTagBar()
@@ -333,10 +298,7 @@ internal fun RecommendationShelf(
                 return@onPreviewKeyEvent true
             }
         }
-        if (onUpFromShelf != null) {
-            onUpFromShelf()
-            true
-        } else if (onUpFromTagBar != null) {
+        if (onUpFromTagBar != null) {
             onUpFromTagBar()
             true
         } else {
@@ -379,7 +341,6 @@ internal fun RecommendationShelf(
                                 .then(if (isSelectedAnchor && tagBarSelectedFocus != null) Modifier.focusAnchor(tagBarSelectedFocus) else Modifier)
                                 .then(if (isSelectedAnchor && !skipLeadingItem) Modifier.focusAnchor(entry) else Modifier)
                                 .focusAnchor(categoryAnchor(barId))
-                                .onPlaced { categoryPositions[barId] = it }
                                 .then(upFromTagBarModifier)
                                 .focusProperties {
                                     if (onUpFromTagBar == null) this.up = up
@@ -388,7 +349,7 @@ internal fun RecommendationShelf(
                                 }
                                 .onPreviewKeyEvent { event ->
                                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                                        focusShelfFromTagBar(barId)
+                                        onDownFromTagBar()
                                         true
                                     } else {
                                         false
@@ -528,11 +489,9 @@ internal fun RecommendationShelf(
                             }
                             .then(
                                 if (sheet != null) {
-                                    Modifier.onPlaced { cardPositions[index] = it }.then(edges(index))
+                                    edges(index)
                                 } else {
-                                    Modifier
-                                        .onPlaced { cardPositions[index] = it }
-                                        .then(moreEdges(moreFocus))
+                                    moreEdges(moreFocus)
                                         .onPreviewKeyEvent { event ->
                                             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                                                 below.requestIfAttached() || (miniAnchor?.requestIfAttached() == true)

@@ -1513,16 +1513,17 @@ class TvExperienceTest {
                 activity.queueIndex = 0
                 activity.playing = false
                 activity.playbackPhase = PlaybackPhase.Ready
-                activity.page = "home"
+                activity.page = "search"
             }
-            val opener = generateSequence(label("打开正在播放")) { it.parent }.first { it.isClickable }
+            val miniTitle = "打开正在播放 · 返回入口验证"
+            val opener = generateSequence(label(miniTitle)) { it.parent }.first { it.isClickable }
             assertTrue(opener.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             await("player opened") { true.takeIf { activity.playerOpen } }
             label("更多")
             assertTrue(instrumentation.uiAutomation.performGlobalAction(
                 android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
-            label("打开正在播放", focused = true)
+            label(miniTitle, focused = true)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }
@@ -1565,6 +1566,46 @@ class TvExperienceTest {
                 activity.finish()
             }
         }
+    }
+
+    @Test fun searchEmptyDraftSuggestionsReturnFromMiniToInputThenNavigation() = runBlocking<Unit> {
+        val activity = start()
+        await("player controller") { activity.controller }
+        val song = Song("fixture", JSONObject().put("id", "mini").put("title", "回焦验证"))
+        instrumentation.runOnMainSync {
+            activity.reduceMotion = true
+            activity.queue = listOf(song)
+            activity.queueIndex = 0
+            activity.playbackPhase = PlaybackPhase.Ready
+            activity.searchViewModel.setTerm("旧结果")
+            activity.searchViewModel.setPage(tv.prism.catalog.SearchResultsPage(songs = listOf(song)))
+            activity.searchViewModel.editDraft("")
+            activity.page = "search"
+        }
+        suspend fun inputFocused() = await("draft input") {
+            nodes().firstOrNull { it.isFocused && it.className == "android.widget.EditText" }
+        }
+        inputFocused()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        suspend fun keyboard(visible: Boolean) = await("IME visible = $visible") {
+            true.takeIf { instrumentation.uiAutomation.windows.any {
+                it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+            } == visible }
+        }
+        keyboard(true)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_Z)
+        await("typed z") { true.takeIf { activity.searchViewModel.state.value.draft == "z" } }
+        if (instrumentation.uiAutomation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        }
+        keyboard(false)
+        inputFocused()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        label("打开正在播放 · 回焦验证", focused = true)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+        inputFocused()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+        label("搜索", focused = true)
     }
 
     @Test fun searchFilterNavigationRequiresConfirmAndSingleSelectsSource() = runBlocking<Unit> {
@@ -3272,7 +3313,8 @@ class TvExperienceTest {
                     const tagTitle = (tag && tag.title) ? tag.title : '推荐';
                     return {
                         isEnd: true,
-                        data: [{ id: 'sheet-' + (tag && tag.id || 'def'), title: tagTitle + '歌单' }]
+                        data: [{ id: 'sheet-' + (tag && tag.id || 'def'), title: tagTitle + '歌单' },
+                            ...Array.from({length: 10}, (_, i) => ({id: 'card-' + i, title: '推荐卡' + i}))]
                     };
                 },
                 async getPlaylistInfo() { return { isEnd: true, musicList: [] }; },
@@ -3317,6 +3359,24 @@ class TvExperienceTest {
 
             val defaultChip = generateSequence(label("全部")) { it.parent }.first { it.isClickable }
             assertTrue(defaultChip.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            label("全部", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            label("打开推荐歌单 推荐歌单", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("推荐卡0", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("推荐卡1", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            label("全部", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("推荐卡1", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            label("打开推荐歌单 推荐歌单", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("推荐卡1", focused = true)
+
+            press(KeyEvent.KEYCODE_DPAD_UP)
             label("全部", focused = true)
             repeat(4) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
             label("全部分类", focused = true)
