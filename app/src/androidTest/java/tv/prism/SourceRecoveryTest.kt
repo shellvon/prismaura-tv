@@ -1695,7 +1695,7 @@ class SourceRecoveryTest {
                         return { url: '${server.url("/audio/")}' + song.id + '.wav', quality: 'standard', maxAge: 0 };
                       },
                       getLyric: function(song) {
-                        return { rawLrc: '[00:00.00]歌词-' + song.title };
+                        return { rawLrc: '[00:00.00]听见了' + song.title };
                       }
                     };
                     """.trimIndent(),

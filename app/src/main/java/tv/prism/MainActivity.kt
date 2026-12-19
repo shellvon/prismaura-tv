@@ -371,6 +371,7 @@ class MainActivity : ComponentActivity() {
             ActiveQueue.preloadedNext = value
         }
     internal var resumeRestoreDone: Boolean = true
+    internal var lastSavedEntryId: String? = null
     internal var preloadJob: Job? = null
     internal var preloadAttemptedKey = ""
     internal var artworkPrefetch = ArtworkPrefetch()

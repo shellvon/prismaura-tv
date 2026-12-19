@@ -26,7 +26,6 @@ import tv.prism.playback.ActiveQueue
 import tv.prism.playback.PersonalRadarSession
 import tv.prism.playback.PlaybackMode
 import tv.prism.playback.PlaybackPhase
-import tv.prism.playback.PlaybackResume
 import tv.prism.playback.PlayingSource
 import tv.prism.playback.QmcDecryptionException
 import tv.prism.playback.SourceRecovery
@@ -987,21 +986,6 @@ internal fun MainActivity.seekPlaybackImpl(target: Long, player: Player? = contr
         seekHold.clear()
     }
     seekRevision++
-}
-
-/* Written every 15 seconds and on the way out: a TV is usually stopped, not closed, so
-   onStop is the one signal that reliably precedes the process going away. */
-internal fun MainActivity.saveResumeImpl() {
-    val position = trustedPosition()
-    // Snapshot on the main thread, serialise and write off it (one writer keeps saves ordered).
-    val songs = queue; val index = queueIndex; val radio = ActiveQueue.radio; val recent = ActiveQueue.radioRecent
-    val radar = if (radio) null else ActiveQueue.personalRadar
-    val order = if (playMode == PlaybackMode.SHUFFLE && !radio) ActiveQueue.order.indices else emptyList()
-    if (ActiveQueue.collectionId.isNotBlank() && index in songs.indices) {
-        collectionProgress.record(ActiveQueue.collectionId, songs[index].key, index, position)
-    }
-    resumeStore.enqueueWrite(PlaybackResume(songs, index, position, radio, recent, order,
-        finished = playbackPhase == PlaybackPhase.Finished, personalRadar = radar))
 }
 
 internal fun MainActivity.stepImpl(direction: Int) {

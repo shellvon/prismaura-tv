@@ -361,7 +361,7 @@ internal fun MainActivity.startPlaybackAndMaintenanceImpl() {
             if (activeHost) sampleListen(p)
             val now = SystemClock.elapsedRealtime()
             if (activeHost && now >= nextResumeSave) {
-                saveResume()
+                saveResumeIfActive()
                 nextResumeSave = now + 15_000L
             }
             val foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -522,7 +522,7 @@ internal fun MainActivity.pauseSessionOnStop() {
     playerScreenOff = false
     screenOffSettled = true
     wakeKeys.clear()
-    if (isResumeStoreInitialized && resumeRestoreDone && !exitingAfterResumeSave && ActiveQueue.isActiveHost(hostId)) saveResume()
+    saveResumeIfActive()
     if (!phoneSessions.keepAliveForLocalBrowser) closePhoneSessions()
 }
 
