@@ -514,7 +514,13 @@ internal fun SearchPage(
                 }
                 localTermsState = targetKeyword to computed
             }
-            val localTerms = if (localTermsState.first == keyword) localTermsState.second else emptyList()
+            // Backspacing broadens the query. Keep its matches visible until the wider search finishes.
+            val (matchedKeyword, matchedTerms) = localTermsState
+            val localTerms = when {
+                matchedKeyword == keyword -> matchedTerms
+                keyword.isNotBlank() && matchedKeyword.startsWith(keyword) -> matchedTerms
+                else -> emptyList()
+            }
             val availableSuggestions =
                 remember(
                     keyword,

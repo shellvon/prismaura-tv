@@ -1899,36 +1899,39 @@ class TvExperienceTest {
             label("热搜金曲")
             label("周杰伦")
 
-            val songTab = generateSequence(label("歌曲")) { it.parent }.first { it.isFocusable }
-            assertTrue(songTab.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+            fun press(key: Int) = instrumentation.sendKeyDownUpSync(key)
+            val typePicker = generateSequence(label("歌曲")) { it.parent }.first { it.isFocusable }
+            assertTrue(typePicker.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
             label("歌曲", focused = true)
 
-            // Last search-type tab (歌单) moves Right directly to 清空历史 and back Left to 歌单.
-            for (tab in listOf("歌手", "专辑", "歌单", "清空历史")) {
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-                label(tab, focused = true)
-            }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-            label("歌单", focused = true)
+            // The type picker sits above the history and hot-search columns.
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("周杰伦", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("热搜金曲", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_LEFT)
+            label("周杰伦", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            label("清空", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("周杰伦", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            label("清空", focused = true)
 
-            // First suggestion row also moves Right to 清空历史 and OK clears music search history.
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            await("first suggestion focused") {
-                nodes().firstOrNull { it.isFocused }?.let { focused ->
-                    val texts = generateSequence(focused) { null }.toList()
-                    if (texts.isNotEmpty()) focused else null
-                }
-            }
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            label("清空历史", focused = true)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
             label("取消", focused = true)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("清空", focused = true)
+            assertEquals(listOf("周杰伦", "泡沫"), activity.loadSearchHistory()["music"])
+
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("取消", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
             label("确认清空", focused = true)
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
             await("history cleared") { true.takeIf { activity.searchHistory["music"].isNullOrEmpty() } }
             assertTrue(activity.loadSearchHistory()["music"].isNullOrEmpty())
-
+            label("热搜金曲", focused = true)
         } finally {
             instrumentation.runOnMainSync {
                 state.value = originalPlugins

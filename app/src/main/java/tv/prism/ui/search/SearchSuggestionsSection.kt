@@ -146,9 +146,9 @@ internal fun ColumnScope.SearchSuggestionsSection(
     if (keyword.isNotBlank()) {
         val rowCols = if (viewport.isCompactBody) 1 else 2
         val emptyDraftHint = if (inTouchMode) {
-            "没有匹配的联想，点「搜索」直接查找「$keyword」"
+            "暂无联想，可点「搜索」直接查找"
         } else {
-            "没有匹配的联想，按搜索键直接查找「$keyword」"
+            "暂无联想，可按搜索键直接查找"
         }
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
