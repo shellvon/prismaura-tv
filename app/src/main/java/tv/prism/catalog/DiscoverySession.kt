@@ -409,7 +409,7 @@ internal class DiscoverySession(
             }
             val chartsCopy = charts.take(60)
             val groupsCopy = chartGroupTitles.toMap()
-            val previewsCopy = chartPreviews.entries.take(3).map { (id, songs) -> id to songs.take(10).map { it.data } }
+            val previewsCopy = chartPreviews.entries.take(3).map { (id, songs) -> id to songs.take(10).map { it.loadData() } }
             val savedAt = System.currentTimeMillis()
             chartFreshUntil = savedAt + DISCOVERY_FRESH_MS
             val snapshot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

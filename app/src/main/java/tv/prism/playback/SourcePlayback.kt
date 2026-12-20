@@ -559,7 +559,7 @@ private fun declaredQualities(plugin: Plugin): List<String> {
 }
 
 private fun songQualities(song: Song): List<String> =
-    (song.data.optJSONObject("qualities") ?: song.data.optJSONObject("source"))?.let { q ->
+    (song.displayData.optJSONObject("qualities") ?: song.displayData.optJSONObject("source"))?.let { q ->
         q.keys().asSequence().map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() }.distinct().toList()
     }.orEmpty()
 

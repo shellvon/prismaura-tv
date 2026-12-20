@@ -7,7 +7,10 @@ import java.util.zip.ZipFile
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp") version "2.3.16"
 }
+
+ksp { arg("room.schemaLocation", file("schemas").absolutePath) }
 
 val updateRepository = providers.gradleProperty("updateRepository").orElse("shellvon/prismaura-tv").get()
 val updateMirrorBase = providers.gradleProperty("updateMirrorBase").orElse("").get().trimEnd('/')
@@ -80,6 +83,7 @@ fun verifyMinifiedOutput(variant: String, apkFile: File, mappingDir: File) {
         "tv.prism.sources.PluginService\$Bridge: java.lang.String cookies(java.lang.String,java.lang.String)",
         "org.yaml.snakeyaml.TypeDescription",
         "androidx.work.impl.WorkDatabase_Impl",
+        "tv.prism.library.LibraryDatabase_Impl",
     )
     val missingSeeds = requiredSeeds.filterNot { it in seeds }
     check(missingSeeds.isEmpty()) {
@@ -186,6 +190,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.room:room-runtime:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
+    implementation("androidx.sqlite:sqlite-framework:2.7.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

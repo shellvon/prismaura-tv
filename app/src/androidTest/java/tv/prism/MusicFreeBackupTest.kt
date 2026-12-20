@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import tv.prism.library.LibraryBackup
+import tv.prism.library.readLibraryDocument
 import tv.prism.library.MusicFreeBackup
 import tv.prism.library.MusicLibrary
 import tv.prism.library.SavedSubject
@@ -52,7 +53,9 @@ class MusicFreeBackupTest {
         isRestoring: () -> Boolean = { false },
         isPartyMode: () -> Boolean = { false },
         library: MusicLibrary,
+        storage: Context,
         installedPlugins: List<Plugin>,
+        plugins: Plugins = Plugins(storage, PluginClient(context)),
     ): PhoneRemoteCommands = PhoneRemoteCommands(
         isRestoring = isRestoring,
         isPartyMode = isPartyMode,
@@ -73,7 +76,7 @@ class MusicFreeBackupTest {
             source = { _, _ -> },
         ),
         sources = PhoneRemoteCommands.Sources(
-            plugins = Plugins(isolatedContext(), PluginClient(context)),
+            plugins = plugins,
             runContentTask = { _, _, _ -> "" },
             importPlaylist = { _, _, _ -> "" },
             resolveReplacement = { _, _, _ -> },
@@ -84,8 +87,11 @@ class MusicFreeBackupTest {
             homeShelf = { _, _ -> },
             showPlayer = {},
             page = {},
-            backup = { JSONObject() },
-            restore = {},
+            backup = { LibraryBackup.document(storage, library, plugins, it) },
+            requestRestore = {
+                LibraryBackup.apply(storage, library, plugins, readLibraryDocument(it))
+                null
+            },
             importMusicFree = { raw -> MusicFreeBackup.importInto(library, installedPlugins, raw) },
         ),
     )
@@ -373,12 +379,15 @@ class MusicFreeBackupTest {
             isRestoring = { restoring },
             isPartyMode = { partyMode },
             library = library,
+            storage = storage,
             installedPlugins = listOf(netease),
         )
         val phone = PhoneInput(
             context = context,
             snapshot = { "{}" },
             command = commands::execute,
+            exportBackup = commands::exportBackup,
+            restoreBackup = { _, input -> commands.restoreNativeBackup(input) },
             importMusicFree = { _, raw -> commands.importMusicFreeBackup(raw) },
         )
         try {
@@ -519,6 +528,28 @@ class MusicFreeBackupTest {
                 val body = JSONObject(res.body!!.string())
                 assertTrue(body.getBoolean("ok"))
                 assertEquals(0, body.getInt("songsImported"))
+            }
+
+            // Both download formats must round-trip through the real length-limited HTTP body.
+            for (download in listOf(true, false)) {
+                val action = JSONObject().put("type", "backup").put("download", download)
+                val request = Request.Builder().url("${phone.url}/action")
+                    .post(action.toString().toRequestBody(mediaJson)).build()
+                val payload = client.newCall(request).execute().use { response ->
+                    assertEquals(200, response.code)
+                    val body = response.body!!.string()
+                    if (download) body else JSONObject(body).getString("data")
+                }
+                val before = library.state.value.favorites
+                library.removeFavorites(before.mapTo(hashSetOf()) { it.key })
+                val restore = Request.Builder().url("${phone.url}/api/backup/restore")
+                    .post(payload.toRequestBody(mediaJson)).build()
+                client.newCall(restore).execute().use { response ->
+                    assertEquals(200, response.code)
+                    assertTrue(JSONObject(response.body!!.string()).getBoolean("ok"))
+                }
+                assertEquals(before.map { it.key }, library.state.value.favorites.map { it.key })
+                assertEquals("青花瓷", library.state.value.playlists.single().songs.single().title)
             }
         } finally {
             phone.close()

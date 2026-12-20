@@ -241,14 +241,7 @@ internal suspend fun MainActivity.resolveLyricsForTrack(
 
 private fun RaceResult.Exhausted.bothFailed() = primary is RaceOutcome.Failed && fallback is RaceOutcome.Failed
 
-internal fun inlineSuppliedLyric(song: Song): String {
-    val raw = (song.data.opt("rawLrc") as? String)?.trim().orEmpty()
-    if (raw.isNotBlank()) return raw
-    val lrc = (song.data.opt("lrc") as? String)?.trim().orEmpty()
-    if (lrc.isBlank()) return ""
-    if (lrc.startsWith("http://", ignoreCase = true) || lrc.startsWith("https://", ignoreCase = true)) return ""
-    return lrc
-}
+internal fun inlineSuppliedLyric(song: Song) = tv.prism.library.embeddedLyric(song.data)
 
 internal fun MainActivity.applyPreloadedLyrics(pre: PreloadedTrack) {
     if (pre.lyricResolved && pre.lyricPreferencesRevision == lyricPreferencesRevision) {
@@ -388,13 +381,14 @@ private suspend fun MainActivity.pluginLyric(
     song: Song,
     priority: CallPriority = CallPriority.PLAYBACK,
 ): LyricPayload? {
-    val supplied = inlineSuppliedLyric(song)
+    val item = if (song.hasEmbeddedLyric) song.loadData() else null
+    val supplied = item?.let { tv.prism.library.embeddedLyric(it) }.orEmpty()
     val embedded = supplied.takeIf { it.isNotBlank() }?.let {
         LyricPayload(it, source = LyricSources.label(LyricSources.PLUGIN), sourceId = LyricSources.PLUGIN)
     }
     if (plugin == null || !plugin.capabilities.has("lyric")) return embedded
     val payload = try {
-        getPluginLyric(plugin, song, priority)
+        getPluginLyric(plugin, item ?: song.loadData(), priority)
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException && !currentCoroutineContext().isActive) throw e
         return embedded ?: throw e
@@ -406,14 +400,14 @@ private suspend fun MainActivity.pluginLyric(
 
 internal suspend fun MainActivity.getPluginLyric(
     plugin: Plugin,
-    song: Song,
+    item: JSONObject,
     priority: CallPriority,
 ): LyricPayload? {
     val result = plugins.client.call(
         plugin.source,
         plugin.variables,
         "getLyric",
-        JSONArray().put(song.data),
+        JSONArray().put(item),
         plugin.id,
         priority = priority,
     ) as? JSONObject
@@ -504,7 +498,7 @@ internal fun MainActivity.probeLyricSourcesImpl() {
     val pending = lyricProbes.filterValues { it.state == LyricProbeState.LOADING }.keys
     lyricProbeJob = lifecycleScope.launch {
         if (LyricSources.PLUGIN in pending) launch {
-            val probe = if (inlineSuppliedLyric(song).isNotBlank() || plugin?.capabilities?.has("lyric") == true) {
+            val probe = if (song.hasEmbeddedLyric || plugin?.capabilities?.has("lyric") == true) {
                 try {
                     val payload = pluginLyric(plugin, song)
                     if (payload != null && withContext(Dispatchers.Default) { payload.lines().isNotEmpty() })

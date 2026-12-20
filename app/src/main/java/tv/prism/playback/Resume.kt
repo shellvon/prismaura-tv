@@ -2,6 +2,12 @@ package tv.prism.playback
 
 import android.content.Context
 import android.util.AtomicFile
+import android.util.JsonReader
+import android.util.JsonToken
+import android.util.JsonWriter
+import tv.prism.library.readValue
+import tv.prism.library.writeJson
+import tv.prism.library.toLibraryJson
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,6 +16,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import tv.prism.library.Song
+import tv.prism.library.forEachWithPayload
 
 data class PlaybackResume(
     val songs: List<Song>,
@@ -30,18 +37,34 @@ class ResumeStore(context: Context) {
     fun read(): PlaybackResume? =
         synchronized(fileLock) {
             runCatching {
-                val root = JSONObject(file.openRead().bufferedReader().use { it.readText() })
-                val array = root.optJSONArray("queue") ?: return@runCatching null
-                val entries = (0 until array.length()).mapNotNull { oldIndex ->
-                    val entry = array.optJSONObject(oldIndex) ?: return@mapNotNull null
-                    val pluginId = (entry.opt("pluginId") as? String)?.takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null
-                    val data = entry.optJSONObject("data")?.takeIf { it.length() > 0 } ?: return@mapNotNull null
-                    oldIndex to Song(pluginId, data, entry.optString("sourceName"))
+                val root = JSONObject()
+                val entries = mutableListOf<Pair<Int, Song>>()
+                var count = 0
+                file.openRead().bufferedReader().use { input ->
+                    val json = JsonReader(input)
+                    json.beginObject()
+                    while (json.hasNext()) {
+                        val name = json.nextName()
+                        if (name != "queue") {
+                            root.put(name, json.readValue())
+                            continue
+                        }
+                        json.beginArray()
+                        while (json.hasNext()) {
+                            val oldIndex = count++
+                            val entry = json.readValue() as? JSONObject ?: continue
+                            val pluginId = (entry.opt("pluginId") as? String)?.takeIf { it.isNotBlank() } ?: continue
+                            val data = entry.optJSONObject("data")?.takeIf { it.length() > 0 } ?: continue
+                            entries.add(oldIndex to Song(pluginId, data, entry.optString("sourceName"), entry.optString("legacyKey")))
+                        }
+                        json.endArray()
+                    }
+                    json.endObject()
+                    check(json.peek() == JsonToken.END_DOCUMENT)
                 }
                 if (entries.isEmpty()) return@runCatching null
                 val remapped = entries.withIndex().associate { (index, entry) -> entry.first to index }
-                val savedIndex = root.optInt("index", 0).coerceIn(0, array.length() - 1)
+                val savedIndex = root.optInt("index", 0).coerceIn(0, count - 1)
                 val current = remapped[savedIndex]
                 val index = current ?: entries.indexOfFirst { it.first > savedIndex }.takeIf { it >= 0 } ?: entries.lastIndex
                 val recent = root.optJSONArray("radioRecent") ?: JSONArray()
@@ -181,7 +204,6 @@ class ResumeStore(context: Context) {
                     }
                     return@runCatching
                 }
-                val array = JSONArray()
                 /* A resume point only needs the neighbourhood of the current track; an enormous
                 imported sheet would otherwise be rewritten on every save. Use playback order
                 for this window, then retain source order within the saved subset. */
@@ -198,19 +220,9 @@ class ResumeStore(context: Context) {
                         .coerceAtMost((songs.size - MAX).coerceAtLeast(0))
                 val retained = order.drop(start).take(MAX).sorted()
                 val remapped = retained.withIndex().associate { it.value to it.index }
-                retained.forEach { index ->
-                    val song = songs[index]
-                    array.put(
-                        JSONObject()
-                            .put("pluginId", song.pluginId)
-                            .put("data", song.data)
-                            .put("sourceName", song.sourceName)
-                    )
-                }
                 val savedOrder = if (shuffled) order.mapNotNull { remapped[it] } else emptyList()
                 val root =
                     JSONObject()
-                        .put("queue", array)
                         .put("index", remapped[current] ?: 0)
                         .put("position", position.coerceAtLeast(0L))
                         .put("radio", radio)
@@ -233,7 +245,15 @@ class ResumeStore(context: Context) {
                         }
                 val stream = file.startWrite()
                 try {
-                    stream.write(root.toString().toByteArray(Charsets.UTF_8))
+                    val writer = JsonWriter(stream.bufferedWriter())
+                    writer.beginObject()
+                    root.keys().forEach { name -> writer.name(name).writeJson(root.get(name)) }
+                    writer.name("queue").beginArray()
+                    retained.map { songs[it] }.forEachWithPayload { song, item ->
+                        writer.writeJson(song.toLibraryJson(item))
+                    }
+                    writer.endArray().endObject()
+                    writer.flush()
                     file.finishWrite(stream)
                     lastPeriodicSignature = nextSignature
                 } catch (e: Exception) {

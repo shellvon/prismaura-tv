@@ -1,5 +1,7 @@
 package tv.prism.remote
 
+import java.io.Reader
+import tv.prism.library.LibraryDocument
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -55,8 +57,8 @@ class PhoneInput(
     private val allowRepeatSubmit: Boolean = false,
     private val onClientActivity: ((clientId: String, kind: String) -> Unit)? = null,
     private val importMusicFree: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
-    private val exportBackup: (suspend (String) -> JSONObject)? = null,
-    private val restoreBackup: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
+    private val exportBackup: (suspend (String) -> LibraryDocument)? = null,
+    private val restoreBackup: (suspend (clientId: String, Reader) -> PhoneHttpResponse)? = null,
     private val diagnostics: (suspend () -> String)? = null,
     private val isPartyMode: () -> Boolean = { false },
     private val allowLoopbackFallback: Boolean = false,
@@ -433,7 +435,7 @@ class PhoneInput(
                     if (headers["expect"]?.equals("100-continue", ignoreCase = true) == true) {
                         client.getOutputStream().apply { write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray()); flush() }
                     }
-                    val payload = body(length)
+                    val payload = backupReader(input, length)
                     onClientActivity?.let { cb -> main.post { cb(clientId, "action") } }
                     val response = runBlocking {
                         withTimeout(30_000) {

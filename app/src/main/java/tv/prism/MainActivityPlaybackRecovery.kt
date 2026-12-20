@@ -39,6 +39,25 @@ import tv.prism.playback.sameRecording
 import tv.prism.sources.CLOCK_SKEW_SSL_MESSAGE
 import tv.prism.sources.clockSkewSslMessageOrNull
 
+// Search results already carry their full data. A replacement from the library may
+// need IO, so recheck the active attempt after loading it before persisting the pin.
+private fun MainActivity.pinReadySource(originalKey: String, replacement: Song) {
+    if (replacement.ref == null) return pinnedSources.pin(originalKey, replacement)
+    val attempt = ActiveQueue.attempt.item?.mediaId ?: return
+    lifecycleScope.launch {
+        val data = try {
+            replacement.loadData()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return@launch
+        }
+        val active = ActiveQueue.source
+        if (ActiveQueue.attempt.accepts(attempt) && active?.originalKey == originalKey && active.song === replacement) {
+            pinnedSources.pin(originalKey, replacement.copy(data))
+        }
+    }
+}
+
 internal fun Player.indexOfMediaId(mediaId: String?): Int {
     if (mediaId.isNullOrBlank()) return -1
     for (i in 0 until mediaItemCount) {
@@ -158,7 +177,7 @@ internal fun MainActivity.onAttemptEventImpl(data: Bundle) {
                         } else if (sameRecording(currentOriginal, activeSource.song) &&
                             (actualSeconds > 0.0 || currentOriginal.durationSeconds < 90.0)
                         ) {
-                            pinnedSources.pin(currentOriginal.key, activeSource.song)
+                            pinReadySource(currentOriginal.key, activeSource.song)
                         }
                         ActiveQueue.source = activeSource.copy(pinEligible = false)
                     }
@@ -592,7 +611,7 @@ internal fun MainActivity.continueRecoveryImpl(pass: PlaybackRecovery, startAt: 
                         if (!preservePin) {
                             if (stream.song.key == original.key) pinnedSources.unpin(original.key)
                             else if (pass.pinOnReady && sameRecording(original, stream.song)) {
-                                pinnedSources.pin(original.key, stream.song)
+                                pinReadySource(original.key, stream.song)
                             }
                         }
                         playingQuality = stream.source.optString("quality").ifBlank { stream.quality }

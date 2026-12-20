@@ -2,6 +2,7 @@ package tv.prism.library
 
 import android.content.Context
 import android.util.AtomicFile
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import android.content.SharedPreferences
@@ -15,7 +16,6 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -27,68 +27,97 @@ import tv.prism.sources.Plugins
 import tv.prism.sources.SourcePlatforms
 import tv.prism.updates.AppUpdates
 
-private fun itemIdentity(data: JSONObject, fallback: String): String =
-    data.optString("id").takeUnless { data.isNull("id") || it.isBlank() } ?: fallback
+internal inline fun itemIdentity(data: JSONObject, fallback: () -> String): String =
+    data.optString("id").takeUnless { data.isNull("id") || it.isBlank() } ?: fallback()
 
 private fun formatItemKey(baseKey: String, legacyDisambiguator: String): String =
     if (legacyDisambiguator.isBlank()) baseKey else "$baseKey#legacy:$legacyDisambiguator"
 
-private fun canonicalJson(value: Any?): String = when (value) {
-    null, JSONObject.NULL -> "null"
-    is JSONObject -> {
-        val keys = value.keys().asSequence().toList().sorted()
-        keys.joinToString(",", "{", "}") { k -> "${JSONObject.quote(k)}:${canonicalJson(value.opt(k))}" }
-    }
-    is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { i -> canonicalJson(value.opt(i)) }
-    is String -> JSONObject.quote(value)
-    else -> value.toString()
-}
+// Everything needed to render and navigate the library without disk access.
+internal data class TrackSummary(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val artwork: String,
+    val artistId: String,
+    val artistArtwork: String,
+    val durationSeconds: Double,
+    val details: String,
+)
 
-private fun shortSha256(text: String): String =
-    MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        .take(6).joinToString("") { "%02x".format(it) }
-
-private fun legacyPrimaryDisambiguator(entry: JSONObject, data: JSONObject): String {
-    entry.optString("legacyKey").takeIf { it.isNotBlank() }?.let { return it }
-    val keys = entry.optJSONArray("primaryKey") ?: return ""
-    val names = (0 until keys.length()).mapNotNull { keys.opt(it) as? String }.filter { it.isNotBlank() }.distinct()
-    if (names.isEmpty()) return ""
-    val preferred = names.filterNot { it == "id" }.ifEmpty { names }
-    return preferred.mapNotNull { field ->
-        if (data.isNull(field)) null
-        else data.optString(field).takeIf { it.isNotBlank() }?.let { "$field=$it" }
-    }.joinToString("&")
-}
-
-data class Song(
-    val pluginId: String,
-    val data: JSONObject,
-    val sourceName: String = "",
-    internal val legacyDisambiguator: String = "",
+private class StoredSong(
+    val baseKey: String,
+    val summary: TrackSummary,
+    val ref: TrackPayloads.Ref? = null,
+    // Only the legacy and backup decoders use this until their transaction completes.
+    val pending: ImportPayloads.Item? = null,
 ) {
-    val title get() = data.optString("title").ifBlank { "未知歌曲" }
-    val artist get() = data.optString("artist").ifBlank { "未知歌手" }
+    fun details(): JSONObject = ref?.displayData(summary.details) ?: JSONObject(summary.details)
+}
+
+class Song private constructor(
+    val pluginId: String,
+    private val original: JSONObject?,
+    val sourceName: String,
+    internal val legacyDisambiguator: String,
+    private val stored: StoredSong?,
+) {
+    constructor(pluginId: String, data: JSONObject, sourceName: String = "", legacyDisambiguator: String = "") :
+        this(pluginId, data, sourceName, legacyDisambiguator, null)
+
+    internal val stagedSize get() = stored?.pending?.size
+    internal val ref get() = stored?.ref
+    internal val displayData: JSONObject get() = original ?: checkNotNull(stored).details()
+    internal val hasEmbeddedLyric get() = if (stored == null) embeddedLyric(data).isNotEmpty()
+        else displayData.optBoolean("_hasLyrics")
+
+    // Synchronous serialization is reserved for worker-side backup and resume writers.
+    val data: JSONObject get() = original ?: JSONObject((stored?.pending?.bytes() ?: checkNotNull(ref).readBlocking()).toString(Charsets.UTF_8))
+    internal suspend fun loadData(): JSONObject = ref?.load() ?: data
+
+    internal fun copy(data: JSONObject) = Song(pluginId, data, sourceName, legacyDisambiguator)
+    internal fun withLegacyKey(key: String) = Song(pluginId, original, sourceName, key, stored)
+
+    internal suspend fun encoded(): ByteArray = ref?.copyBytes() ?: stored?.pending?.bytes() ?: data.toString().toByteArray()
+    internal fun summary() = stored?.summary ?: TrackSummary(
+        title, artist, album, artwork, artistId, artistArtwork, durationSeconds, trackDetails(data),
+    )
+    internal fun stage(payloads: ImportPayloads): Song = if (stored != null) this else Song(
+        pluginId, null, sourceName, legacyDisambiguator, StoredSong(baseKey, summary(), pending = payloads.append(data.toString().toByteArray())),
+    )
+
+    internal companion object {
+        fun stored(info: TrackInfo, ref: TrackPayloads.Ref): Song {
+            val baseKey = if (info.legacyKey.isBlank()) info.songKey else info.songKey.removeSuffix("#legacy:${info.legacyKey}")
+            return Song(info.pluginId, null, info.sourceName, info.legacyKey, StoredSong(baseKey, info.summary, ref))
+        }
+    }
+
+    val title get() = stored?.summary?.title ?: data.optString("title").ifBlank { "未知歌曲" }
+    val artist get() = stored?.summary?.artist ?: data.optString("artist").ifBlank { "未知歌手" }
+    internal val artistId get() = stored?.summary?.artistId ?: data.optString("artistId")
+    internal val artistArtwork get() = stored?.summary?.artistArtwork ?: data.optString("artistArtwork")
     /* MusicFree's field is artwork, but a few plugins only fill coverImg. */
-    val artwork get() = data.optString("artwork").ifBlank { data.optString("coverImg") }
+    val artwork get() = stored?.summary?.artwork ?: data.optString("artwork").ifBlank { data.optString("coverImg") }
     /* Prism MV contract: mvId marks a track, getMvSource resolves it. Some sources in the wild
        emit the same id as mv, so that alias is accepted too. Numeric ids count; "0" means none. */
-    val mvId: String get() = extractMvId(data.opt("mvId")) ?: extractMvId(data.opt("mv")) ?: ""
+    val mvId: String get() = extractMvId(displayData.opt("mvId")) ?: extractMvId(displayData.opt("mv")) ?: ""
     val hasMv get() = mvId.isNotBlank()
-    val album get() = data.optString("album")
+    val album get() = stored?.summary?.album ?: data.optString("album")
     /* Prism extension, not part of MusicFree: sources that expose a platform pay flag may mark
        an item VIP. It is a hint for the list, never a licence check and never an unlock. */
-    val isVip get() = data.optBoolean("vip")
+    val isVip get() = displayData.optBoolean("vip")
     @Transient private var cachedBaseKey: String? = null
     @Transient private var cachedKey: String? = null
     @Transient private var cachedExplicitPlatform: MusicPlatform? = null
     @Transient private var cachedSourceNamePlatform: MusicPlatform? = null
 
-    private val explicitPlatform get() = cachedExplicitPlatform ?: MusicPlatform.identify(
-        data.optString("source"),
-        data.optString("platform"),
-        data.optJSONObject("_rawData")?.optString("source").orEmpty(),
-        data.optString("url"),
-    ).also { cachedExplicitPlatform = it }
+    private val explicitPlatform get() = cachedExplicitPlatform ?: run {
+        if (stored == null) detectTrackPlatform(data) else {
+            val name = displayData.optString("_detected")
+            MusicPlatform.entries.firstOrNull { it.name == name } ?: MusicPlatform.OTHER
+        }
+    }.also { cachedExplicitPlatform = it }
     private val sourceNamePlatform get() = cachedSourceNamePlatform
         ?: MusicPlatform.identify(sourceName).also { cachedSourceNamePlatform = it }
     val platform get() = explicitPlatform.takeUnless { it == MusicPlatform.OTHER }
@@ -97,16 +126,22 @@ data class Song(
         ?: SourcePlatforms.forLabel(pluginId, sourceNamePlatform)
     val sourceLabel get() = when (val detected = labelPlatform) {
         MusicPlatform.OTHER, MusicPlatform.SUBSONIC -> sourceName
-            .ifBlank { data.optString("platform") }
-            .ifBlank { data.optString("source") }
+            .ifBlank { displayData.optString("platform") }
+            .ifBlank { displayData.opt("source") as? String ?: "" }
             .ifBlank { if (detected == MusicPlatform.OTHER) "未知音源" else detected.label }
         else -> detected.label
     }
-    internal val baseKey: String get() = cachedBaseKey ?: "$pluginId:${itemIdentity(data, data.toString())}".also { cachedBaseKey = it }
+    internal val baseKey: String get() = stored?.baseKey ?: cachedBaseKey ?: "$pluginId:${itemIdentity(data) { missingSongId(data.toString()) }}".also { cachedBaseKey = it }
     val key: String get() = cachedKey ?: formatItemKey(baseKey, legacyDisambiguator).also { cachedKey = it }
     /* MusicFree's IMusicItem.duration is seconds. A few plugins hand back milliseconds
        instead; anything past 10 hours is certainly ms, so treat it as such. */
-    internal val durationSeconds get() = data.optDouble("duration", 0.0).let { if (it > 36_000) it / 1000 else it }
+    internal val durationSeconds get() = stored?.summary?.durationSeconds ?: data.optDouble("duration", 0.0).let {
+        when {
+            !it.isFinite() -> 0.0
+            it > 36_000 -> it / 1000
+            else -> it
+        }
+    }
     val durationLabel: String get() {
         val total = durationSeconds.toInt()
         if (total <= 0) return "—"
@@ -155,7 +190,7 @@ data class SavedSubject(
     val title get() = data.optString("title").ifBlank { data.optString("name").ifBlank { "未命名" } }
     val artwork get() = data.optString("artwork").ifBlank { data.optString("coverImg") }
         .ifBlank { if (kind == "artist") data.optString("avatar") else "" }
-    internal val baseKey get() = "$pluginId:$kind:${itemIdentity(data, title)}"
+    internal val baseKey get() = "$pluginId:$kind:${itemIdentity(data) { title }}"
     val key get() = formatItemKey(baseKey, legacyDisambiguator)
     val kindLabel get() = when (kind) { "artist" -> "歌手"; "album" -> "专辑"; else -> "歌单" }
 }
@@ -183,207 +218,67 @@ data class LibraryState(
     }
 }
 
-/** Process-wide MusicLibrary singleton so Activity recreation never creates competing writers on music-library.json. */
+/** One writer and one published snapshot across Activity recreation. */
 object AppLibrary {
     private var instance: MusicLibrary? = null
 
     fun get(context: Context): MusicLibrary = synchronized(this) {
-        instance ?: MusicLibrary(context.applicationContext).also { instance = it }
+        instance ?: MusicLibrary(context.applicationContext, coldStart = true).also { instance = it }
     }
 
     internal fun resetForTesting() = synchronized(this) {
+        instance?.close()
         instance = null
     }
 }
 
 /** MusicFree's original item JSON must survive storage because plugins may add their own fields. */
-class MusicLibrary(context: Context) {
-    private val file = AtomicFile(File(context.filesDir, "music-library.json"))
+class MusicLibrary(private val context: Context, coldStart: Boolean = false) {
+    private var store = LibraryStore(context)
     private val mutex = Mutex()
-    private val mutable = MutableStateFlow(read())
+    // AppLibrary is constructed on the startup IO dispatcher. Do not publish an empty library
+    // while an upgrade is pending: playback and remote commands can write immediately.
+    private val mutable = MutableStateFlow(try {
+        runBlocking(Dispatchers.IO) {
+            if (coldStart) RestoreJournal.beforeFirstRead(context)
+            store.open(coldStart)
+        }
+    } catch (e: Exception) {
+        LibraryState(error = "曲库读取失败，已停止写入：${e.message}")
+    })
     val state: StateFlow<LibraryState> = mutable
 
-    private fun read(): LibraryState = try {
-        readBackupFile(file)?.let { parse(JSONObject(it.toString(Charsets.UTF_8))) } ?: LibraryState()
-    } catch (e: Exception) { LibraryState(error = "曲库读取失败，已停止写入：${e.message}") }
-
-    private fun parse(root: JSONObject): LibraryState {
-        val favoritesRaw = jsonObjects(root.backupArray("favorites"))
-        val recentRaw = jsonObjects(root.backupArray("recent"))
-        val listsRaw = jsonObjects(root.backupArray("playlists"))
-        val playlistSongRaw = listsRaw.map { jsonObjects(it.backupArray("songs")) }
-        val subjectsRaw = jsonObjects(root.backupArray("subjects"))
-        val historyRaw = jsonObjects(root.backupArray("listens"))
-
-        val allSongEntries = favoritesRaw + recentRaw + playlistSongRaw.flatten() + historyRaw
-        val collidedSongBaseKeys = detectCollidedBaseKeys(allSongEntries) { entry ->
-            val data = entry.getJSONObject("data")
-            "${entry.getString("pluginId")}:${itemIdentity(data, data.toString())}"
-        }
-        val collidedSubjectBaseKeys = detectCollidedBaseKeys(subjectsRaw) { entry ->
-            val data = entry.getJSONObject("data")
-            val title = data.optString("title").ifBlank { data.optString("name").ifBlank { "未命名" } }
-            "${entry.getString("pluginId")}:${entry.getString("kind")}:${itemIdentity(data, title)}"
-        }
-
-        val favorites = resolveSongs(favoritesRaw, collidedSongBaseKeys)
-        val recent = resolveSongs(recentRaw, collidedSongBaseKeys)
-        val playlists = listsRaw.mapIndexed { index, item ->
-            MusicPlaylist(
-                item.getString("id"),
-                item.getString("name"),
-                resolveSongs(playlistSongRaw[index], collidedSongBaseKeys),
-                item.optString("platform", "custom"),
-                PlaylistCovers.validUrl(item.opt("artwork") as? String),
-            )
-        }
-        val subjects = resolveSubjects(subjectsRaw, collidedSubjectBaseKeys)
-        val listenSongs = resolveSongs(historyRaw, collidedSongBaseKeys, deduplicate = false)
-        val listens = historyRaw.mapIndexed { index, entry ->
-            val days = entry.getJSONObject("days")
-            ListenedTrack(
-                listenSongs[index],
-                days.keys().asSequence().associate { it.toLong() to days.getInt(it) },
-                entry.getLong("lastPlayed"),
-            )
-        }.distinctBy { it.song.key }
-
-        return LibraryState(favorites, recent, playlists, subjects, listens = listens)
-    }
-
-    private fun jsonObjects(array: JSONArray?): List<JSONObject> =
-        if (array == null) emptyList() else (0 until array.length()).map { array.getJSONObject(it) }
-
-    private fun detectCollidedBaseKeys(
-        entries: List<JSONObject>,
-        baseKeyOf: (JSONObject) -> String,
-    ): Set<String> {
-        val byBaseKey = HashMap<String, MutableSet<String>>()
-        entries.forEach { entry ->
-            val data = entry.getJSONObject("data")
-            val disambiguator = legacyPrimaryDisambiguator(entry, data)
-            if (disambiguator.isNotBlank()) {
-                byBaseKey.getOrPut(baseKeyOf(entry)) { linkedSetOf() }.add(disambiguator)
-            }
-        }
-        return byBaseKey.filterValues { it.size > 1 }.keys
-    }
-
-    private fun resolveSongs(
-        entries: List<JSONObject>,
-        collidedBaseKeys: Set<String>,
-        deduplicate: Boolean = true,
-    ): List<Song> {
-        val initial = entries.map { entry ->
-            val pluginId = entry.getString("pluginId")
-            val data = entry.getJSONObject("data")
-            val sourceName = entry.optString("sourceName")
-            val baseKey = "$pluginId:${itemIdentity(data, data.toString())}"
-            val persisted = entry.optString("legacyKey")
-            val disambiguator = when {
-                persisted.isNotBlank() -> persisted
-                baseKey in collidedBaseKeys -> legacyPrimaryDisambiguator(entry, data)
-                    .ifBlank { "hash=${shortSha256(canonicalJson(data))}" }
-                else -> ""
-            }
-            entry to Song(pluginId, data, sourceName, disambiguator)
-        }
-        val counts = initial.groupingBy { it.second.key }.eachCount()
-        val resolved = initial.map { (entry, song) ->
-            if ((counts[song.key] ?: 0) <= 1) song
-            else {
-                val extra = legacyPrimaryDisambiguator(entry, song.data)
-                    .takeIf { it.isNotBlank() && it != song.legacyDisambiguator }
-                    ?: "hash=${shortSha256(canonicalJson(song.data))}"
-                song.copy(legacyDisambiguator = extra)
-            }
-        }
-        return if (deduplicate) resolved.distinctBy { it.key } else resolved
-    }
-
-    private fun resolveSubjects(
-        entries: List<JSONObject>,
-        collidedBaseKeys: Set<String>,
-    ): List<SavedSubject> {
-        val initial = entries.map { entry ->
-            val pluginId = entry.getString("pluginId")
-            val kind = entry.getString("kind")
-            val data = entry.getJSONObject("data")
-            val sourceName = entry.optString("sourceName")
-            val title = data.optString("title").ifBlank { data.optString("name").ifBlank { "未命名" } }
-            val baseKey = "$pluginId:$kind:${itemIdentity(data, title)}"
-            val persisted = entry.optString("legacyKey")
-            val disambiguator = when {
-                persisted.isNotBlank() -> persisted
-                baseKey in collidedBaseKeys -> legacyPrimaryDisambiguator(entry, data)
-                    .ifBlank { "hash=${shortSha256(canonicalJson(data))}" }
-                else -> ""
-            }
-            entry to SavedSubject(pluginId, kind, data, sourceName, disambiguator)
-        }
-        val counts = initial.groupingBy { it.second.key }.eachCount()
-        return initial.map { (entry, subject) ->
-            if ((counts[subject.key] ?: 0) <= 1) subject
-            else {
-                val extra = legacyPrimaryDisambiguator(entry, subject.data)
-                    .takeIf { it.isNotBlank() && it != subject.legacyDisambiguator }
-                    ?: "hash=${shortSha256(canonicalJson(subject.data))}"
-                subject.copy(legacyDisambiguator = extra)
-            }
-        }.distinctBy { it.key }
-    }
-
-    private fun json(songs: List<Song>) = JSONArray().also { out ->
-        songs.forEach { out.put(songJson(it)) }
-    }
-
-    private fun songJson(song: Song) = JSONObject().put("pluginId", song.pluginId).put("data", song.data)
-        .put("sourceName", song.sourceName)
-        .apply { if (song.legacyDisambiguator.isNotBlank()) put("legacyKey", song.legacyDisambiguator) }
-
-    private fun subjectJson(subject: SavedSubject) = JSONObject().put("pluginId", subject.pluginId)
-        .put("kind", subject.kind).put("data", subject.data).put("sourceName", subject.sourceName)
-        .apply { if (subject.legacyDisambiguator.isNotBlank()) put("legacyKey", subject.legacyDisambiguator) }
+    internal fun close() = store.close()
 
     private suspend fun change(transform: (LibraryState) -> LibraryState) = mutex.withLock {
         val old = mutable.value
         check(old.error == null) { old.error ?: "曲库读取失败" }
-        val next = transform(old)
-        if (next == old) return@withLock
         withContext(Dispatchers.IO) {
-            val lists = JSONArray()
-            next.playlists.forEach { list ->
-                val item = JSONObject().put("id", list.id).put("name", list.name)
-                    .put("songs", json(list.songs)).put("platform", list.platform)
-                if (list.artwork.isNotEmpty()) item.put("artwork", list.artwork)
-                lists.put(item)
+            val next = transform(old)
+            if (next != old) withContext(NonCancellable) {
+                mutable.value = store.commit(old, next)
             }
-            val subjects = JSONArray().also { out ->
-                next.subjects.forEach { out.put(subjectJson(it)) }
-            }
-            val root = JSONObject().put("favorites", json(next.favorites)).put("recent", json(next.recent)).put("playlists", lists).put("subjects", subjects)
-            root.put("listens", JSONArray(next.listens.map { songJson(it.song).put("days", JSONObject(it.days.mapKeys { day -> day.key.toString() })).put("lastPlayed", it.lastPlayed) }))
-            val stream = file.startWrite()
-            try { stream.write(root.toString().toByteArray(Charsets.UTF_8)); file.finishWrite(stream) }
-            catch (e: Exception) { file.failWrite(stream); throw e }
-        }
-        mutable.value = next
-    }
-
-    /* 备份导出/恢复共用磁盘上的原始 JSON：插件的自定义字段必须原样保留，
-       重新拼装一次只会丢掉应用不认识的东西。 */
-    suspend fun backupJson(): JSONObject = mutex.withLock {
-        check(mutable.value.error == null) { mutable.value.error ?: "曲库数据读取失败，无法导出备份" }
-        withContext(Dispatchers.IO) {
-            readBackupFile(file)?.let { JSONObject(it.toString(Charsets.UTF_8)) } ?: JSONObject()
         }
     }
 
-    internal fun parseBackup(root: JSONObject): LibraryState = parse(root)
+    internal suspend fun snapshotForBackup(): LibraryState = mutex.withLock {
+        val snapshot = mutable.value
+        check(snapshot.error == null) { snapshot.error ?: "曲库数据读取失败，无法导出备份" }
+        snapshot
+    }
 
-    internal suspend fun restoreBackup(root: JSONObject, next: LibraryState, afterWrite: suspend () -> Unit) = mutex.withLock {
-        replaceBackupFile(file, root, afterWrite)
-        mutable.value = next
+    // Select the recovery target before publishing the journal. After a process death
+    // recovery must be able to read the commit token even if the original DB is corrupt.
+    internal suspend fun prepareRestore() = mutex.withLock {
+        if (store.damaged) {
+            store.close()
+            LibraryDatabase.selectFreshDatabase(context)
+            store = LibraryStore(context)
+        }
+    }
+
+    internal suspend fun restoreBackup(next: LibraryState, token: String? = null, afterWrite: suspend () -> Unit) = mutex.withLock {
+        mutable.value = store.replace(mutable.value, next, token, afterWrite)
     }
 
     suspend fun toggleFavorite(song: Song) = change { state ->
@@ -393,7 +288,11 @@ class MusicLibrary(context: Context) {
     suspend fun recordListen(song: Song, now: Long) = change { state ->
         val retained = state.listens.mapNotNull { track ->
             val days = track.days.filterKeys { it in (now / DAY_MS - 27)..(now / DAY_MS) }
-            if (days.isEmpty()) null else track.copy(days = days)
+            when {
+                days.isEmpty() -> null
+                days.size == track.days.size -> track
+                else -> track.copy(days = days)
+            }
         }
         val previous = retained.firstOrNull { it.song.key == song.key }
         state.copy(listens = retained.filterNot { it.song.key == song.key } +
@@ -409,8 +308,7 @@ class MusicLibrary(context: Context) {
     suspend fun toggleSubject(subject: SavedSubject) = change { state ->
         state.copy(subjects = if (state.subjects.any { it.key == subject.key }) state.subjects.filterNot { it.key == subject.key } else listOf(subject) + state.subjects)
     }
-    /* Batch removals for 我的 的管理模式: the selection is a set of keys, so one rewrite
-       covers the whole operation instead of one file write per item. */
+    // Batch removals are committed in one transaction, even across SQLite bind batches.
     suspend fun removeFavorites(keys: Set<String>) = change { state ->
         state.copy(favorites = state.favorites.filterNot { it.key in keys })
     }
@@ -441,7 +339,10 @@ class MusicLibrary(context: Context) {
     suspend fun add(playlistId: String, songs: List<Song>) = change { state ->
         require(state.playlists.any { it.id == playlistId }) { "歌单不存在" }
         state.copy(playlists = state.playlists.map { playlist ->
-            if (playlist.id != playlistId) playlist else {
+            if (playlist.id != playlistId) playlist else if (songs.size == 1) {
+                val song = songs.single()
+                if (playlist.songs.any { it.key == song.key }) playlist else playlist.copy(songs = playlist.songs + song)
+            } else {
                 val known = playlist.songs.mapTo(HashSet()) { it.key }
                 playlist.copy(songs = playlist.songs + songs.filter { known.add(it.key) })
             }
@@ -595,6 +496,7 @@ object LibraryBackup {
     private val legacyIgnoredAppearanceKeys = setOf("ui_scale", "edge_padding", "control_mode")
 
     private data class PreferenceChange(
+        val name: String,
         val prefs: SharedPreferences,
         val entries: Map<String, Any>,
         val managedKeys: Set<String>? = null,
@@ -606,6 +508,16 @@ object LibraryBackup {
         plugins: Plugins,
         includeCredentials: Boolean = false,
     ): JSONObject {
+        val document = document(context, library, plugins, includeCredentials)
+        return withContext(Dispatchers.IO) { document.header.put("library", document.library.toBackupJson()) }
+    }
+
+    internal suspend fun document(
+        context: Context,
+        library: MusicLibrary,
+        plugins: Plugins,
+        includeCredentials: Boolean,
+    ): LibraryDocument {
         val preferences = JSONObject()
         prefFiles.forEach { name ->
             val values = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
@@ -639,13 +551,13 @@ object LibraryBackup {
             JSONObject().put(AppUpdates.REMIND_PREFERENCE, AppUpdates.readRemindPreference(context)),
         )
         val exportedPluginsRoot = plugins.backupRoot(includeCredentials)
-        return JSONObject()
+        val header = JSONObject()
             .put("app", "PrismAura")
             .put("format", 1)
             .put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date()))
-            .put("library", library.backupJson())
             .put("plugins", exportedPluginsRoot)
             .put("preferences", preferences)
+        return LibraryDocument(header, library.snapshotForBackup())
     }
 
     // 只精简导出副本。最近歌手仍需保留音源、头像及插件用于打开详情的扩展字段。
@@ -671,30 +583,37 @@ object LibraryBackup {
         if (changed) search.put("recent_artists", artists.toString())
     }
 
-    suspend fun apply(context: Context, library: MusicLibrary, plugins: Plugins, root: JSONObject) {
+    suspend fun apply(context: Context, library: MusicLibrary, plugins: Plugins, root: JSONObject) =
+        apply(context, library, plugins, LibraryDocument(root, decodeLibrary(root.getJSONObject("library"))))
+
+    internal suspend fun apply(context: Context, library: MusicLibrary, plugins: Plugins, document: LibraryDocument) =
+        document.use { applyDocument(context, library, plugins, it) }
+
+    private suspend fun applyDocument(context: Context, library: MusicLibrary, plugins: Plugins, document: LibraryDocument) {
+        val root = document.header
         require(root.optString("app") == "PrismAura") { "这不是 PrismAura 的备份文件" }
         require(root.optInt("format", 0) in 1..1) { "备份格式版本不受支持" }
-        val libraryRoot = root.getJSONObject("library")
         val pluginRoot = root.getJSONObject("plugins")
-        val nextLibrary = library.parseBackup(libraryRoot)
+        val nextLibrary = document.library
         val nextPlugins = plugins.parseBackup(pluginRoot)
         val preferences = root.optJSONObject("preferences") ?: JSONObject()
         val changes = mutableListOf<PreferenceChange>()
         prefFiles.forEach { name ->
             if (!preferences.has(name)) {
                 if (name in clearWhenAbsentPrefFiles) {
-                    changes += PreferenceChange(context.getSharedPreferences(name, Context.MODE_PRIVATE), emptyMap())
+                    changes += PreferenceChange(name, context.getSharedPreferences(name, Context.MODE_PRIVATE), emptyMap())
                 }
                 return@forEach
             }
             val values = preferences.optJSONObject(name) ?: return@forEach
             val entries = AppPreferences.sanitizeBackupPreferences(name, values)
-            changes += PreferenceChange(context.getSharedPreferences(name, Context.MODE_PRIVATE), entries)
+            changes += PreferenceChange(name, context.getSharedPreferences(name, Context.MODE_PRIVATE), entries)
         }
         if (preferences.has(MV_PROGRESS_PREFS)) {
             preferences.optJSONObject(MV_PROGRESS_PREFS)?.let { values ->
                 val entries = AppPreferences.sanitizeBackupPreferences(MV_PROGRESS_PREFS, values)
                 changes += PreferenceChange(
+                    name = MV_PROGRESS_PREFS,
                     prefs = context.getSharedPreferences(MV_PROGRESS_PREFS, Context.MODE_PRIVATE),
                     entries = entries,
                     managedKeys = mvManagedKeys,
@@ -705,6 +624,7 @@ object LibraryBackup {
             preferences.optJSONObject(UPDATES_BACKUP_KEY)?.let { values ->
                 val entries = AppPreferences.sanitizeBackupPreferences(UPDATES_BACKUP_KEY, values)
                 changes += PreferenceChange(
+                    name = AppUpdates.prefsName(),
                     prefs = context.getSharedPreferences(AppUpdates.prefsName(), Context.MODE_PRIVATE),
                     entries = entries,
                     managedKeys = setOf(AppUpdates.REMIND_PREFERENCE),
@@ -712,10 +632,13 @@ object LibraryBackup {
             }
         }
         withContext(Dispatchers.IO + NonCancellable) {
-            library.restoreBackup(libraryRoot, nextLibrary) {
-                plugins.restoreBackup(nextPlugins) {
-                    val previous = mutableListOf<Pair<SharedPreferences, Map<String, *>>>()
-                    try {
+            // Keep the plugin rollback available until the database has actually committed.
+            library.prepareRestore()
+            val journal = RestoreJournal(context)
+            plugins.restoreBackup(nextPlugins, journal, changes.associate { it.name to it.prefs }) {
+                val previous = mutableListOf<Pair<SharedPreferences, Map<String, *>>>()
+                try {
+                    library.restoreBackup(nextLibrary, journal.token) {
                         for (change in changes) {
                             previous += change.prefs to HashMap(change.prefs.all)
                             if (change.managedKeys == null) {
@@ -724,12 +647,12 @@ object LibraryBackup {
                                 mergePreferences(change.prefs, change.entries, change.managedKeys)
                             }
                         }
-                    } catch (failure: Exception) {
-                        for ((prefs, entries) in previous.asReversed()) {
-                            runCatching { writePreferences(prefs, entries) }.exceptionOrNull()?.let { failure.addSuppressed(it) }
-                        }
-                        throw failure
                     }
+                } catch (failure: Exception) {
+                    for ((prefs, entries) in previous.asReversed()) {
+                        runCatching { writePreferences(prefs, entries) }.exceptionOrNull()?.let { failure.addSuppressed(it) }
+                    }
+                    throw failure
                 }
             }
         }
@@ -776,32 +699,4 @@ internal fun readBackupFile(file: AtomicFile): ByteArray? = try {
 } catch (e: FileNotFoundException) {
     if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) throw e
     null
-}
-
-internal suspend fun replaceBackupFile(file: AtomicFile, root: JSONObject, afterWrite: suspend () -> Unit) {
-    val previous = readBackupFile(file)
-    fun write(bytes: ByteArray) {
-        val stream = file.startWrite()
-        try {
-            stream.write(bytes)
-            file.finishWrite(stream)
-        } catch (e: Exception) {
-            file.failWrite(stream)
-            throw e
-        }
-        // AtomicFile reports some rename failures through the log.
-        check(readBackupFile(file)?.contentEquals(bytes) == true) { "无法写入备份数据" }
-    }
-    try {
-        write(root.toString().toByteArray(Charsets.UTF_8))
-        afterWrite()
-    } catch (failure: Exception) {
-        runCatching {
-            if (previous != null) write(previous) else {
-                file.delete()
-                check(readBackupFile(file) == null) { "无法撤销备份写入" }
-            }
-        }.exceptionOrNull()?.let { failure.addSuppressed(it) }
-        throw failure
-    }
 }

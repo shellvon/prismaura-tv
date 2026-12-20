@@ -1,6 +1,8 @@
 package tv.prism.sources
 
 import android.content.Context
+import android.content.SharedPreferences
+import tv.prism.library.RestoreJournal
 import android.util.AtomicFile
 import java.io.File
 import org.json.JSONArray
@@ -122,19 +124,26 @@ internal class PluginStorage(context: Context) {
         pruneUnusedSources()
     }
 
-    suspend fun replace(state: PluginsState, afterWrite: suspend () -> Unit) {
+    suspend fun replace(
+        state: PluginsState, journal: RestoreJournal, preferences: Map<String, SharedPreferences>,
+        afterWrite: suspend () -> Unit,
+    ) {
         val previous = readBackupFile(index)
         val previousRefs = refs
-        var indexAttempted = false
+        val (bytes, updated) = prepare(state)
+        journal.prepare(previous, preferences)
         try {
-            val (bytes, updated) = prepare(state)
-            indexAttempted = true
             writeIndex(bytes)
             refs = updated
             afterWrite()
         } catch (failure: Exception) {
-            rollback(previous, previousRefs, indexAttempted, failure)
+            try {
+                rollback(previous, previousRefs, true, failure)
+            } finally {
+                if (failure.suppressed.isEmpty()) journal.finish()
+            }
         }
+        journal.finish()
         pruneUnusedSources()
     }
 

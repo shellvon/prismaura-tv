@@ -111,11 +111,11 @@ private fun buildRecentArtistEntries(
         val name = displayNames.getValue(normKey)
         val avatar = artistSongs.firstOrNull { isValidArtworkUrl(it.artwork) }?.artwork?.trim().orEmpty()
         val directSong = artistSongs.firstOrNull { s ->
-            s.data.optString("artistId").trim().isNotBlank() && s.pluginId in artistCapable
+            s.artistId.trim().isNotBlank() && s.pluginId in artistCapable
         }
         val hasReliableDetail = directSong != null
         val subject = if (directSong != null) {
-            val artistId = directSong.data.optString("artistId").trim()
+            val artistId = directSong.artistId.trim()
             SavedSubject(
                 pluginId = directSong.pluginId,
                 kind = "artist",

@@ -525,14 +525,14 @@ internal fun MainActivity.playAtImpl(
     }
     if (song.pluginId == "local") {
         try {
-            val uri = Uri.parse(song.data.optString("uri"))
+            val uri = Uri.parse(song.displayData.optString("uri"))
             require(uri.scheme == "content") { "本地文件地址无效" }
             val metadata = songMediaMetadata(song)
             installStream(player, MediaItem.Builder().setUri(uri).setMediaMetadata(metadata).build(), positionMs, songKey = song.key)
             player.prepare()
             loadedKey = song.key
             if (autoplay && activeMv == null) player.play()
-            val hasEmbeddedLyric = inlineSuppliedLyric(song).isNotBlank()
+            val hasEmbeddedLyric = song.hasEmbeddedLyric
             if (hasEmbeddedLyric || lyricPluginSearch || enabledExternalLyricSources().isNotEmpty()) {
                 loadLyrics(null, song)
             } else {
@@ -541,10 +541,10 @@ internal fun MainActivity.playAtImpl(
             }
             reportPlayback(when {
                 !autoplay -> "上次听到 ${clock(startAt)}，按播放继续"
-                song.data.optBoolean("persisted") -> "正在播放：${song.title}"
+                song.displayData.optBoolean("persisted") -> "正在播放：${song.title}"
                 else -> "正在播放；文件授权未能长期保存"
             })
-            if (autoplay && song.data.optBoolean("persisted")) lifecycleScope.launch { runCatching { library.record(song) } }
+            if (autoplay && song.displayData.optBoolean("persisted")) lifecycleScope.launch { runCatching { library.record(song) } }
         } catch (e: Exception) {
             advanceAfterFailure(song, e.message ?: "本地文件无法读取", autoplay)
         }

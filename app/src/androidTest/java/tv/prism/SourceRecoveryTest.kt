@@ -4,6 +4,7 @@ import tv.prism.sources.Plugin
 import tv.prism.sources.PluginInvalidatedException
 
 import tv.prism.library.LibraryBackup
+import tv.prism.library.RestoreJournal
 import tv.prism.library.MusicLibrary
 import tv.prism.remote.PhoneRemoteCommands
 import tv.prism.remote.PhoneRemoteSnapshot
@@ -174,6 +175,35 @@ class SourceRecoveryTest {
         assertEquals("本机歌单", MusicLibrary(local).state.value.playlists.single().name)
         assertEquals("保留的音源", plugins.state.value.plugins.single().name)
         assertEquals("保留的音源", Plugins(local, PluginClient(context)).state.value.plugins.single().name)
+
+        // Simulate process death on both sides of the SQLite commit boundary.
+        RestoreJournal(local).recover()
+        val prefs = local.getSharedPreferences("playback", Context.MODE_PRIVATE)
+        val values = mapOf("playback" to prefs)
+        val index = File(local.filesDir, "plugins.json")
+        val prior = index.readBytes()
+        assertTrue(prefs.edit().putStringSet("s", setOf("A", "B")).putLong("long", 7L)
+            .putFloat("float", 1.25f).putString("name", "before").putInt("i", 1).putBoolean("b", true).commit())
+        RestoreJournal(local).prepare(prior, values)
+        index.writeText("partial")
+        assertTrue(prefs.edit().clear().putString("name", "partial").commit())
+        RestoreJournal(local).recover()
+        assertTrue(index.readBytes().contentEquals(prior))
+        assertEquals("before", prefs.getString("name", null))
+        assertEquals(7L, prefs.getLong("long", 0))
+        assertEquals(1.25f, prefs.getFloat("float", 0f), 0f)
+        assertTrue(prefs.getBoolean("b", false))
+        assertEquals(1, prefs.getInt("i", 0))
+        assertEquals(setOf("A", "B"), prefs.getStringSet("s", null))
+        val committed = RestoreJournal(local)
+        committed.prepare(prior, values)
+        library.restoreBackup(incomingLibrary.state.value, committed.token) {
+            assertTrue(prefs.edit().putString("name", "after").commit())
+        }
+        RestoreJournal(local).recover()
+        assertEquals("after", prefs.getString("name", null))
+        assertEquals("备份里的歌单", MusicLibrary(local).state.value.playlists.single().name)
+        assertFalse(File(local.filesDir, "restore.pending").exists())
     }
 
     @Test fun exportCanBeRestoredWhileLibraryWrites() = runBlocking {
@@ -1113,8 +1143,8 @@ class SourceRecoveryTest {
                 homeShelf = { _, _ -> },
                 showPlayer = {},
                 page = {},
-                backup = { JSONObject() },
-                restore = {},
+                backup = { error("Unexpected backup") },
+                requestRestore = { null },
             ),
             accountFeeds = PhoneRemoteCommands.AccountFeeds(
                 resolvePlugin = { id -> repo.state.value.plugins.firstOrNull { it.id == id } },

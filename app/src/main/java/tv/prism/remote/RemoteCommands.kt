@@ -1,5 +1,7 @@
 package tv.prism.remote
 
+import java.io.Reader
+import tv.prism.library.LibraryDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,10 +73,9 @@ internal class PhoneRemoteCommands(
         val homeShelf: (id: String, visible: Boolean) -> Unit,
         val showPlayer: (Boolean) -> Unit,
         val page: (String) -> Unit,
-        val backup: suspend (includeCredentials: Boolean) -> JSONObject,
-        val restore: (String) -> Unit,
+        val backup: suspend (includeCredentials: Boolean) -> LibraryDocument,
+        val requestRestore: suspend (Reader) -> String?,
         val importMusicFree: (suspend (String) -> MusicFreeImportResult)? = null,
-        val requestRestore: (suspend (String) -> String?)? = null,
     )
 
     data class AccountSheetPage(
@@ -538,7 +539,7 @@ internal class PhoneRemoteCommands(
         }
     }
 
-    suspend fun exportBackup(value: String): JSONObject {
+    suspend fun exportBackup(value: String): LibraryDocument {
         checkAllowed("backup")
         val includeCredentials = when (value) {
             "", "0", "false" -> false
@@ -552,7 +553,17 @@ internal class PhoneRemoteCommands(
 
     suspend fun execute(raw: String): String = execute("", raw)
 
-    suspend fun restoreNativeBackup(raw: String): PhoneHttpResponse {
+    private suspend fun requestRestore(input: Reader): String {
+        val message = app.requestRestore(input)
+        return JSONObject().put("ok", true).apply {
+            if (!message.isNullOrBlank()) {
+                put("pendingConfirmation", true)
+                put("message", message)
+            }
+        }.toString()
+    }
+
+    suspend fun restoreNativeBackup(raw: Reader): PhoneHttpResponse {
         val blockedResponse = withContext(Dispatchers.Main) {
             when {
                 isPartyMode() -> PhoneHttpResponse(
@@ -575,40 +586,9 @@ internal class PhoneRemoteCommands(
             }
         }
         if (blockedResponse != null) return blockedResponse
-        val trimmed = withContext(Dispatchers.Default) { raw.trim() }
-        val tooLarge = withContext(Dispatchers.Default) {
-            when {
-                trimmed.isEmpty() -> PhoneHttpResponse(
-                    400,
-                    JSONObject().put("ok", false).put("error", "备份内容为空").toString(),
-                )
-                trimmed.toByteArray(Charsets.UTF_8).size > tv.prism.library.LibraryBackup.MAX_BACKUP_BYTES -> PhoneHttpResponse(
-                    413,
-                    JSONObject().put("ok", false).put("error", "备份文件超过 32 MB").toString(),
-                )
-                else -> null
-            }
-        }
-        if (tooLarge != null) return tooLarge
+        // PhoneInput has checked Content-Length and exposes only those bytes.
         return try {
-            val requestRestore = app.requestRestore
-            if (requestRestore != null) {
-                val message = requestRestore(trimmed)
-                val body = withContext(Dispatchers.Default) {
-                    JSONObject().put("ok", true)
-                        .apply {
-                            if (!message.isNullOrBlank()) {
-                                put("pendingConfirmation", true)
-                                put("message", message)
-                            }
-                        }
-                        .toString()
-                }
-                PhoneHttpResponse(200, body)
-            } else {
-                withContext(Dispatchers.Main) { app.restore(trimmed) }
-                PhoneHttpResponse(200, JSONObject().put("ok", true).toString())
-            }
+            PhoneHttpResponse(200, requestRestore(raw))
         } catch (error: CancellationException) {
             throw error
         } catch (error: IllegalStateException) {
@@ -693,22 +673,7 @@ internal class PhoneRemoteCommands(
             "accountFeedSheet" -> return handleAccountFeedSheet(value)
             "restore" -> {
                 require(value.isNotEmpty()) { "备份内容为空" }
-                val requestRestore = app.requestRestore
-                if (requestRestore != null) {
-                    val message = requestRestore(value)
-                    return withContext(Dispatchers.Default) {
-                        JSONObject().put("ok", true)
-                            .apply {
-                                if (!message.isNullOrBlank()) {
-                                    put("pendingConfirmation", true)
-                                    put("message", message)
-                                }
-                            }
-                            .toString()
-                    }
-                }
-                withContext(Dispatchers.Main) { app.restore(value) }
-                return JSONObject().put("ok", true).toString()
+                return requestRestore(value.reader())
             }
             "importFile" -> {
                 val (fileName, source) = withContext(Dispatchers.Default) {

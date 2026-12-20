@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import tv.prism.library.Song
+import tv.prism.library.normalizeLegacySongKey
 import tv.prism.sources.Plugin
 
 /**
@@ -21,6 +22,32 @@ internal class PinnedSources(private val context: Context) {
         const val PREFS_NAME = "pinned_sources"
         const val MAX_ENTRIES = 500
         private const val COMPOSITE_MARKER = ":composite:"
+
+        // Old pins without an id may name any plugin field. Reduce these to matching keys
+        // on the library worker, so resolving a pin never queries Room on the UI thread.
+        fun legacyMatchers(context: Context): Map<String, List<LegacyCompositeMatcher>> =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all.keys.mapNotNull { key ->
+                val (plugin, pairs) = parseLegacyCompositeKey(key) ?: return@mapNotNull null
+                if (pairs.any { it.first == "id" && !it.second?.toString().isNullOrBlank() }) null
+                else LegacyCompositeMatcher(key, plugin, pairs)
+            }.groupBy { it.pluginId }
+
+        private fun parseLegacyCompositeKey(rawKey: String): Pair<String, List<Pair<String, Any?>>>? {
+            val markerIndex = rawKey.indexOf(COMPOSITE_MARKER)
+            if (markerIndex <= 0) return null
+            val pluginId = rawKey.substring(0, markerIndex)
+            val payload = rawKey.substring(markerIndex + COMPOSITE_MARKER.length)
+            return runCatching {
+                val array = JSONArray(payload)
+                val pairs = (0 until array.length()).mapNotNull { i ->
+                    val pair = array.optJSONArray(i)?.takeIf { it.length() >= 2 } ?: return@mapNotNull null
+                    val field = (pair.opt(0) as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val value = pair.opt(1)
+                    field to (if (value == JSONObject.NULL) null else value)
+                }
+                if (pairs.isEmpty()) null else pluginId to pairs
+            }.getOrNull()
+        }
     }
 
     private data class Entry(
@@ -31,14 +58,14 @@ internal class PinnedSources(private val context: Context) {
         val pinnedAt: Long,
     )
 
-    private data class LegacyCompositeMatcher(
+    data class LegacyCompositeMatcher(
+        val key: String,
         val pluginId: String,
         val pairs: List<Pair<String, Any?>>,
     ) {
-        fun matches(song: Song): Boolean {
-            if (song.pluginId != pluginId) return false
+        fun matches(data: JSONObject): Boolean {
             return pairs.all { (field, expected) ->
-                val actual = song.data.opt(field)
+                val actual = data.opt(field)
                 if (expected == null || expected == JSONObject.NULL) {
                     actual == null || actual == JSONObject.NULL
                 } else {
@@ -64,23 +91,6 @@ internal class PinnedSources(private val context: Context) {
         .put("pinnedAt", entry.pinnedAt)
         .toString()
 
-    private fun parseLegacyCompositeKey(rawKey: String): Pair<String, List<Pair<String, Any?>>>? {
-        val markerIndex = rawKey.indexOf(COMPOSITE_MARKER)
-        if (markerIndex <= 0) return null
-        val pluginId = rawKey.substring(0, markerIndex)
-        val payload = rawKey.substring(markerIndex + COMPOSITE_MARKER.length)
-        return runCatching {
-            val array = JSONArray(payload)
-            val pairs = (0 until array.length()).mapNotNull { i ->
-                val pair = array.optJSONArray(i)?.takeIf { it.length() >= 2 } ?: return@mapNotNull null
-                val field = (pair.opt(0) as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val value = pair.opt(1)
-                field to (if (value == JSONObject.NULL) null else value)
-            }
-            if (pairs.isEmpty()) null else pluginId to pairs
-        }.getOrNull()
-    }
-
     private fun ensureLoadedLocked() {
         if (loaded) return
         loaded = true
@@ -100,11 +110,11 @@ internal class PinnedSources(private val context: Context) {
                 if (idValue != null) {
                     "$pluginId:$idValue"
                 } else {
-                    pendingMatchers[storageKey] = LegacyCompositeMatcher(pluginId, pairs)
+                    pendingMatchers[storageKey] = LegacyCompositeMatcher(storageKey, pluginId, pairs)
                     storageKey
                 }
             } else {
-                storageKey
+                normalizeLegacySongKey(storageKey)
             }
             if (entry.songKey != normalizedKey) {
                 parsed += Triple(normalizedKey, entry, storageKey)
@@ -147,7 +157,8 @@ internal class PinnedSources(private val context: Context) {
             ensureLoadedLocked()
             entries.entries.firstOrNull { it.key == original.key }?.let { it.key to it.value } ?: run {
                 val matchedLegacyKey = legacyCompositeMatchers.entries
-                    .firstOrNull { (key, matcher) -> key in entries && matcher.matches(original) }
+                    .firstOrNull { (key, matcher) -> key in entries && matcher.pluginId == original.pluginId &&
+                        (original.ref?.let { key in it.legacyPins } ?: matcher.matches(original.data)) }
                     ?.key
                 if (matchedLegacyKey != null) {
                     legacyKeyAliases[original.key] = matchedLegacyKey

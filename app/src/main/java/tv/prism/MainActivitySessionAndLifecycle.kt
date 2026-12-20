@@ -206,6 +206,8 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
     val needLibrary = !isLibraryInitialized
     val needSearchPrefs = !isSearchPreferencesInitialized
     val localLoad = lifecycleScope.async(Dispatchers.IO) {
+        // Plugin and library readers also guard startup and expose failures in their error state.
+        runCatching { tv.prism.library.RestoreJournal.beforeFirstRead(appContext) }
         AppPreferences.purgeLegacyDisplayPreferences(activityContext)
         val prefsSnapshot = AppPreferences.load(activityContext)
         val platformOverrides = SourcePlatforms.readOverrides(activityContext)
@@ -377,7 +379,7 @@ internal fun MainActivity.startPlaybackAndMaintenanceImpl() {
 
 internal suspend fun MainActivity.sampleListen(player: Player?) {
     val song = queue.getOrNull(queueIndex)
-    if (player?.isPlaying == true && song != null && (song.pluginId != "local" || song.data.optBoolean("persisted")) && song.key == loadedKey && resolving?.isActive != true) {
+    if (player?.isPlaying == true && song != null && (song.pluginId != "local" || song.displayData.optBoolean("persisted")) && song.key == loadedKey && resolving?.isActive != true) {
         val now = SystemClock.elapsedRealtime()
         if (ActiveQueue.listenKey != song.key) {
             ActiveQueue.listenKey = song.key; ActiveQueue.listenMs = 0; ActiveQueue.listenCounted = false

@@ -164,8 +164,8 @@ internal object AudioLoudness {
         if (direct?.loudnessLufs != null && direct.peakDbfs != null) return direct
         val tierKey = source.optString("quality").trim().ifBlank { requestedQuality.trim() }
         if (tierKey.isBlank()) return direct
-        val fromSourceMap = parseMediaSource(findTierObject(song.data.optJSONObject("source"), tierKey))
-        val fromQualitiesMap = parseMediaSource(findTierObject(song.data.optJSONObject("qualities"), tierKey))
+        val fromSourceMap = parseMediaSource(findTierObject(song.displayData.optJSONObject("source"), tierKey))
+        val fromQualitiesMap = parseMediaSource(findTierObject(song.displayData.optJSONObject("qualities"), tierKey))
         val embedded = fromSourceMap?.mergeWithFallback(fromQualitiesMap) ?: fromQualitiesMap
         return direct?.mergeWithFallback(embedded) ?: embedded
     }

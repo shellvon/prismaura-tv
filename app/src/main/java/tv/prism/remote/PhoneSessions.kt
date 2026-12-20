@@ -1,20 +1,21 @@
 package tv.prism.remote
 
+import java.io.Reader
+import tv.prism.library.LibraryDocument
 import android.content.Context
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.json.JSONObject
 
 internal data class RemoteSessionHandlers(
     val snapshot: (clientId: String) -> String,
     val snapshotEncoder: ((clientId: String) -> (() -> String))? = null,
     val command: suspend (clientId: String, String) -> String,
-    val exportBackup: (suspend (String) -> JSONObject)? = null,
+    val exportBackup: (suspend (String) -> LibraryDocument)? = null,
     val importMusicFree: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
-    val restoreBackup: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
+    val restoreBackup: (suspend (clientId: String, Reader) -> PhoneHttpResponse)? = null,
     val diagnostics: (suspend () -> String)? = null,
     val isPartyMode: () -> Boolean = { false },
 )
@@ -213,9 +214,9 @@ internal class PhoneSessions(
         snapshot: (clientId: String) -> String,
         command: suspend (clientId: String, String) -> String,
         partyOnly: Boolean = false,
-        exportBackup: (suspend (String) -> JSONObject)? = null,
+        exportBackup: (suspend (String) -> LibraryDocument)? = null,
         importMusicFree: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
-        restoreBackup: (suspend (clientId: String, String) -> PhoneHttpResponse)? = null,
+        restoreBackup: (suspend (clientId: String, Reader) -> PhoneHttpResponse)? = null,
         diagnostics: (suspend () -> String)? = null,
         isPartyMode: () -> Boolean = { partyOnly },
         snapshotEncoder: ((clientId: String) -> (() -> String))? = null,

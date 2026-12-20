@@ -1,6 +1,8 @@
 package tv.prism.sources
 
 import android.content.Context
+import android.content.SharedPreferences
+import tv.prism.library.RestoreJournal
 import android.util.AtomicFile
 import androidx.work.*
 import kotlinx.coroutines.CancellationException
@@ -211,6 +213,7 @@ class Plugins(private val context: Context, val client: PluginClient) {
     }
 
     private fun read(): PluginsState = try {
+        RestoreJournal.beforeFirstRead(context)
         storage.read()?.let(::parse) ?: PluginsState()
     } catch (e: Exception) { PluginsState(error = "插件数据读取失败，已停止写入：${e.message}") }
 
@@ -269,9 +272,14 @@ class Plugins(private val context: Context, val client: PluginClient) {
         return parse(root)
     }
 
-    internal suspend fun restoreBackup(next: PluginsState, afterWrite: suspend () -> Unit) = mutex.withLock {
+    internal suspend fun restoreBackup(
+        next: PluginsState,
+        journal: RestoreJournal,
+        preferences: Map<String, SharedPreferences>,
+        afterWrite: suspend () -> Unit,
+    ) = mutex.withLock {
         val previousIds = mutable.value.plugins.map { it.id }
-        storage.replace(next, afterWrite)
+        storage.replace(next, journal, preferences, afterWrite)
         mutable.value = next
         val affectedIds = (previousIds + next.plugins.map { it.id }).distinct()
         cleanupRemovedPlugins(affectedIds)
@@ -1082,7 +1090,7 @@ class Plugins(private val context: Context, val client: PluginClient) {
             plugin.source,
             plugin.variables,
             "getMediaSource",
-            JSONArray().put(song.data).put(quality),
+            JSONArray().put(song.loadData()).put(quality),
             plugin.id,
             priority = priority,
         ) as? JSONObject
@@ -1155,13 +1163,14 @@ class Plugins(private val context: Context, val client: PluginClient) {
             wanted.isNotBlank() -> wanted
             else -> declared.lastOrNull()?.key.orEmpty()
         }
+        val item = song.loadData()
         val raw = if (targetKey.isNotBlank()) {
             runCatching {
-                client.call(plugin.source, plugin.variables, "getMvSource", JSONArray().put(song.data).put(targetKey), plugin.id)
+                client.call(plugin.source, plugin.variables, "getMvSource", JSONArray().put(item).put(targetKey), plugin.id)
             }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-                ?: client.call(plugin.source, plugin.variables, "getMvSource", JSONArray().put(song.data), plugin.id)
+                ?: client.call(plugin.source, plugin.variables, "getMvSource", JSONArray().put(item), plugin.id)
         } else {
-            client.call(plugin.source, plugin.variables, "getMvSource", JSONArray().put(song.data), plugin.id)
+            client.call(plugin.source, plugin.variables, "getMvSource", JSONArray().put(item), plugin.id)
         }
         return videoSource(raw, declared, targetKey)
     }

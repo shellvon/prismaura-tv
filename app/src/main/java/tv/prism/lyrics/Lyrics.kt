@@ -719,7 +719,7 @@ object LyricCalibration {
         val array = entries(context)
         for (i in 0 until array.length()) {
             val pair = array.optJSONArray(i) ?: continue
-            if (pair.optString(0) == key) return pair.optLong(1, 0L).coerceIn(-LIMIT_MS, LIMIT_MS)
+            if (tv.prism.library.normalizeLegacySongKey(pair.optString(0)) == key) return pair.optLong(1, 0L).coerceIn(-LIMIT_MS, LIMIT_MS)
         }
         return 0L
     }
@@ -731,7 +731,7 @@ object LyricCalibration {
         next.put(JSONArray().put(key).put(clamped))
         for (i in 0 until array.length()) {
             val pair = array.optJSONArray(i) ?: continue
-            if (pair.optString(0) == key) continue
+            if (tv.prism.library.normalizeLegacySongKey(pair.optString(0)) == key) continue
             next.put(pair)
             if (next.length() >= MAX_ENTRIES) break
         }

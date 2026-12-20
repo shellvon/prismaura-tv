@@ -50,7 +50,7 @@ internal class CollectionProgressStore private constructor(
             while (keys.hasNext()) {
                 val id = keys.next().trim()
                 val item = obj.optJSONObject(id) ?: continue
-                val songKey = item.optString("songKey").trim()
+                val songKey = normalizeLegacySongKey(item.optString("songKey").trim())
                 val index = item.optInt("index", -1)
                 if (id.isNotEmpty() && songKey.isNotEmpty() && index >= 0) {
                     entries[id] = CollectionProgress(

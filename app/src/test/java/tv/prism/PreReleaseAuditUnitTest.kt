@@ -134,7 +134,7 @@ class PreReleaseAuditUnitTest {
                 sources = dummySources,
                 app = PhoneRemoteCommands.App(
                     preference = { _, _ -> }, toggleMiniLyrics = {}, homeShelf = { _, _ -> },
-                    showPlayer = {}, page = {}, backup = { JSONObject() }, restore = {},
+                    showPlayer = {}, page = {}, backup = { error("Unexpected backup") }, requestRestore = { null },
                     importMusicFree = { _ ->
                         invokedThreadRef = Thread.currentThread()
                         invokedThreadName = Thread.currentThread().name
@@ -214,7 +214,7 @@ class PreReleaseAuditUnitTest {
                 sources = dummySources,
                 app = PhoneRemoteCommands.App(
                     preference = { _, _ -> }, toggleMiniLyrics = {}, homeShelf = { _, _ -> },
-                    showPlayer = {}, page = {}, backup = { JSONObject() }, restore = {},
+                    showPlayer = {}, page = {}, backup = { error("Unexpected backup") }, requestRestore = { null },
                 ),
             )
             runBlocking {

@@ -1,5 +1,7 @@
 package tv.prism
 
+import tv.prism.library.toBackupJson
+
 import tv.prism.sources.Plugin
 
 import tv.prism.catalog.matchesSearchHistory
@@ -14,6 +16,7 @@ import tv.prism.lyrics.LyricPayload
 import tv.prism.lyrics.LyricWord
 import tv.prism.lyrics.Lyrics
 import tv.prism.library.MusicLibrary
+import tv.prism.library.RestoreJournal
 import tv.prism.sources.MusicPlatform
 import tv.prism.remote.PhoneInput
 import tv.prism.playback.PinnedSources
@@ -106,6 +109,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -371,6 +375,7 @@ class CoreTest {
                 platform: '酷我音乐',
                 supportedVideoQualities: ['240p', '360p', '720p', '1080p'],
                 async getMvSource(song, quality) {
+                    if (song.privateField !== 'original') throw Error('missing private data');
                     const q = quality || '360p';
                     return {
                         url: 'https://mv.example.test/' + q + '.mp4',
@@ -388,8 +393,12 @@ class CoreTest {
         val sync = repository.importSource(script)
         assertFalse(sync.message, sync.failed)
         val plugin = repository.state.value.plugins.single()
-        val song = plugin.song(JSONObject().put("id", "kuwo-1").put("mvId", "mv-99").put("title", "晴天"))
-        val best = repository.resolveVideo(song)!!
+        val library = MusicLibrary(isolatedContext())
+        library.toggleFavorite(plugin.song(JSONObject().put("id", "kuwo-1").put("mvId", "mv-99")
+            .put("title", "晴天").put("privateField", "original")))
+        val song = library.state.value.favorites.single()
+        library.toggleFavorite(song)
+        val best = withContext(Dispatchers.Main) { repository.resolveVideo(song)!! }
         assertEquals("https://mv.example.test/1080p.mp4", best.url)
         assertEquals("1080p", best.quality)
         assertEquals(listOf("https://bak.example.test/1080p.mp4"), best.backupUrls)
@@ -401,6 +410,7 @@ class CoreTest {
         val matchedPreference = repository.resolveVideo(song, preferredQuality = "480p")!!
         assertEquals("https://mv.example.test/360p.mp4", matchedPreference.url)
         assertEquals("360p", matchedPreference.quality)
+        library.close()
         assertTrue(isCredentialKey("qqCookie"))
         assertTrue(isCredentialKey("qqAuthst"))
         assertTrue(isCredentialKey("sessionid"))
@@ -448,6 +458,7 @@ class CoreTest {
                         return {data: response.data, isEnd: true};
                     },
                     async getMediaSource(song) {
+                        if (song.opaque !== 'kept') throw Error('missing private data');
                         const response = await axios.get('$api', {params: {id: song.id}});
                         return response.data;
                     }
@@ -463,7 +474,15 @@ class CoreTest {
             assertEquals("kept", song.getString("opaque"))
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
                 .setBody("""{"url":"https://media.example.test/track.wav"}"""))
-            val media = client.call(source, JSONObject(), "getMediaSource", JSONArray().put(song).put("standard"), pluginId) as JSONObject
+            val storage = isolatedContext()
+            val library = MusicLibrary(storage)
+            val plugin = Plugin(pluginId, "", source, JSONObject().put("media", true), JSONObject())
+            library.create("queue", listOf(plugin.song(song)))
+            val queued = library.state.value.playlists.single().songs.single()
+            library.delete(library.state.value.playlists.single().id)
+            val repo = Plugins(storage, client)
+            val media = withContext(Dispatchers.Main) { repo.mediaSource(plugin, queued, "standard")!! }
+            library.close()
             assertEquals("track-1", server.takeRequest(3, TimeUnit.SECONDS)!!.requestUrl!!.queryParameter("id"))
             assertEquals("https://media.example.test/track.wav", media.getString("url"))
         } finally { server.shutdown() }
@@ -1492,6 +1511,59 @@ class CoreTest {
         assertEquals("歌曲", restored.recent.single().title)
         library.removeSong(restored.playlists.single().id, song)
         assertTrue(MusicLibrary(storage).state.value.playlists.single().songs.isEmpty())
+
+        val id = restored.playlists.single().id
+        val tracks = List(1_105) { i ->
+            Song("fixture", JSONObject().put("id", i).put("title", "曲目 $i").put("duration", 120).put("extra", i))
+        }
+        library.add(id, tracks)
+        library.removeSongsFrom(id, tracks.subList(1, 1102).mapTo(hashSetOf()) { it.key })
+        library.add(id, tracks[1])
+        library.rename(id, "新名称")
+        library.record(tracks[0])
+        library.record(tracks[1])
+        library.record(library.state.value.recent[1])
+        library.recordListen(tracks[0], 86_400_000L)
+        library.recordListen(tracks[1], 2 * 86_400_000L)
+        library.recordListen(tracks[0], 29 * 86_400_000L)
+        library.close()
+        val after = MusicLibrary(storage)
+        val saved = after.state.value
+        assertEquals("新名称", saved.playlists.single().name)
+        assertEquals(listOf(0, 1102, 1103, 1104, 1), saved.playlists.single().songs.map { it.data.getInt("extra") })
+        assertEquals(listOf(tracks[0].key, tracks[1].key, song.key), saved.recent.map { it.key })
+        assertEquals(listOf(1, 0), saved.listens.map { it.song.data.getInt("extra") })
+        assertEquals(mapOf(29L to 1), saved.listens.last().days)
+
+        val queued = saved.playlists.single().songs.first()
+        after.delete(id)
+        val fresh = Song("fixture", JSONObject("""{"id":0,"title":"新版","extra":42,"vip":true,"mv":91,
+            "rawLrc":"[00:02]歌词","qualities":{"flac":{"loudness":-14,"url":"private"}}}"""))
+        after.toggleFavorite(fresh)
+        val favorite = after.state.value.favorites.last()
+        assertEquals(queued.key, favorite.key)
+        withContext(Dispatchers.Main) {
+            assertTrue(favorite.ref != null && favorite.hasEmbeddedLyric && favorite.isVip)
+            assertEquals("91", favorite.mvId)
+            assertEquals("无损", tv.prism.ui.qualityTagOf(favorite))
+            assertFalse(favorite.displayData.has("extra"))
+            assertFalse(favorite.displayData.toString().contains("private"))
+            assertEquals(-14.0, tv.prism.playback.AudioLoudness.resolveForSong(favorite, JSONObject(), "flac")!!.loudnessLufs!!, 0.0)
+        }
+        after.restoreBackup(LibraryState()) {}
+        after.record(queued)
+        withContext(Dispatchers.Main) {
+            assertEquals(0, queued.loadData().getInt("extra"))
+            assertEquals(42, favorite.loadData().getInt("extra"))
+            assertEquals(0, after.state.value.recent.single().loadData().getInt("extra"))
+        }
+        val resume = ResumeStore(storage)
+        resume.write(listOf(queued, favorite, queued), 1, 9900)
+        after.close()
+        val cold = MusicLibrary(storage, coldStart = true)
+        assertEquals(listOf(0, 42, 0), resume.read()!!.songs.map { it.data.getInt("extra") })
+        assertEquals(0, cold.state.value.recent.single().loadData().getInt("extra"))
+        cold.close()
     }
 
     @Test fun songsWithoutArtworkStayWithoutArtworkInHistory() = runBlocking {
@@ -1934,7 +2006,7 @@ class CoreTest {
         // New write omits deprecated primaryKey while retaining every remaining migrated item.
         val addedSong = Song("bili", JSONObject().put("id", "new-1").put("title", "新曲"), "B站")
         migratedLib.toggleFavorite(addedSong)
-        val rewrittenText = File(legacyStorage.filesDir, "music-library.json").readText()
+        val rewrittenText = migratedLib.snapshotForBackup().toBackupJson().toString()
         assertFalse(rewrittenText.contains("\"primaryKey\""))
         assertEquals(4, MusicLibrary(legacyStorage).state.value.favorites.size)
         // Removing the second collided favorite also works cleanly after reload.
@@ -2012,6 +2084,13 @@ class CoreTest {
         val origBvidSong = biliPlugin.song(JSONObject().put("id", "orig-2").put("bvid", "BV1pin"))
         assertEquals("rep:rep-1", pins.resolve(origIdSong, listOf(biliPlugin, replacementPlugin))?.key)
         assertEquals("rep:rep-2", pins.resolve(origBvidSong, listOf(biliPlugin, replacementPlugin))?.key)
+        val pinnedLibrary = MusicLibrary(legacyStorage)
+        pinnedLibrary.record(origBvidSong)
+        val stored = pinnedLibrary.state.value.recent.first()
+        withContext(Dispatchers.Main) {
+            assertEquals("rep:rep-2", pins.resolve(stored, listOf(biliPlugin, replacementPlugin))?.key)
+        }
+        pinnedLibrary.close()
         assertTrue(pins.isPinnedTo(origBvidSong.key, "rep:rep-2"))
         assertTrue(pins.unpin(origBvidSong.key))
         assertNull(pins.resolve(origBvidSong, listOf(biliPlugin, replacementPlugin)))
@@ -2033,6 +2112,13 @@ class CoreTest {
         val moved = resume.read()!!
         assertEquals("fixture:b", moved.songs[moved.index].key)
         assertEquals(0L, moved.position)
+        val padding = "p".repeat(34_000)
+        val queue = List(300) { Song("fixture", JSONObject().put("id", it).put("opaque", padding)) }
+        resume.write(queue, 200, 1234L)
+        val large = resume.read()!!
+        assertEquals(300, large.songs.size)
+        assertEquals(200, large.index)
+        assertTrue(large.songs.all { it.data.optString("opaque") == padding })
         resume.write(emptyList(), -1, 0)
         assertNull(resume.read())
         assertFalse(file.exists())
@@ -2040,18 +2126,60 @@ class CoreTest {
 
     @Test fun libraryRecoversLegacyBackupAndKeepsUnreadableFile() = runBlocking {
         val storage = isolatedContext()
-        val library = MusicLibrary(storage)
-        library.create("要保留的歌单")
         val file = File(storage.filesDir, "music-library.json")
-        assertTrue(file.renameTo(File(storage.filesDir, "music-library.json.bak")))
+        val backup = File(storage.filesDir, "music-library.json.bak")
+        val legacy = """{"playlists":[{"id":"one","name":"要保留的歌单","songs":[]}]}"""
+        backup.writeText(legacy)
         val recovered = MusicLibrary(storage)
         assertEquals("要保留的歌单", recovered.state.value.playlists.single().name)
+        assertFalse(file.exists())
+        recovered.delete("one")
+        recovered.close()
+        // Simulate interruption between SQLite commit and cleanup. Empty stays empty.
+        file.writeText(legacy)
+        assertTrue(MusicLibrary(storage).state.value.playlists.isEmpty())
+
+        val damaged = isolatedContext()
+        val brokenFile = File(damaged.filesDir, "music-library.json")
         val broken = """{"playlists":"corrupt"}"""
-        file.writeText(broken)
-        val unreadable = MusicLibrary(storage)
+        brokenFile.writeText(broken)
+        val unreadable = MusicLibrary(damaged)
         assertNotNull(unreadable.state.value.error)
         assertTrue(runCatching { unreadable.create("不应写入") }.isFailure)
-        assertEquals(broken, file.readText())
+        assertEquals(broken, brokenFile.readText())
+        unreadable.close()
+        brokenFile.writeText(legacy)
+        assertEquals("要保留的歌单", MusicLibrary(damaged).state.value.playlists.single().name)
+
+        val corrupt = isolatedContext()
+        val dbFile = File(corrupt.filesDir, "music-library.db")
+        MusicLibrary(corrupt).apply { create("原歌单"); close() }
+        java.io.RandomAccessFile(dbFile, "rw").use { it.write(0) }
+        val before = dbFile.readBytes()
+        val blocked = MusicLibrary(corrupt)
+        assertNotNull(blocked.state.value.error)
+        assertTrue(runCatching { blocked.create("blocked") }.isFailure)
+        assertTrue(before.contentEquals(dbFile.readBytes()))
+        val huge = "p".repeat(2200 * 1024)
+        val fixture = Song("fixture", JSONObject().put("id", "large").put("opaque", huge))
+        blocked.prepareRestore()
+        RestoreJournal(corrupt).prepare(null, emptyMap())
+        blocked.close()
+        RestoreJournal(corrupt).recover()
+        val retry = MusicLibrary(corrupt)
+        assertNotNull(retry.state.value.error)
+        retry.prepareRestore()
+        retry.restoreBackup(LibraryState(favorites = listOf(fixture))) {}
+        retry.close()
+        val restored = MusicLibrary(corrupt)
+        val track = restored.state.value.favorites.single()
+        assertTrue(huge == track.loadData().getString("opaque"))
+        assertTrue(huge == track.data.getString("opaque"))
+        val unreadableSubject = SavedSubject("fixture", "album", fixture.data)
+        assertTrue(runCatching { restored.toggleSubject(unreadableSubject) }.isFailure)
+        assertTrue(restored.state.value.subjects.isEmpty())
+        assertTrue(before.contentEquals(dbFile.readBytes()))
+        restored.close()
     }
 
     @Test fun pluginUpdatesFollowSrcUrlAndRejectVersionDowngrades() = runBlocking {
@@ -2366,8 +2494,8 @@ class CoreTest {
                 homeShelf = { _, _ -> },
                 showPlayer = {},
                 page = {},
-                backup = { JSONObject() },
-                restore = {},
+                backup = { error("Unexpected backup") },
+                requestRestore = { null },
             ),
         )
 

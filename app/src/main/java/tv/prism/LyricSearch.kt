@@ -57,7 +57,7 @@ private suspend fun Plugins.searchLyrics(
 
 internal suspend fun MainActivity.candidateLyric(plugin: Plugin, candidate: Song, priority: CallPriority): LyricPayload? {
     requireLyric(plugin in plugins.state.value.plugins && candidate.pluginId == plugin.id, "音源已变更，请重新搜索")
-    val payload = getPluginLyric(plugin, candidate, priority) ?: return null
+    val payload = getPluginLyric(plugin, candidate.loadData(), priority) ?: return null
     val lines = withContext(Dispatchers.Default) { payload.lines() }
     if (lines.isEmpty() || plugin !in plugins.state.value.plugins) return null
     return payload.copy(source = plugin.displayName, sourceId = SEARCHED_LYRIC, timedLines = lines)
@@ -65,9 +65,10 @@ internal suspend fun MainActivity.candidateLyric(plugin: Plugin, candidate: Song
 
 /** Automatic lookup is opt-in. Only send the title, never another source's private Song. */
 internal suspend fun MainActivity.searchOtherLyrics(song: Song, priority: CallPriority): RaceOutcome<LyricPayload> {
-    val title = (song.data.opt("title") as? String)?.trim().orEmpty()
-    if (title.isEmpty() || (song.data.opt("artist") as? String).isNullOrBlank()) return RaceOutcome.Miss
-    val alias = (song.data.opt("alias") as? String)?.trim().orEmpty()
+    val item = song.loadData()
+    val title = (item.opt("title") as? String)?.trim().orEmpty()
+    if (title.isEmpty() || (item.opt("artist") as? String).isNullOrBlank()) return RaceOutcome.Miss
+    val alias = (item.opt("alias") as? String)?.trim().orEmpty()
     val normTitle = LyricSources.normalize(title)
     val normAlias = LyricSources.normalize(alias)
     val queries = buildList {

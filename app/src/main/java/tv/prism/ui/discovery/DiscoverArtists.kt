@@ -73,7 +73,7 @@ internal sealed interface DiscoverArtistEntry {
     data class Seed(val song: Song) : DiscoverArtistEntry {
         override val focusKey: String = "seed:${song.key}"
         override val title: String get() = song.artist
-        override val artwork: String get() = song.data.optString("artistArtwork").ifBlank { song.artwork }
+        override val artwork: String get() = song.artistArtwork.ifBlank { song.artwork }
         override val sourceLabel: String get() = song.sourceLabel.trim()
         override val pluginId: String get() = song.pluginId
     }
@@ -128,8 +128,8 @@ private fun signatureOf(subject: SavedSubject): ArtistIdentitySignature = Artist
 
 private fun signatureOf(song: Song): ArtistIdentitySignature = ArtistIdentitySignature(
     pluginId = song.pluginId.trim(),
-    subPlatform = explicitSubPlatform(song.data),
-    explicitId = song.data.optString("artistId").trim(),
+    subPlatform = explicitSubPlatform(song.displayData),
+    explicitId = song.artistId.trim(),
     normalizedName = normalizeArtistName(song.artist),
 )
 

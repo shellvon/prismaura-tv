@@ -937,7 +937,7 @@ internal fun MainActivity.openSubjectFromShell(
             openBrowse(plugin, item, kind, originFocus, playerMenuRow)
         }
     }
-    val directId = (if (kind == "artist") song.data.optString("artistId") else song.data.optString("albumId")).trim()
+    val directId = (if (kind == "artist") song.artistId else song.displayData.optString("albumId")).trim()
     if (directId.isNotBlank()) {
         val baseSubject = JSONObject()
             .put("id", directId)
@@ -945,7 +945,7 @@ internal fun MainActivity.openSubjectFromShell(
             .put("name", name)
             .put("artist", song.artist)
         val subject = if (kind == "artist") {
-            val directArtistArt = song.data.optString("artistArtwork").trim()
+            val directArtistArt = song.artistArtwork.trim()
             if (directArtistArt.isNotEmpty()) {
                 baseSubject.put("avatar", directArtistArt).put("artwork", directArtistArt)
             }

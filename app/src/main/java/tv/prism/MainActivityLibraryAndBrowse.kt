@@ -589,7 +589,7 @@ internal fun MainActivity.loadBrowseAlbumsImpl(append: Boolean = false) {
 
 internal fun MainActivity.toggleFavoriteImpl(song: Song?, onSuccess: () -> Unit = {}, onFailure: (String) -> Unit = { status = it }) {
     if (song == null) return
-    if (song.pluginId == "local" && !song.data.optBoolean("persisted")) onFailure("本地文件未获得长期授权，不能保存")
+    if (song.pluginId == "local" && !song.displayData.optBoolean("persisted")) onFailure("本地文件未获得长期授权，不能保存")
     else lifecycleScope.launch {
         try { library.toggleFavorite(song); onSuccess() }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -706,7 +706,7 @@ internal fun MainActivity.importPlaylistImpl(name: String, input: String, target
                 if (songs.isEmpty()) { reasons += "${plugin.displayName}：歌单里没有可导入的曲目"; continue }
                 /* 超出上限的部分不能悄悄丢掉：导入前 5000 首，并把真实数量说清楚。 */
                 val kept = songs.take(5000)
-                val source = MusicPlatform.identify(url, kept.first().data.optString("source"), kept.first().data.optString("platform"), plugin.displayName)
+                val source = MusicPlatform.identify(url, kept.first().displayData.optString("source"), kept.first().displayData.optString("platform"), plugin.displayName)
                 /* 插件自己报的歌单名比「网易云音乐 2」有用，但用户填了名字就听用户的。 */
                 val title = name.trim().ifBlank { sheetTitle.ifBlank { autoPlaylistName(plugin, library.state.value.playlists.map { it.name }.toSet()) } }
                 library.create(title, kept, source.id, artwork = sheetArtwork)

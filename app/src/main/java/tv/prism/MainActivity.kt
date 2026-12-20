@@ -547,8 +547,7 @@ class MainActivity : ComponentActivity() {
     internal fun changePhoneSearchType(type: String) = changePhoneSearchTypeImpl(type)
     internal fun changePhoneSearchSource(id: String) = changePhoneSearchSourceImpl(id)
     internal suspend fun requestCredentialBackup() = requestCredentialBackupImpl()
-    internal suspend fun requestPhoneBackupRestore(value: String): String = requestPhoneBackupRestoreImpl(value)
-    internal fun restorePhoneBackup(value: String) = restorePhoneBackupImpl(value)
+    internal suspend fun requestPhoneBackupRestore(value: java.io.Reader): String = requestPhoneBackupRestoreImpl(value)
     internal suspend fun importMusicFreePhoneBackup(raw: String): MusicFreeImportResult = importMusicFreePhoneBackupImpl(raw)
     internal fun searchTypeChoices(active: List<Plugin>): List<Pair<String, String>> = searchTypeChoicesImpl(active)
 

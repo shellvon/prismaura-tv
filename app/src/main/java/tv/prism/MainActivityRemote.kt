@@ -23,6 +23,8 @@ import tv.prism.catalog.SearchUpdate
 import tv.prism.catalog.SearchSuggestions
 import tv.prism.diagnostics.RuntimeDiagnostics
 import tv.prism.library.LibraryBackup
+import tv.prism.library.LibraryDocument
+import tv.prism.library.readLibraryDocument
 import tv.prism.library.MusicFreeBackup
 import tv.prism.library.MusicFreeImportResult
 import tv.prism.library.Song
@@ -798,51 +800,66 @@ internal suspend fun MainActivity.requestCredentialBackupImpl() {
     }
 }
 
-internal suspend fun MainActivity.requestPhoneBackupRestoreImpl(value: String): String {
+// Only one upload may own the staging file and confirmation slot at a time.
+private val parsingBackup = java.util.concurrent.atomic.AtomicBoolean()
+
+internal suspend fun MainActivity.requestPhoneBackupRestoreImpl(value: java.io.Reader): String {
     val host = tv.prism.ui.resolveHostDeviceLabel(this)
-    val (root, summary) = withContext(Dispatchers.Default) {
-        val parsed = JSONObject(value)
+    check(parsingBackup.compareAndSet(false, true)) { "正在读取备份，请稍候" }
+    var pending: LibraryDocument? = null
+    try {
+        fun checkAvailable() {
+            check(!partyMode) { "聚会点歌模式已开启，禁止恢复备份" }
+            check(!busy && !restoringBackup && pluginReplacements.isEmpty() && remoteConfirmation == null) {
+                "请先完成当前音源或确认操作"
+            }
+        }
+        withContext(Dispatchers.Main) { checkAvailable() }
+        val root = withContext(Dispatchers.IO) {
+            readLibraryDocument(value, cacheDir).also { pending = it }
+        }
+        val parsed = root.header
         require(parsed.optString("app") == "PrismAura") { "这不是 PrismAura 的备份文件" }
         require(parsed.optInt("format", 0) in 1..1) { "备份格式版本不受支持" }
-        val libraryRoot = parsed.getJSONObject("library")
-        val pluginRoot = parsed.getJSONObject("plugins")
-        val favCount = libraryRoot.optJSONArray("favorites")?.length() ?: 0
-        val playlistCount = libraryRoot.optJSONArray("playlists")?.length() ?: 0
-        val pluginCount = pluginRoot.optJSONArray("plugins")?.length() ?: 0
-        parsed to "包含收藏 $favCount 首、歌单 $playlistCount 个、音源 $pluginCount 个。"
-    }
-    return withContext(Dispatchers.Main) {
-        check(!busy && !restoringBackup && pluginReplacements.isEmpty() && remoteConfirmation == null) {
-            "请先完成当前音源或确认操作"
+        val pluginCount = parsed.getJSONObject("plugins").getJSONArray("plugins").length()
+        val summary = "包含收藏 ${root.library.favorites.size} 首、歌单 ${root.library.playlists.size} 个、音源 $pluginCount 个。"
+        return withContext(Dispatchers.Main) {
+            checkAvailable()
+            restoreFailed = false
+            restoreMessage = "请在${host}确认恢复备份…"
+            status = "手机请求恢复备份，请在${host}确认"
+            remoteConfirmation = RemoteConfirmationRequest.Restore(
+                summary = summary,
+                approveAction = {
+                    remoteConfirmation = null
+                    applyPhoneBackup(root)
+                },
+                cancelAction = {
+                    root.close()
+                    remoteConfirmation = null
+                    restoreFailed = false
+                    restoreMessage = "已在${host}取消恢复备份"
+                    status = "已取消恢复备份"
+                },
+            )
+            pending = null
+            "请在${host}确认恢复备份"
         }
-        restoreFailed = false
-        restoreMessage = "请在${host}确认恢复备份…"
-        status = "手机请求恢复备份，请在${host}确认"
-        remoteConfirmation = RemoteConfirmationRequest.Restore(
-            summary = summary,
-            approveAction = {
-                remoteConfirmation = null
-                applyPhoneBackup(root)
-            },
-            cancelAction = {
-                remoteConfirmation = null
-                restoreFailed = false
-                restoreMessage = "已在${host}取消恢复备份"
-                status = "已取消恢复备份"
-            },
-        )
-        "请在${host}确认恢复备份"
+    } finally {
+        parsingBackup.set(false)
+        pending?.close()
     }
 }
 
-internal fun MainActivity.restorePhoneBackupImpl(value: String) {
-    check(!busy && pluginReplacements.isEmpty()) { "请先完成当前音源操作" }
-    applyPhoneBackup(JSONObject(value))
-}
-
-internal fun MainActivity.applyPhoneBackup(root: JSONObject) {
+internal fun MainActivity.applyPhoneBackup(root: LibraryDocument) {
     val host = tv.prism.ui.resolveHostDeviceLabel(this)
-    check(!busy && !restoringBackup && pluginReplacements.isEmpty()) { "请先完成当前音源操作" }
+    if (busy || restoringBackup || pluginReplacements.isNotEmpty() || partyMode) {
+        root.close()
+        restoreFailed = true
+        restoreMessage = "当前无法恢复，请稍后重试"
+        status = restoreMessage
+        return
+    }
     restoringBackup = true
     busy = true
     restoreFailed = false
@@ -864,7 +881,7 @@ internal fun MainActivity.applyPhoneBackup(root: JSONObject) {
             busy = false
             status = restoreMessage
         }
-    }
+    }.invokeOnCompletion { root.close() }
 }
 
 internal suspend fun MainActivity.importMusicFreePhoneBackupImpl(raw: String): MusicFreeImportResult {

@@ -1,5 +1,7 @@
 package tv.prism
 
+import tv.prism.library.toBackupJson
+
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context.MODE_PRIVATE
 import android.content.ContextWrapper
@@ -2905,7 +2907,7 @@ class TvExperienceTest {
             label("取消收藏")
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             label("旧复合2")
-            assertFalse(File(storage.filesDir, "music-library.json").readText().contains("\"primaryKey\""))
+            assertFalse(MusicLibrary(storage).snapshotForBackup().toBackupJson().toString().contains("\"primaryKey\""))
         } finally {
             instrumentation.runOnMainSync {
                 firstActivity.exitingAfterResumeSave = true
@@ -3027,8 +3029,8 @@ class TvExperienceTest {
                     homeShelf = { _, _ -> },
                     showPlayer = {},
                     page = {},
-                    backup = { JSONObject() },
-                    restore = {},
+                    backup = { error("Unexpected backup") },
+                    requestRestore = { null },
                 ),
             )
 

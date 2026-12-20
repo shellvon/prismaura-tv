@@ -43,7 +43,7 @@ private fun resolvePhoneQueueIndex(
 
 /* 标签首帧算出并占固定槽位：聚焦后才出现会把整行重排。 */
 internal fun qualityTagOf(song: Song): String? {
-    val qualities = song.data.optJSONObject("qualities") ?: return null
+    val qualities = song.displayData.optJSONObject("qualities") ?: return null
     return when {
         qualities.has("hires") -> "Hi-Res"
         qualities.has("flac24bit") -> "24-bit"
@@ -317,10 +317,9 @@ internal fun MainActivity.openPhoneRemoteHub(
                 backup = { includeCredentials ->
                     if (includeCredentials) requestCredentialBackup()
                     withContext(Dispatchers.IO) {
-                        LibraryBackup.build(this@openPhoneRemoteHub, library, plugins, includeCredentials)
+                        LibraryBackup.document(this@openPhoneRemoteHub, library, plugins, includeCredentials)
                     }
                 },
-                restore = ::restorePhoneBackup,
                 importMusicFree = ::importMusicFreePhoneBackup,
                 requestRestore = ::requestPhoneBackupRestore,
             ),

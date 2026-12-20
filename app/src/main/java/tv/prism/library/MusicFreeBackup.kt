@@ -378,7 +378,7 @@ object MusicFreeBackup {
     }
 
     internal fun songDedupIdentity(song: Song): String {
-        val id = cleanString(song.data, "id")
+        val id = cleanString(song.displayData, "id")
         if (id.isNotBlank()) return song.key
         val title = song.title.trim().lowercase(Locale.ROOT)
         val artist = song.artist.trim().lowercase(Locale.ROOT)

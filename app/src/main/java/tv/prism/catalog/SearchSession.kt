@@ -395,11 +395,11 @@ internal object SearchSuggestions {
         return when (canonicalType) {
             "artist" -> library.subjects.asSequence().filter { it.kind == "artist" }.map(::subjectCandidate) +
                 songs.filter { it.artist.isNotBlank() && it.artist != "未知歌手" }.map {
-                    RawCandidate(Discovery.primaryArtistName(it.artist), it.data.optString("artistArtwork").ifBlank { it.artwork }, badge = "常听")
+                    RawCandidate(Discovery.primaryArtistName(it.artist), it.artistArtwork.ifBlank { it.artwork }, badge = "常听")
                 }
             "album" -> library.subjects.asSequence().filter { it.kind == "album" }.map(::subjectCandidate) +
                 songs.mapNotNull { song ->
-                    song.data.optString("album").takeIf { name -> name.isNotBlank() && name != "未知专辑" }?.let { name ->
+                    song.album.takeIf { name -> name.isNotBlank() && name != "未知专辑" }?.let { name ->
                         RawCandidate(name, song.artwork, subtitle = song.artist, badge = "曲库")
                     }
                 }

@@ -83,7 +83,10 @@ class PluginUpdatePolicyTest {
         assertEquals(other, reloaded.getJSONObject(1).getString("source"))
 
         val failed = runCatching {
-            store.replace(updated.copy(plugins = listOf(updated.plugins[0].copy(source = "failed"), updated.plugins[1]))) {
+            store.replace(
+                updated.copy(plugins = listOf(updated.plugins[0].copy(source = "failed"), updated.plugins[1])),
+                tv.prism.library.RestoreJournal(storage), emptyMap(),
+            ) {
                 error("后续备份恢复失败")
             }
         }
