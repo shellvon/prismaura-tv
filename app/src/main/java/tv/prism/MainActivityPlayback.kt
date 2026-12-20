@@ -597,6 +597,7 @@ internal fun MainActivity.playAtImpl(
     /* Resolving can take a second or longer. Leaving the previous track audible under the
        new title made the player look like it was playing the song you just picked. */
     if (autoplay && player.playWhenReady) player.pause()
+    val entryId = ActiveQueue.entryIdAt(index) ?: return
     val resolveToken = resolvePlayIntent.begin(autoplay)
     resolving = lifecycleScope.launch {
         reportPlayback("正在解析：${song.title}")
@@ -612,14 +613,10 @@ internal fun MainActivity.playAtImpl(
             for (tier in attempts) {
                 var failure: Exception? = null
                 val candidate = try {
-                    withTimeoutOrNull(SourceRecovery.PRIMARY_RESOLVE_MS) {
-                        plugins.mediaSource(plugin, streamSong, tier)
-                    } ?: run {
-                        val timeoutErr = java.net.SocketTimeoutException("获取播放地址超时")
-                        failure = timeoutErr
-                        lastError = timeoutErr
-                        null
-                    }
+                    val response = withTimeoutOrNull(SourceRecovery.PRIMARY_RESOLVE_MS) {
+                        plugins.mediaSourceResult(plugin, streamSong, tier)
+                    } ?: throw java.net.SocketTimeoutException("获取播放地址超时")
+                    response.source
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     if (!currentCoroutineContext().isActive) throw e
                     failure = e
@@ -642,6 +639,7 @@ internal fun MainActivity.playAtImpl(
                    is the plugin saying it does not serve this tier. */
                 if (failure == null) unsupported += tier
             }
+            if (ActiveQueue.entryIdAt(queueIndex) != entryId) return@launch
             val result = resolved ?: throw IllegalStateException(protectionFailure?.let { "$it；其余音质未能播放" } ?: lastError?.message ?: "插件未返回有效播放地址", lastError)
             val actualTier = result.optString("quality").ifBlank { resolvedTier }
             val wantPlay = resolvePlayIntent.consume(resolveToken, fallback = autoplay) && activeMv == null
@@ -667,6 +665,7 @@ internal fun MainActivity.playAtImpl(
             loadLyrics(plugin, streamSong, keepExistingIfBetter = preserveBetterLyrics)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException && !currentCoroutineContext().isActive) throw e
+            if (ActiveQueue.entryIdAt(queueIndex) != entryId) return@launch
             val wantPlay = resolvePlayIntent.consume(resolveToken, fallback = autoplay)
             val temporary = e.isTemporaryNetworkFailure() || networkDisconnected()
             if (temporary && wantPlay && suppressLaunchAutoSkip && waitForLaunchNetwork(song, positionMs)) return@launch
@@ -674,7 +673,7 @@ internal fun MainActivity.playAtImpl(
                 if (!temporary) pinnedSources.unpin(song.key)
                 ActiveQueue.source = null
                 playAt(
-                    index, openPlayer = false, autoplay = wantPlay, startAt = positionMs, autoSkip = autoSkip,
+                    queueIndex, openPlayer = false, autoplay = wantPlay, startAt = positionMs, autoSkip = autoSkip,
                     restart = true, sourceSong = song, allowAutoSkip = allowAutoSkip,
                 )
                 return@launch

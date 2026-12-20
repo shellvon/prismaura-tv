@@ -868,6 +868,7 @@ internal fun MainActivity.applyPhoneBackup(root: LibraryDocument) {
     lifecycleScope.launch {
         try {
             withContext(Dispatchers.IO) { LibraryBackup.apply(this@applyPhoneBackup, library, plugins, root) }
+            collectionProgress.clearAll()
             reloadBackedState()
             restoreMessage = "备份恢复完成，${host}已应用曲库、音源与设置。"
         } catch (error: kotlinx.coroutines.CancellationException) {

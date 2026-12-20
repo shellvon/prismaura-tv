@@ -1043,7 +1043,6 @@ internal fun MainActivity.reloadBackedStateImpl() {
     songTier.clear()
     unsupportedTiers.clear()
     pinnedSources.reload()
-    collectionProgress.clearAll()
     AppPreferences.purgeLegacyDisplayPreferences(this)
     applyAppPreferences(AppPreferences.load(this), onPartyChanged = true)
     if (playMode !in setOf(tv.prism.playback.PlaybackMode.SEQUENTIAL, tv.prism.playback.PlaybackMode.SHUFFLE)) {
