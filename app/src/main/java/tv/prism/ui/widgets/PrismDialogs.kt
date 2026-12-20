@@ -2,11 +2,13 @@ package tv.prism.ui.widgets
 
 import android.os.SystemClock
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -30,6 +32,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -256,6 +259,18 @@ internal fun BoxScope.StatusOverlay(
             Box(Modifier.size(6.dp).clip(CircleShape).background(if (isError) c.danger else c.accent))
             Text(notice, color = c.foreground, fontSize = 12.sp, maxLines = 2)
         }
+    }
+}
+
+@Composable
+internal fun PrismLoadingRing(modifier: Modifier) {
+    val c = LocalPrismColors.current
+    val spin = if (LocalAuraMotion.current) rememberInfiniteTransition(label = "loading ring").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "arc",
+    ) else null
+    Canvas(modifier) {
+        drawCircle(c.foreground.copy(alpha = .14f), style = Stroke(2.dp.toPx()))
+        drawArc(c.accent, spin?.value ?: 0f, 96f, false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 

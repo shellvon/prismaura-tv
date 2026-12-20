@@ -79,6 +79,7 @@ import tv.prism.ui.widgets.LocalFocusRevealInScroll
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.MusicArtwork
 import tv.prism.ui.widgets.PrismInteractiveSurface
+import tv.prism.ui.widgets.PrismLoadingRing
 import tv.prism.ui.widgets.PrismSkeletonLine
 import tv.prism.ui.widgets.cardFocusScale
 import tv.prism.ui.widgets.focusAnchor
@@ -141,6 +142,7 @@ internal fun RecommendationShelf(
     recommendationTag: JSONObject,
     recommendationLoading: Boolean,
     recommendationMore: Boolean,
+    recommendationAppendFailed: Boolean,
     recommendationStatus: String,
     onSelectTag: (JSONObject) -> Unit,
     onMore: () -> Unit,
@@ -465,7 +467,7 @@ internal fun RecommendationShelf(
                             )
                         } else {
                             DiscoverMoreShelfTile(
-                                label = if (recommendationLoading) "正在加载…" else "更多歌单",
+                                failed = recommendationAppendFailed,
                                 loading = recommendationLoading,
                                 cardWidth = cardWidth,
                                 modifier = baseModifier,
@@ -678,7 +680,7 @@ internal fun DiscoverEditorialSquareTile(
  */
 @Composable
 internal fun DiscoverMoreShelfTile(
-    label: String,
+    failed: Boolean,
     loading: Boolean,
     cardWidth: Dp,
     modifier: Modifier = Modifier,
@@ -686,6 +688,11 @@ internal fun DiscoverMoreShelfTile(
     onShelfFocusChanged: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
+    val label = when {
+        loading -> "正在加载…"
+        failed -> "加载失败，重试"
+        else -> "更多歌单"
+    }
     val c = LocalPrismColors.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val suppressForTouch = LocalInputModeManager.current.inputMode == InputMode.Touch
@@ -751,11 +758,15 @@ internal fun DiscoverMoreShelfTile(
                     drawCircle(c.line, radius = r1, center = center, style = Stroke(stroke))
                     drawCircle(c.line, radius = r2, center = center, style = Stroke(stroke))
                 }
-                Glyph(
-                    kind = if (loading) "refresh" else "chevR",
-                    modifier = Modifier.size(20.dp),
-                    color = if (activeHighlighted) c.focus else c.foreground.copy(alpha = 0.82f),
-                )
+                if (loading) {
+                    PrismLoadingRing(Modifier.size(26.dp))
+                } else {
+                    Glyph(
+                        kind = if (failed) "refresh" else "chevR",
+                        modifier = Modifier.size(20.dp),
+                        color = if (activeHighlighted) c.focus else c.foreground.copy(alpha = 0.82f),
+                    )
+                }
             }
         }
         Text(
@@ -768,7 +779,8 @@ internal fun DiscoverMoreShelfTile(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 3.dp),
+                .padding(horizontal = 3.dp)
+                .focusedMarquee(activeHighlighted),
         )
     }
 }

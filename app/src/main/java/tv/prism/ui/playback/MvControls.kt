@@ -3,17 +3,12 @@ package tv.prism.ui.playback
 import android.view.SurfaceView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -54,8 +49,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -87,6 +80,7 @@ import tv.prism.ui.widgets.Glyph
 import tv.prism.ui.widgets.LocalAuraMotion
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.PrismAction
+import tv.prism.ui.widgets.PrismLoadingRing
 import tv.prism.ui.widgets.PrismPagePadding
 import tv.prism.ui.widgets.prismOpticalSurface
 import tv.prism.ui.widgets.rememberVisualFocusActive
@@ -262,10 +256,6 @@ internal fun BoxScope.MvSubtitleOverlay(
 @Composable
 internal fun BoxScope.MvBufferingOverlay(firstFrame: Boolean) {
     val c = LocalPrismColors.current
-    val motion = LocalAuraMotion.current
-    val spin = if (motion) rememberInfiniteTransition(label = "mv buffering").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "arc",
-    ) else null
     Column(
         Modifier.align(Alignment.Center)
             .clip(RoundedCornerShape(18.dp))
@@ -275,10 +265,7 @@ internal fun BoxScope.MvBufferingOverlay(firstFrame: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Canvas(Modifier.size(34.dp)) {
-            drawCircle(c.foreground.copy(alpha = .14f), style = Stroke(2.dp.toPx()))
-            drawArc(c.accent, spin?.value ?: 0f, 96f, false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
-        }
+        PrismLoadingRing(Modifier.size(34.dp))
         Text(
             if (!firstFrame) "正在加载 MV…" else "正在缓冲…",
             color = c.foreground.copy(alpha = .88f),

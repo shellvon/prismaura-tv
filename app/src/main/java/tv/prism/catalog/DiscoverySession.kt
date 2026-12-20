@@ -50,6 +50,8 @@ internal class DiscoverySession(
         private set
     internal var recommendationLoading by mutableStateOf(false)
         private set
+    internal var recommendationAppendFailed by mutableStateOf(false)
+        private set
     /* Startup subscription sync publishes new Plugin instances over and over. Effects keyed on
        the list identity restarted and blanked the rail on every write, which is the flicker. */
     private var recommendationTagsOwner = ""
@@ -106,6 +108,7 @@ internal class DiscoverySession(
         if (plugin == null) {
             ++recommendationGeneration
             recommendationLoading = false
+            recommendationAppendFailed = false
             recommendations = emptyList()
             recommendationContext = ""
             recommendationStatus = "添加支持推荐歌单的音源后显示"
@@ -226,6 +229,7 @@ internal class DiscoverySession(
         if (!plugin.capabilities.recommendations) return
         if (append && (recommendationLoading || !recommendationMore)) return
         recommendationLoading = true
+        recommendationAppendFailed = false
         val generation = ++recommendationGeneration
         val targetScope = plugin.id to tag.optString("id")
         if (reset && !append && lastRecommendationScope != targetScope) {
@@ -233,7 +237,7 @@ internal class DiscoverySession(
             recommendationPage = 1
             recommendationMore = false
         }
-        if (recommendations.isEmpty()) recommendationStatus = "正在加载推荐歌单…"
+        recommendationStatus = if (!append && recommendations.isEmpty()) "正在加载推荐歌单…" else ""
         try {
             val nextPage = if (append) recommendationPage + 1 else 1
             val loaded = client().callPage(plugin, "getRecommendSheetsByTag", nextPage, "data") { page ->
@@ -263,6 +267,10 @@ internal class DiscoverySession(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) {
             if (generation != recommendationGeneration) return
+            if (append) {
+                recommendationAppendFailed = true
+                return
+            }
             val unsupported = e.message?.let {
                 it.contains("不支持 getRecommendSheetsByTag") || it.contains("不支持 getRecommendPlaylistsByTag")
             } == true

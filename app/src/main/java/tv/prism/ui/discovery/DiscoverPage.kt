@@ -656,6 +656,7 @@ private fun ColumnScope.DiscoverShelvesView(
                                 recommendationTag = session.recommendationTag,
                                 recommendationLoading = session.recommendationLoading,
                                 recommendationMore = session.recommendationMore,
+                                recommendationAppendFailed = session.recommendationAppendFailed,
                                 recommendationStatus = session.recommendationStatus,
                                 onSelectTag = { session.recommendationTag = it },
                                 onMore = {
