@@ -326,9 +326,9 @@ internal fun PlayerTopChrome(
                                             onClick { onQueue(); true }
                                         }
                                         .pointerTapWithPress { onQueue() }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
                                 } else Modifier,
-                            ),
+                            )
+                            .then(if (isTv) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 4.dp)),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
