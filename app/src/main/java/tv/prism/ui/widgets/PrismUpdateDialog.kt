@@ -1,6 +1,5 @@
 package tv.prism.ui.widgets
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -38,7 +37,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -60,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import tv.prism.BuildConfig
-import tv.prism.remote.qrCodeBitmap
+import tv.prism.remote.PrismQr
 import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.LocalPrismViewport
 import tv.prism.ui.requestKeyboardModeIfRemote
@@ -74,7 +72,8 @@ internal fun AppUpdateDialog(
     state: AppUpdateState,
     fallbackPage: String,
     onCheck: () -> Unit,
-    onDownload: () -> Unit,
+    onDownload: (otherSource: Boolean) -> Unit,
+    hasMirror: Boolean = false,
     onInstall: () -> Unit,
     onCancel: () -> Unit,
     onSkip: () -> Unit,
@@ -165,7 +164,7 @@ internal fun AppUpdateDialog(
                     )
                     Text(
                         "当前 ${BuildConfig.VERSION_NAME}" +
-                            (release?.let { " · ${updateSize(it.size)} · ${it.source}" } ?: ""),
+                            (release?.let { " · ${updateSize(it.size)} · ${state.downloadSource ?: it.source}" } ?: ""),
                         color = c.muted,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -186,7 +185,7 @@ internal fun AppUpdateDialog(
             }
             if (showQr) {
                 val url = release?.pageUrl ?: fallbackPage
-                val bitmap = remember(url) { runCatching { qrCodeBitmap(url) }.getOrNull() }
+                val qr = remember(url) { runCatching { PrismQr(url) }.getOrNull() }
                 val qrSize = when {
                     compactBody -> if (shortDialog) 128.dp else 152.dp
                     shortDialog -> 124.dp
@@ -224,12 +223,19 @@ internal fun AppUpdateDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        if (bitmap != null) {
-                            Image(
-                                bitmap.asImageBitmap(),
-                                contentDescription = "手机下载页面二维码",
-                                modifier = Modifier.size(qrSize),
-                            )
+                        if (qr != null) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(16.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
+                                    .padding(8.dp),
+                            ) {
+                                PrismQrImage(
+                                    qr,
+                                    contentDescription = "手机下载页面二维码",
+                                    modifier = Modifier.size(qrSize),
+                                )
+                            }
                         }
                         qrDetails(Modifier.fillMaxWidth())
                     }
@@ -242,12 +248,19 @@ internal fun AppUpdateDialog(
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (bitmap != null) {
-                            Image(
-                                bitmap.asImageBitmap(),
-                                contentDescription = "手机下载页面二维码",
-                                modifier = Modifier.size(qrSize),
-                            )
+                        if (qr != null) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(16.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
+                                    .padding(8.dp),
+                            ) {
+                                PrismQrImage(
+                                    qr,
+                                    contentDescription = "手机下载页面二维码",
+                                    modifier = Modifier.size(qrSize),
+                                )
+                            }
                         }
                         qrDetails(Modifier.weight(1f))
                     }
@@ -315,7 +328,7 @@ internal fun AppUpdateDialog(
                     val primaryAction: () -> Unit = when {
                         state.busy -> onCancel
                         state.ready != null -> onInstall
-                        release != null -> onDownload
+                        release != null -> { { onDownload(false) } }
                         else -> onCheck
                     }
                     PrismAction(
@@ -326,6 +339,10 @@ internal fun AppUpdateDialog(
                         compact = compactBtn,
                     )
                     if (!state.busy) {
+                        if (hasMirror && release != null && state.ready == null) {
+                            val other = if ((state.downloadSource ?: release.source) == "GitHub") "备用站" else "GitHub"
+                            PrismAction("从${other}下载", { onDownload(true) }, toNotes, compact = compactBtn)
+                        }
                         PrismAction("稍后", onDismiss, toNotes, compact = compactBtn)
                         if (release != null) PrismAction("跳过此版本", onSkip, toNotes, compact = compactBtn)
                         if (!deviceProfile.isHandset) {

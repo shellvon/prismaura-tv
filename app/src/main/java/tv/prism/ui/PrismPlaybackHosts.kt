@@ -353,6 +353,7 @@ internal fun MainActivity.PrismFullscreenPlayerHost(
                                 lyricCalibrationMs = value
                                 playbackSong()?.let { LyricCalibration.save(this@PrismFullscreenPlayerHost, it.key, value) }
                             },
+                            onFullVisualChange = { playerFullVisual = it },
                             onScreenOff = { playerScreenOff = true; screenOffSettled = false },
                             onBack = { playerMenuRestoreRow = null; playerOpen = false },
                             onPlay = { togglePlayback() },

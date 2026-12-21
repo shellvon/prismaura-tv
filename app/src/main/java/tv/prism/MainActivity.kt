@@ -83,9 +83,9 @@ class MainActivity : ComponentActivity() {
     internal fun cancelAppUpdate() {
         updateJob?.cancel(); appUpdates.cancelNetwork()
     }
-    internal fun downloadAppUpdate() {
+    internal fun downloadAppUpdate(otherSource: Boolean) {
         if (updateJob?.isActive == true) return
-        updateJob = lifecycleScope.launch { appUpdates.download() }
+        updateJob = lifecycleScope.launch { appUpdates.download(otherSource) }
     }
 
     internal lateinit var plugins: Plugins
@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
     internal val libraryViewModel by viewModels<LibraryViewModel>()
     internal val pluginViewModel by viewModels<PluginViewModel>()
     internal val settingsViewModel by viewModels<SettingsViewModel>()
+    internal var playerFullVisual by mutableStateOf(false)
     internal var playerOpen by mutableStateOf(false)
     internal var activeMv by mutableStateOf<VideoSource?>(null)
     internal var activeMvSong by mutableStateOf<Song?>(null)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -83,6 +84,7 @@ internal fun PrismPlayer(
     overlayOpen: Boolean = false,
     readPosition: () -> Long,
     onScreenOff: () -> Unit,
+    onFullVisualChange: (Boolean) -> Unit = {},
     onBack: () -> Unit, onPlay: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit,
     onShuffle: () -> Unit, onFavorite: () -> Unit, onQueue: () -> Unit, onMv: () -> Unit,
     onModeStep: (Int) -> Unit = {},
@@ -160,6 +162,12 @@ internal fun PrismPlayer(
 
     var visualMode by remember { mutableStateOf(PlayerVisualMode.Standard) }
     val fullVisual = visualMode != PlayerVisualMode.Standard
+    if (fullVisual) {
+        DisposableEffect(Unit) {
+            onFullVisualChange(true)
+            onDispose { onFullVisualChange(false) }
+        }
+    }
     val immersive = visualMode == PlayerVisualMode.Immersion
     val gallery = visualMode == PlayerVisualMode.Gallery
     var menuOpen by remember { mutableStateOf(menuStartRow != null) }

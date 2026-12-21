@@ -5,6 +5,11 @@ package tv.prism
 import android.content.ComponentName
 import android.content.Context.MODE_PRIVATE
 import android.content.Intent
+import android.graphics.Color
+import android.os.Build
+import android.view.WindowManager
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -231,7 +236,7 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
     WindowCompat.setDecorFitsSystemWindows(window, initialProfile.isTv)
     WindowCompat.getInsetsController(window, window.decorView).apply {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        hide(WindowInsetsCompat.Type.systemBars())
+        if (!initialProfile.isHandset) hide(WindowInsetsCompat.Type.systemBars())
     }
     RuntimeDiagnostics.setLocalConsoleCaptureEnabled(false)
     setContent {
@@ -245,8 +250,28 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
             resolveEffectiveDensity(this@bootstrapOnCreate, profile, baseDensity)
         }
         val prismDensityOverride = if (abs(effectiveDensity.density - baseDensity.density) > 0.001f) effectiveDensity else null
-        LaunchedEffect(profile.isTv) {
-            WindowCompat.setDecorFitsSystemWindows(window, profile.isTv)
+        val handset = profile.isHandset
+        val light = remember(theme, customThemeHue) { prismColors(theme, customThemeHue).isLight }
+        LaunchedEffect(profile.isTv, handset, light) {
+            if (handset) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { !light },
+                    navigationBarStyle = SystemBarStyle.auto(0xE6FFFFFF.toInt(), 0x80101010.toInt()) { !light },
+                )
+                if (Build.VERSION.SDK_INT >= 28) {
+                    window.attributes = window.attributes.apply {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+            } else {
+                WindowCompat.setDecorFitsSystemWindows(window, profile.isTv)
+            }
+        }
+        val fullscreen = !handset || activeMv != null || (playerOpen && (playerScreenOff || playerFullVisual))
+        LaunchedEffect(fullscreen) {
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars())
+            else bars.show(WindowInsetsCompat.Type.systemBars())
         }
         CompositionLocalProvider(
             LocalDensity provides effectiveDensity,

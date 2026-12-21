@@ -40,6 +40,7 @@ internal data class AppUpdateState(
     val release: AppRelease? = null, val message: String = "可检查新版本并查看更新说明",
     val checking: Boolean = false, val downloading: Boolean = false,
     val received: Long = 0, val total: Long = 0, val ready: File? = null, val skipped: Boolean = false,
+    val downloadSource: String? = null,
     val remind: Boolean = true, val downloadFailed: Boolean = false,
 ) { val busy get() = checking || downloading }
 
@@ -220,31 +221,51 @@ internal class AppUpdates(
         return AppRelease(tag, notes, download, size, digest, page, source)
     }
 
-    suspend fun download() = mutex.withLock {
+    val hasMirror get() = mirrorMetadata != null
+
+    private fun downloadError(e: Exception): String = when {
+        e is java.net.SocketTimeoutException || e.message == "timeout" -> "网络超时"
+        e is java.net.UnknownHostException -> "无法解析域名"
+        e is IOException && e.message?.contains("stream was reset") == true -> "连接中断"
+        else -> e.message?.take(48) ?: "网络不可用"
+    }
+
+    suspend fun download(otherSource: Boolean = false) = mutex.withLock {
         val release = mutable.value.release ?: return@withLock
-        mutable.value = mutable.value.copy(downloading = true, downloadFailed = false, received = 0, total = release.size, ready = null, message = "正在从${release.source}下载…")
+        val preferred = mutable.value.downloadSource ?: release.source
+        val other = if (preferred == "GitHub") "备用站" else "GitHub"
+        val sources = when {
+            !hasMirror -> listOf("GitHub")
+            otherSource -> listOf(other, preferred)
+            else -> listOf(preferred, other)
+        }
         val part = File(directory, "update.part")
+        var firstFailure: String? = null
         try {
             check(directory.isDirectory || directory.mkdirs()) { "无法创建更新缓存" }
-            part.delete()
-            try { transfer(release, part) }
-            catch (e: CancellationException) { throw e }
-            catch (e: IOException) {
-                currentCoroutineContext().ensureActive()
+            for (source in sources) {
+                mutable.update { it.copy(downloading = true, downloadSource = source, downloadFailed = false,
+                    received = 0, total = release.size, ready = null,
+                    message = firstFailure?.let { reason -> "$reason，正在切换到$source…" } ?: "正在从${source}下载…") }
                 part.delete()
-                val alternate = if (release.source == "GitHub") {
-                    val mirror = mirrorMetadata ?: throw e
-                    mutable.value = mutable.value.copy(message = "GitHub 下载失败，正在切换备用站…", received = 0)
-                    parse(metadata(mirror), "备用站").also {
-                        require(it.tag == release.tag && it.sha256 == release.sha256 && it.size == release.size) { "备用站版本或摘要不一致，已停止下载" }
+                try {
+                    val candidate = if (source == release.source) release else {
+                        val url = if (source == "GitHub") githubMetadata else requireNotNull(mirrorMetadata)
+                        parse(metadata(url), source).also {
+                            require(it.tag == release.tag && it.sha256 == release.sha256 && it.size == release.size) {
+                                "版本、大小或摘要不一致，已停止下载"
+                            }
+                        }
                     }
-                } else {
-                    mutable.value = mutable.value.copy(message = "备用站下载失败，正在尝试 GitHub…", received = 0)
-                    parse(metadata(githubMetadata), "GitHub").also {
-                        require(it.tag == release.tag && it.sha256 == release.sha256 && it.size == release.size) { "更新来源版本不一致" }
-                    }
+                    transfer(candidate, part)
+                    break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (source == sources.last()) throw e
+                    firstFailure = "$source：${downloadError(e)}"
                 }
-                transfer(alternate, part)
             }
             verify(part, release)
             val ready = File(directory, "PrismAura.apk")
@@ -253,10 +274,14 @@ internal class AppUpdates(
             prefs.edit().putString("ready_digest", release.sha256).apply()
             mutable.value = mutable.value.copy(downloading = false, ready = ready, message = "下载与校验完成，可以安装")
         } catch (e: CancellationException) {
-            mutable.value = mutable.value.copy(downloading = false, ready = null, message = "已取消下载")
+            mutable.value = mutable.value.copy(downloading = false, downloadSource = preferred, ready = null, message = "已取消下载")
             throw e
         } catch (e: Exception) {
-            mutable.value = mutable.value.copy(downloading = false, downloadFailed = true, ready = null, message = "下载失败：${e.message ?: "网络不可用"}；可重试或用手机下载")
+            mutable.update { state ->
+                val reason = "${state.downloadSource ?: release.source}：${downloadError(e)}"
+                val failures = listOfNotNull(firstFailure, reason).joinToString("；")
+                state.copy(downloading = false, downloadSource = preferred, downloadFailed = true, ready = null, message = "下载失败：$failures；可重试或用手机下载")
+            }
         } finally { part.delete(); activeCall = null }
     }
 
