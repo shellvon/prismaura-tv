@@ -202,6 +202,8 @@ object Lyrics {
     private const val MAX_SAFE_TIME_MS = 9_007_199_254_740_991.0
     private const val TOP_LEVEL_MATCH_TOLERANCE_MS = 300L
     private val lineTerminator = Regex("\\r\\n|[\\r\\n\\u2028\\u2029]")
+    // NetEase sometimes prefixes credits with [00:00.00-1]. It carries no usable timing.
+    private const val UNTIMED_PREFIX = "[00:00.00-1]"
     private val leadingTimeTag = Regex("^\\s*\\[\\d+:\\d+(?::\\d+)?(?:\\.\\d+)?]")
     private val lrcMetadata = Regex("""^\[[a-zA-Z]+:.*]$""")
 
@@ -236,7 +238,7 @@ object Lyrics {
         }
         val rows = mutableListOf<LyricLine>()
         for (line in lineTerminator.splitToSequence(text).take(MAX_LRC_LINES)) {
-            val value = line.trim()
+            val value = line.trim().removePrefix(UNTIMED_PREFIX).trimStart()
             if (value.isEmpty() || value.startsWith("{") || lrcMetadata.matches(value)) continue
             // Never expose rejected or over-limit timing markup as plain text.
             if (leadingTimeTag.containsMatchIn(value) || stamp.containsMatchIn(value) ||
@@ -442,10 +444,12 @@ object Lyrics {
             val vocalTargets = vocals.iterator()
             for (row in topLevel.splitToSequence(lineTerminator)) {
                 val text = row.trim('\uFEFF', ' ', '\t')
-                if (text.isEmpty() || text.startsWith("{") || lrcMetadata.matches(text)) continue
+                if (text.startsWith("{") || lrcMetadata.matches(text)) continue
                 val matching = if (isCredit(text)) creditTargets else vocalTargets
                 if (!matching.hasNext()) continue
                 val targetIdx = matching.next()
+                // MusicFree #739: a blank middle row reserves its vocal slot.
+                if (text.isEmpty()) continue
                 if (text.length <= MAX_STRUCTURED_TEXT_LENGTH && !assign(targetIdx, text)) break
             }
             return remaining

@@ -561,7 +561,7 @@ class TvExperienceTest {
             repeat(4) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT) }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
             await("settings entered from the last tab") { true.takeIf { activity.page == "plugins" } }
-            label("外观", focused = true)
+            label("音源管理", focused = true)
 
             instrumentation.runOnMainSync { activity.page = "search" }
             val phone = label("手机代填搜索词")
