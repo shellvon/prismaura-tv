@@ -626,6 +626,86 @@ class LyricsUnitTest {
     }
 
     @Test
+    fun plainOverlayBlankMiddleRowAndUntimedCreditPrefixStayAlignedInBothParsers() {
+        val lrcLines = Lyrics.parse(
+            "[00:01.00]A\n[00:02.00]B\n[00:03.00]C",
+            translation = "甲\n\n丙",
+            romanization = "a\n\nc",
+        )
+        assertEquals(listOf("甲", null, "丙"), lrcLines.map { it.translation })
+        assertEquals(listOf("a", null, "c"), lrcLines.map { it.romanization })
+
+        val structured = JSONArray()
+            .put(JSONObject().put("start", 0).put("original", "作词：作者"))
+            .put(JSONObject().put("start", 1_000).put("original", "第一句"))
+            .put(JSONObject().put("start", 2_000).put("original", "第二句"))
+            .put(JSONObject().put("start", 3_000).put("original", "第三句"))
+        val merged = Lyrics.parseStructured(
+            lines = structured,
+            translation = "[00:00.00-1]作词：作者\n甲\n\n丙",
+        )
+        assertEquals("作词：作者", merged[0].translation)
+        assertEquals(listOf("甲", null, "丙"), merged.cleaned().map { it.translation })
+
+        // Shared paragraph blank lines in timed LRC and plain-text raw lyrics stay aligned.
+        val timedParagraph = Lyrics.parse(
+            "[00:01.00]A\n\n[00:02.00]B\n[00:03.00]C",
+            translation = "甲\n\n乙\n丙",
+            romanization = "a\n\nb\nc",
+        )
+        assertEquals(listOf("甲", "乙", "丙"), timedParagraph.map { it.translation })
+        assertEquals(listOf("a", "b", "c"), timedParagraph.map { it.romanization })
+
+        val plainParagraph = Lyrics.parse(
+            "A\n\nB\nC",
+            translation = "甲\n\n乙\n丙",
+            romanization = "a\n\nb\nc",
+        )
+        assertEquals(listOf("甲", "乙", "丙"), plainParagraph.map { it.translation })
+        assertEquals(listOf("a", "b", "c"), plainParagraph.map { it.romanization })
+
+        // Shared paragraph break combined with a missing translation row in the next paragraph.
+        val mixed = Lyrics.parse(
+            "[00:01.00]A\n\n[00:02.00]B\n[00:03.00]C\n[00:04.00]D",
+            translation = "甲\n\n乙\n\n丁",
+        )
+        assertEquals(listOf("甲", "乙", null, "丁"), mixed.map { it.translation })
+
+        // Blank separator after a credit line before the first vocal never consumes a vocal slot.
+        val creditBlank = Lyrics.parse(
+            "[00:00.00]作词：作者\n\n[00:01.00]A\n[00:02.00]B",
+            translation = "Lyrics by: Author\n\n甲\n乙",
+        )
+        assertEquals("Lyrics by: Author", creditBlank[0].translation)
+        assertEquals(listOf("甲", "乙"), creditBlank.cleaned().map { it.translation })
+
+        // Bare timestamp separator keeps its vocal end-time semantics and aligns plain overlays.
+        val blankTimestamp = Lyrics.parse(
+            "[00:01.00]A\n[00:02.00]\n[00:03.00]B\n[00:04.00]C",
+            translation = "甲\n\n乙\n丙",
+            romanization = "a\n\nb\nc",
+        )
+        assertEquals(2_000L, blankTimestamp[0].knownEndMs)
+        assertEquals(listOf("甲", "乙", "丙"), blankTimestamp.map { it.translation })
+        assertEquals(listOf("a", "b", "c"), blankTimestamp.map { it.romanization })
+
+        val independent = Lyrics.parse(
+            "[00:01]A\n[00:03]B\n[00:05]C",
+            translation = "甲\n\n乙\n丙",
+            romanization = "a\n\nc",
+        )
+        assertEquals(listOf("甲", "乙", "丙"), independent.map { it.translation })
+        assertEquals(listOf("a", null, "c"), independent.map { it.romanization })
+
+        val ends = Lyrics.parse(
+            "[00:01]A\n[00:02]\n[00:03]B\n[00:04]\n[00:05]C\n[00:06]",
+            translation = "甲\n\n丙",
+        )
+        assertEquals(listOf(2_000L, 4_000L, 6_000L), ends.map { it.knownEndMs })
+        assertEquals(listOf("甲", null, "丙"), ends.map { it.translation })
+    }
+
+    @Test
     fun combineExternalLookupsRequiresAllSourcesFailedBeforeReportingFailed() {
         val low = LyricLookup.Found(LyricPayload(text = "[00:01.00]low", score = 10))
         val high = LyricLookup.Found(LyricPayload(text = "[00:01.00]high", score = 50))

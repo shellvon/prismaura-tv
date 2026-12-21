@@ -216,17 +216,26 @@ object Lyrics {
     private data class ValidatedText(val text: String, val words: List<LyricWord>?)
 
     fun parse(raw: String, translation: String = "", romanization: String = ""): List<LyricLine> {
-        val translated = parseTrack(translation)
-        val romanized = parseTrack(romanization)
+        if (translation.isBlank() && romanization.isBlank()) return parseTrack(raw)
         // Multiple LRC stamps on one source row share one plain-text translation.
-        val ordinals = if (translated.firstOrNull()?.isTimed == false || romanized.firstOrNull()?.isTimed == false)
-            mutableMapOf<Long, Int>() else null
-        return alignLrcOverlay(parseTrack(raw, ordinals), translated, romanized, ordinals)
+        val ordinals = mutableMapOf<Long, Int>()
+        val blankAfter = mutableMapOf<Int, Int>()
+        val main = parseTrack(raw, ordinals, blankAfter = blankAfter)
+        val slots = ordinals.values.maxOrNull()?.plus(1) ?: main.count { !it.isCredit }
+        val translated = parseTrack(translation, vocalSlots = slots, sharedBlankAfter = blankAfter)
+        val romanized = parseTrack(romanization, vocalSlots = slots, sharedBlankAfter = blankAfter)
+        return alignLrcOverlay(main, translated, romanized, ordinals)
     }
 
-    private fun parseTrack(raw: String, ordinals: MutableMap<Long, Int>? = null): List<LyricLine> {
+    private fun parseTrack(
+        raw: String,
+        ordinals: MutableMap<Long, Int>? = null,
+        vocalSlots: Int? = null,
+        blankAfter: MutableMap<Int, Int>? = null,
+        sharedBlankAfter: Map<Int, Int>? = null,
+    ): List<LyricLine> {
         if (raw.length > MAX_LRC_RAW_LENGTH || raw.isBlank()) return emptyList()
-        val timed = parseLines(raw, ordinals)
+        val timed = parseLines(raw, ordinals, blankAfter)
         if (timed.isNotEmpty()) return groupLines(timed)
 
         val text = raw.trim('\uFEFF', ' ', '\t', '\r', '\n')
@@ -237,17 +246,54 @@ object Lyrics {
             return emptyList()
         }
         val rows = mutableListOf<LyricLine>()
+        var vocalCount = 0
+        var blanks = 0
         for (line in lineTerminator.splitToSequence(text).take(MAX_LRC_LINES)) {
             val value = line.trim().removePrefix(UNTIMED_PREFIX).trimStart()
-            if (value.isEmpty() || value.startsWith("{") || lrcMetadata.matches(value)) continue
+            if (value.isEmpty()) {
+                if (blankAfter != null && vocalCount > 0) {
+                    blankAfter[vocalCount - 1] = (blankAfter[vocalCount - 1] ?: 0) + 1
+                }
+                if (vocalSlots == null || vocalCount == 0) continue
+                rows += LyricLine(UNTIMED, "")
+                vocalCount++
+                blanks++
+                continue
+            }
+            if (value.startsWith("{") || lrcMetadata.matches(value)) continue
             // Never expose rejected or over-limit timing markup as plain text.
             if (leadingTimeTag.containsMatchIn(value) || stamp.containsMatchIn(value) ||
                 msHeader.containsMatchIn(value) || wordTag.containsMatchIn(value)) return emptyList()
-            if (value.length <= MAX_STRUCTURED_TEXT_LENGTH) rows += LyricLine(UNTIMED, value)
+            if (value.length <= MAX_STRUCTURED_TEXT_LENGTH) {
+                val parsed = LyricLine(UNTIMED, value)
+                rows += parsed
+                if (!parsed.isCredit) vocalCount++
+            }
         }
         val onlyVocal = rows.singleOrNull { !it.isCredit }
         if (onlyVocal != null && isInstrumentalLyric(onlyVocal.text)) return emptyList()
-        return rows
+        // A blank within the source row count can be a missing translation.
+        // Only discard surplus blanks, preferring breaks shared with the original.
+        if (vocalSlots == null || blanks == 0 || vocalCount <= vocalSlots) return rows
+        var surplus = vocalCount - vocalSlots
+        if (surplus >= blanks) return rows.filterNot { it.text.isEmpty() }
+        var slot = 0
+        var skipped = 0
+        return rows.filter { row ->
+            when {
+                row.isCredit -> true
+                row.text.isEmpty() && surplus > 0 && skipped < (sharedBlankAfter?.get(slot - 1) ?: 0) -> {
+                    skipped++
+                    surplus--
+                    false
+                }
+                else -> {
+                    slot++
+                    skipped = 0
+                    true
+                }
+            }
+        }
     }
 
     /**
@@ -443,7 +489,7 @@ object Lyrics {
             val creditTargets = credits.iterator()
             val vocalTargets = vocals.iterator()
             for (row in topLevel.splitToSequence(lineTerminator)) {
-                val text = row.trim('\uFEFF', ' ', '\t')
+                val text = row.trim('\uFEFF', ' ', '\t').removePrefix(UNTIMED_PREFIX).trimStart()
                 if (text.startsWith("{") || lrcMetadata.matches(text)) continue
                 val matching = if (isCredit(text)) creditTargets else vocalTargets
                 if (!matching.hasNext()) continue
@@ -511,8 +557,8 @@ object Lyrics {
             }
             val transMatch = match(if (line.isCredit) creditTranslations else translations, line, index)
             val romaMatch = match(if (line.isCredit) creditReadings else readings, line, index)
-            val nextTranslation = transMatch?.text ?: line.translation
-            val nextRomanization = romaMatch?.text ?: line.romanization
+            val nextTranslation = transMatch?.text?.takeIf { it.isNotEmpty() } ?: line.translation
+            val nextRomanization = romaMatch?.text?.takeIf { it.isNotEmpty() } ?: line.romanization
             val extra = (line.supportingLines +
                 transMatch?.supportingLines.orEmpty() +
                 romaMatch?.supportingLines.orEmpty())
@@ -538,7 +584,11 @@ object Lyrics {
                 .filter { it != main.text && it != main.translation && it != main.romanization }.distinct())
         }
 
-    private fun parseLines(raw: String, ordinals: MutableMap<Long, Int>? = null): List<LyricLine> {
+    private fun parseLines(
+        raw: String,
+        ordinals: MutableMap<Long, Int>? = null,
+        blankAfter: MutableMap<Int, Int>? = null,
+    ): List<LyricLine> {
         if (raw.length > MAX_LRC_RAW_LENGTH) return emptyList()
         val content = raw.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
         if (content.startsWith("<")) return TtmlLyrics.parse(content)
@@ -547,10 +597,18 @@ object Lyrics {
         var ordinal = 0
         raw.lineSequence().take(MAX_LRC_LINES).forEach { line ->
             val row = parseLine(line, adjustment)
-            if (ordinals != null && row.any { it.text.isNotBlank() && !it.isCredit }) {
+            if (line.isBlank() || (row.isNotEmpty() && row.all { it.text.isBlank() })) {
+                if (blankAfter != null && ordinal > 0) {
+                    blankAfter[ordinal - 1] = (blankAfter[ordinal - 1] ?: 0) + 1
+                }
+                if (line.isBlank()) return@forEach
+            }
+            if ((ordinals != null || blankAfter != null) && row.any { it.text.isNotBlank() && !it.isCredit }) {
                 var inserted = false
                 row.forEach {
-                    if (it.timeMs !in ordinals) {
+                    if (ordinals == null) {
+                        inserted = true
+                    } else if (it.timeMs !in ordinals) {
                         ordinals[it.timeMs] = ordinal
                         inserted = true
                     }
