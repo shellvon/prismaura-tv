@@ -249,6 +249,9 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
         val initialOrderIndex = remember { order.indexOf(queueIndex).coerceAtLeast(0) }
         val queueListState = remember { LazyListState(firstVisibleItemIndex = initialOrderIndex) }
         val queueCursor = remember { mutableIntStateOf(if (order.isEmpty()) -1 else initialOrderIndex) }
+        val queueFocusedEntryId = remember {
+            mutableStateOf(order.getOrNull(initialOrderIndex)?.let { ActiveQueue.entryIdAt(it) })
+        }
         var queueYielded by remember { mutableStateOf(false) }
         val showQueueDialog = overlays.trackMenu == null &&
             overlays.playerSourceChooser == null &&
@@ -294,10 +297,12 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
                 initialListIndex = initialOrderIndex,
                 listState = queueListState,
                 savedCursor = queueCursor,
+                savedEntryId = queueFocusedEntryId,
                 skipEntranceAnimation = queueYielded,
                 onClose = { queueOpen = false },
                 onSongMenu = { song, targetIndex, focus ->
                     val entryId = ActiveQueue.entryIdAt(targetIndex)
+                    queueFocusedEntryId.value = entryId
                     overlays.menuReturnFocus = focus
                     overlays.trackMenu = TrackMenuTarget(
                         song,

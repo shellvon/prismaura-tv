@@ -287,9 +287,15 @@ internal fun MainActivity.playAlternateSourceImpl(
     )
 }
 
-internal fun MainActivity.enqueueSongImpl(song: Song, next: Boolean) {
+internal fun MainActivity.enqueueSongImpl(song: Song, next: Boolean, targetEntryId: String? = null) {
     saveCollectionProgress()
-    if (!ActiveQueue.enqueue(song, next)) {
+    if (targetEntryId != null &&
+        ActiveQueue.indexOfEntryId(targetEntryId).let { it !in queue.indices || queue[it].key != song.key }
+    ) {
+        status = "播放列表已变化"
+        return
+    }
+    if (!ActiveQueue.enqueue(song, next, targetEntryId = targetEntryId)) {
         status = "这首歌已是当前曲目"
         return
     }

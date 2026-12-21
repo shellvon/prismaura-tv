@@ -741,8 +741,11 @@ internal fun MainActivity.updatePreferenceImpl(key: String, value: String) {
                 reportPlayback("已切换至${mode.label}，停止私人雷达续播")
             }
             clearPreload()
-            if (mode == PlaybackMode.SHUFFLE && playMode != PlaybackMode.SHUFFLE)
+            if (mode == PlaybackMode.SHUFFLE && playMode != PlaybackMode.SHUFFLE) {
                 ActiveQueue.order = ActiveQueue.order.randomized(queueIndex)
+            } else if (mode != PlaybackMode.SHUFFLE && playMode == PlaybackMode.SHUFFLE) {
+                ActiveQueue.resetOrder()
+            }
             playMode = mode
             getSharedPreferences("playback", Context.MODE_PRIVATE).edit { putString("mode", mode.id) }
             saveResume()
@@ -1055,10 +1058,7 @@ internal fun MainActivity.reloadBackedStateImpl() {
         if (playMode == tv.prism.playback.PlaybackMode.SHUFFLE && previousPlayMode != tv.prism.playback.PlaybackMode.SHUFFLE) {
             ActiveQueue.order = ActiveQueue.order.randomized(queueIndex)
         } else if (playMode != tv.prism.playback.PlaybackMode.SHUFFLE && previousPlayMode == tv.prism.playback.PlaybackMode.SHUFFLE) {
-            ActiveQueue.order = tv.prism.playback.PlaybackOrder().updated(
-                queue.map { it.key },
-                queue.indices.map { ActiveQueue.entryIdAt(it).orEmpty() },
-            )
+            ActiveQueue.resetOrder()
         }
     }
     syncSessionQueueState()

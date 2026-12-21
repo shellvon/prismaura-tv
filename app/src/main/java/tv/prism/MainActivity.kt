@@ -469,7 +469,8 @@ class MainActivity : ComponentActivity() {
         original: Song, candidateSong: Song, matchesRecording: Boolean = false,
         targetQueueIndex: Int = -1, preservePauseState: Boolean = false,
     ) = playAlternateSourceImpl(original, candidateSong, matchesRecording, targetQueueIndex, preservePauseState)
-    internal fun enqueueSong(song: Song, next: Boolean) = enqueueSongImpl(song, next)
+    internal fun enqueueSong(song: Song, next: Boolean, targetEntryId: String? = null) =
+        enqueueSongImpl(song, next, targetEntryId)
     internal fun partySearch(clientId: String, query: String, append: Boolean = false) = partySearchImpl(clientId, query, append)
     internal fun changePartySearchSource(clientId: String, id: String) = changePartySearchSourceImpl(clientId, id)
     internal fun enqueuePartySong(song: Song, next: Boolean, guest: String, clientId: String = ""): PartyEnqueueResult =

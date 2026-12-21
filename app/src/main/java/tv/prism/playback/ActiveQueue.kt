@@ -146,6 +146,10 @@ internal object ActiveQueue {
         }
     }
 
+    fun resetOrder() {
+        order = PlaybackOrder().updated(entries.map { it.key }, entryIds)
+    }
+
     fun placeForImmediatePlayback(song: Song): Int {
         if (index in entries.indices && entries[index].key == song.key) {
             return index
@@ -170,29 +174,39 @@ internal object ActiveQueue {
         insertAfterIndex: Int? = null,
         allowCurrentDuplicate: Boolean = false,
         promoteIndex: Int? = null,
+        targetEntryId: String? = null,
     ): Int {
         val current = entries.getOrNull(index)?.key
         if (!allowCurrentDuplicate && current == song.key) return -1
-        val upcomingSet: Set<Int> = if (!radio && order.indices.size == entries.size) {
+        val upcomingOrdered: List<Int> = if (!radio && order.indices.size == entries.size) {
             val curPos = order.indices.indexOf(index)
-            if (curPos >= 0) order.indices.drop(curPos + 1).toSet() else order.indices.toSet()
+            if (curPos >= 0) order.indices.drop(curPos + 1) else order.indices
         } else {
             val split = if (index in entries.indices) index + 1 else 0
-            (split until entries.size).toSet()
+            (split until entries.size).toList()
         }
+        val upcomingSet = upcomingOrdered.toSet()
         if (promoteIndex != null) {
             require(next && promoteIndex in upcomingSet && entries[promoteIndex].key == song.key)
         }
+        val exactIndex = promoteIndex
+            ?: targetEntryId
+                ?.takeIf { it.isNotBlank() }
+                ?.let { id -> indexOfEntryId(id) }
+                ?.takeIf { it in entries.indices && it != index && entries[it].key == song.key }
+            ?: upcomingOrdered.firstOrNull { entries[it].key == song.key }
         beforeQueueEdit()
         val nextEntries = ArrayList<Song>(entries.size + 1)
         val nextIds = ArrayList<String>(entries.size + 1)
         var removedBeforeCurrent = 0
         var removedBeforeAnchor = 0
+        var reusedEntryId: String? = null
         val anchorIndex = insertAfterIndex?.takeIf { !next && it in entries.indices }
         for (i in entries.indices) {
             val item = entries[i]
-            val replace = if (promoteIndex != null) i == promoteIndex else i in upcomingSet && item.key == song.key
+            val replace = exactIndex != null && i == exactIndex
             if (replace) {
+                reusedEntryId = entryIds.getOrNull(i)
                 if (i < index) removedBeforeCurrent++
                 if (anchorIndex != null && i <= anchorIndex) removedBeforeAnchor++
                 continue
@@ -207,7 +221,7 @@ internal object ActiveQueue {
             else -> nextEntries.size
         }
         nextEntries.add(at, song)
-        nextIds.add(at, promoteIndex?.let { entryIds[it] } ?: newEntryId())
+        nextIds.add(at, reusedEntryId ?: newEntryId())
         entryIds = nextIds
         entries = nextEntries
         index = if (adjustedCurrent < 0) 0 else adjustedCurrent
@@ -219,7 +233,8 @@ internal object ActiveQueue {
         return at
     }
 
-    fun enqueue(song: Song, next: Boolean): Boolean = enqueueEntry(song, next) >= 0
+    fun enqueue(song: Song, next: Boolean, targetEntryId: String? = null): Boolean =
+        enqueueEntry(song, next, targetEntryId = targetEntryId) >= 0
 
     fun removeAt(removeIndex: Int) {
         if (removeIndex !in entries.indices) return

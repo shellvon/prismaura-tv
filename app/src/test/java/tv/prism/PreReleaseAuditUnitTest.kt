@@ -98,6 +98,104 @@ class PreReleaseAuditUnitTest {
         }
     }
 
+    @Test
+    fun activeQueueResetOrderAndPlayNextPreserveCollectionSlot() {
+        val a = song("A")
+        val b = song("B")
+        val c = song("C")
+        val d = song("D")
+        try {
+            // Resetting order after shuffle keeps enqueueEntry and promoteIndex aligned with sequential queue.
+            ActiveQueue.replace(listOf(a, b, c, d), start = 0, radioMode = false, shuffle = true)
+            ActiveQueue.order = ActiveQueue.order.restored(listOf(1, 3, 0, 2), current = 1, shuffle = true)
+            ActiveQueue.index = 0
+            ActiveQueue.resetOrder()
+            val promotedD = ActiveQueue.enqueueEntry(d, next = true, promoteIndex = 3)
+            assertEquals(1, promotedD)
+            assertEquals(listOf("p1:A", "p1:D", "p1:B", "p1:C"), ActiveQueue.songs.map { it.key })
+
+            // Moving an existing playlist track via Play Next retains its original entryId and collection slot.
+            ActiveQueue.replace(listOf(a, b, c, d), start = 0, radioMode = false, shuffle = false, collectionContextId = "pl:1")
+            ActiveQueue.index = 0
+            val originalCId = ActiveQueue.entryIdAt(2)
+            val target = ActiveQueue.enqueueEntry(c, next = true)
+            assertEquals(1, target)
+            assertEquals(listOf("p1:A", "p1:C", "p1:B", "p1:D"), ActiveQueue.songs.map { it.key })
+            assertEquals(originalCId, ActiveQueue.entryIdAt(target))
+            assertEquals(2, ActiveQueue.collectionIndex(target))
+
+            // Duplicate songs in a playlist: moving B④ via its exact entryId keeps B② and preserves both slots.
+            ActiveQueue.replace(listOf(a, b, c, b), start = 0, radioMode = false, shuffle = false, collectionContextId = "pl:2")
+            ActiveQueue.index = 0
+            val idB2 = ActiveQueue.entryIdAt(1)
+            val idB4 = ActiveQueue.entryIdAt(3)
+            val movedB4 = ActiveQueue.enqueueEntry(b, next = true, targetEntryId = idB4)
+            assertEquals(1, movedB4)
+            assertEquals(listOf("p1:A", "p1:B", "p1:B", "p1:C"), ActiveQueue.songs.map { it.key })
+            assertEquals(idB4, ActiveQueue.entryIdAt(1))
+            assertEquals(idB2, ActiveQueue.entryIdAt(2))
+            assertEquals(3, ActiveQueue.collectionIndex(1))
+            assertEquals(1, ActiveQueue.collectionIndex(2))
+
+            // Moving B② to tail via its exact entryId preserves B④ and both collection slots.
+            val movedB2Tail = ActiveQueue.enqueueEntry(b, next = false, targetEntryId = idB2)
+            assertEquals(3, movedB2Tail)
+            assertEquals(listOf("p1:A", "p1:B", "p1:C", "p1:B"), ActiveQueue.songs.map { it.key })
+            assertEquals(idB4, ActiveQueue.entryIdAt(1))
+            assertEquals(idB2, ActiveQueue.entryIdAt(3))
+            assertEquals(3, ActiveQueue.collectionIndex(1))
+            assertEquals(1, ActiveQueue.collectionIndex(3))
+
+            // External enqueue without targetEntryId only moves the first upcoming match and keeps duplicates.
+            ActiveQueue.replace(listOf(a, b, c, b), start = 0, radioMode = false, shuffle = false, collectionContextId = "pl:3")
+            ActiveQueue.index = 0
+            val extIdB2 = ActiveQueue.entryIdAt(1)
+            val extIdB4 = ActiveQueue.entryIdAt(3)
+            assertEquals(1, ActiveQueue.enqueueEntry(b, next = true))
+            assertEquals(listOf("p1:A", "p1:B", "p1:C", "p1:B"), ActiveQueue.songs.map { it.key })
+            assertEquals(extIdB2, ActiveQueue.entryIdAt(1))
+            assertEquals(extIdB4, ActiveQueue.entryIdAt(3))
+            assertEquals(1, ActiveQueue.collectionIndex(1))
+            assertEquals(3, ActiveQueue.collectionIndex(3))
+        } finally {
+            ActiveQueue.replace(emptyList(), start = -1, radioMode = false, shuffle = false)
+        }
+    }
+
+    @Test
+    fun queueCursorRestoresFocusedEntryIdAfterReorderOrRemoval() {
+        // After moving B④ from index 3 to index 1, focus follows entryId q4 instead of staying at slot 3.
+        assertEquals(
+            1,
+            tv.prism.ui.playback.resolveInitialQueueCursor(
+                orderEntryIds = listOf("q1", "q4", "q2", "q3"),
+                savedEntryId = "q4",
+                savedCursor = 3,
+                fallbackIndex = 0,
+            ),
+        )
+        // When the focused entry was removed, fall back to the clamped saved cursor slot.
+        assertEquals(
+            2,
+            tv.prism.ui.playback.resolveInitialQueueCursor(
+                orderEntryIds = listOf("q1", "q2", "q3"),
+                savedEntryId = "q4",
+                savedCursor = 3,
+                fallbackIndex = 0,
+            ),
+        )
+        // Empty queue always yields -1.
+        assertEquals(
+            -1,
+            tv.prism.ui.playback.resolveInitialQueueCursor(
+                orderEntryIds = emptyList(),
+                savedEntryId = "q4",
+                savedCursor = 3,
+                fallbackIndex = 0,
+            ),
+        )
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun remoteCommandsImportMusicFreeInvokesImporterOnMainThread() {

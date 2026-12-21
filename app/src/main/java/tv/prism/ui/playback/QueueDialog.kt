@@ -101,6 +101,18 @@ import tv.prism.ui.widgets.requestIfAttached
 import tv.prism.ui.widgets.uniqueComposeKeys
 import tv.prism.ui.widgets.viewportScrollFade
 
+internal fun resolveInitialQueueCursor(
+    orderEntryIds: List<String>,
+    savedEntryId: String?,
+    savedCursor: Int?,
+    fallbackIndex: Int,
+): Int {
+    if (orderEntryIds.isEmpty()) return -1
+    val matched = savedEntryId?.let { orderEntryIds.indexOf(it) } ?: -1
+    if (matched >= 0) return matched
+    return (savedCursor ?: fallbackIndex).coerceIn(-1, orderEntryIds.lastIndex)
+}
+
 @Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -123,6 +135,7 @@ internal fun QueueDialog(
     initialListIndex: Int = order.indexOf(queueIndex).coerceAtLeast(0),
     listState: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialListIndex),
     savedCursor: MutableState<Int>? = null,
+    savedEntryId: MutableState<String?>? = null,
     skipEntranceAnimation: Boolean = false,
     remaining: String = "",
     onClose: () -> Unit,
@@ -146,18 +159,21 @@ internal fun QueueDialog(
     val orderEntryIds = remember(order, queue, fallbackEntryIds) {
         order.map { idx -> entryIdFor(idx) }
     }
-    val initialCursor = if (order.isEmpty()) {
-        -1
-    } else {
-        savedCursor?.value?.coerceIn(-1, order.lastIndex) ?: queueFocusIndex
-    }
+    val initialCursor = resolveInitialQueueCursor(
+        orderEntryIds = orderEntryIds,
+        savedEntryId = savedEntryId?.value,
+        savedCursor = savedCursor?.value,
+        fallbackIndex = queueFocusIndex,
+    )
     val reveal = remember { Animatable(if (animatePanel && !skipEntranceAnimation) 0f else 1f) }
     var cursor by remember { mutableIntStateOf(initialCursor) }
     var focusedEntryId by remember { mutableStateOf(orderEntryIds.getOrNull(initialCursor)) }
     fun syncCursor(position: Int) {
+        val id = orderEntryIds.getOrNull(position)
         cursor = position
-        focusedEntryId = orderEntryIds.getOrNull(position)
+        focusedEntryId = id
         savedCursor?.value = position
+        savedEntryId?.value = id
     }
     var navigated by remember { mutableStateOf(false) }
     var focusMove by remember { mutableStateOf<Job?>(null) }
