@@ -258,6 +258,7 @@ internal class AppUpdates(
                         }
                     }
                     transfer(candidate, part)
+                    verify(part, release)
                     break
                 } catch (e: CancellationException) {
                     throw e
@@ -267,7 +268,6 @@ internal class AppUpdates(
                     firstFailure = "$source：${downloadError(e)}"
                 }
             }
-            verify(part, release)
             val ready = File(directory, "PrismAura.apk")
             check(!ready.exists() || ready.delete()) { "无法替换旧的更新缓存" }
             check(part.renameTo(ready)) { "无法保存安装包" }
