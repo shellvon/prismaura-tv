@@ -3,7 +3,6 @@ package tv.prism.ui.settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -52,7 +51,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -72,7 +70,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import tv.prism.remote.PhoneInput
-import tv.prism.remote.qrCodeBitmap
+import tv.prism.remote.PrismQr
+import tv.prism.ui.widgets.PrismQrImage
 import tv.prism.sources.Plugins
 import tv.prism.sources.SyncResult
 import tv.prism.ui.LocalDeviceProfile
@@ -126,7 +125,6 @@ internal fun SourceAddDialog(
         val latestAddress by rememberUpdatedState(address)
         val density = LocalDensity.current
         val scope = rememberCoroutineScope()
-        val qrPixels = with(density) { 184.dp.roundToPx() }
         var qrAttempt by remember { mutableIntStateOf(0) }
         var inlineUrl by remember { mutableStateOf<String?>(null) }
         var inlineError by remember { mutableStateOf("") }
@@ -226,8 +224,8 @@ internal fun SourceAddDialog(
             else -> c.muted.copy(alpha = .7f)
         }
         val dotColor by animateColorAsState(dotTarget, tween(if (motion) 240 else 0), label = "add qr dot")
-        val qrBitmap = remember(inlineUrl, qrPixels) {
-            inlineUrl?.let { runCatching { qrCodeBitmap(it, qrPixels, reserveCenter = true) }.getOrNull() }
+        val qrArtwork = remember(inlineUrl) {
+            inlineUrl?.let { runCatching { PrismQr(it) }.getOrNull() }
         }
         val dialogShape = RoundedCornerShape(20.dp)
         var showQr by remember(dialogProfile.touchFirst) {
@@ -258,7 +256,7 @@ internal fun SourceAddDialog(
         val qrPanel = @Composable { panelMod: Modifier ->
             QrCodeStatusPanel(
                 qrState = qrState,
-                qrBitmap = qrBitmap,
+                qrArtwork = qrArtwork,
                 qrOuterSize = qrOuterSize,
                 qrInnerSize = qrImageSize,
                 fallbackMessage = inlineError.ifBlank { "局域网未连接" },
@@ -688,7 +686,7 @@ internal fun SourceSubscriptionsDialog(
 @Composable
 internal fun QrCodeStatusPanel(
     qrState: PrismQrState,
-    qrBitmap: android.graphics.Bitmap?,
+    qrArtwork: PrismQr?,
     qrOuterSize: Dp,
     qrInnerSize: Dp,
     fallbackMessage: String,
@@ -708,21 +706,20 @@ internal fun QrCodeStatusPanel(
     ) {
         PrismQrFrame(
             state = qrState,
-            showCenterBadge = qrBitmap != null,
-            dimOnUnavailable = qrBitmap != null,
+            dimOnUnavailable = qrArtwork != null,
             onConfirmationFinished = null,
         ) {
             Box(
                 Modifier.size(qrOuterSize)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (qrBitmap != null) Color.White else c.background.copy(alpha = .6f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (qrArtwork != null) Color.White else c.background.copy(alpha = .6f))
                     .padding(6.dp)
                     .semantics { this.contentDescription = contentDescription },
                 contentAlignment = Alignment.Center,
             ) {
-                if (qrBitmap != null) {
-                    Image(
-                        qrBitmap.asImageBitmap(),
+                if (qrArtwork != null) {
+                    PrismQrImage(
+                        qrArtwork,
                         contentDescription = contentDescription,
                         modifier = Modifier.size(qrInnerSize),
                     )

@@ -3,7 +3,6 @@ package tv.prism.ui.settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -40,7 +39,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -60,7 +58,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import tv.prism.remote.qrCodeBitmap
+import tv.prism.remote.PrismQr
+import tv.prism.ui.widgets.PrismQrImage
 import tv.prism.sources.Plugin
 import tv.prism.sources.PluginClient
 import tv.prism.ui.LocalDeviceProfile
@@ -104,7 +103,7 @@ internal fun PluginLoginQr(
     var methodSwitch by remember(plugin.id) { mutableStateOf(false) }
     val methodAnchor = remember { FocusAnchor() }
     var attempt by remember(plugin.id) { mutableStateOf(0) }
-    var image by remember(plugin.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var image by remember(plugin.id) { mutableStateOf<PrismQr?>(null) }
     var link by remember(plugin.id) { mutableStateOf("") }
     var message by remember(plugin.id) { mutableStateOf("正在获取二维码…") }
     var qrState by remember(plugin.id) { mutableStateOf(PrismQrState.Loading) }
@@ -209,14 +208,14 @@ internal fun PluginLoginQr(
             fun renderQr(payload: JSONObject) {
                 link = payload.optString("qrText")
                 image = if (link.isNotBlank()) {
-                    runCatching { qrCodeBitmap(link, reserveCenter = true) }.getOrNull()
+                    runCatching { PrismQr(link) }.getOrNull()
                 } else {
                     payload.optString("qrImageBase64")
                         .takeIf { it.isNotBlank() }
                         ?.let { encoded ->
                             runCatching {
                                 val bytes = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
-                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { PrismQr(it) }
                             }.getOrNull()
                         }
                 }
@@ -351,14 +350,12 @@ internal fun PluginLoginQr(
         val qrPanel = @Composable {
             PrismQrFrame(
                 state = qrState,
-                showCenterBadge = link.isNotBlank() && image != null,
                 onConfirmationFinished = onClose,
             ) {
                 Box(
                     Modifier.size(qrOuterSize)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(c.lift, RoundedCornerShape(12.dp))
-                        .border(1.dp, c.line, RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.lift),
                     contentAlignment = Alignment.Center,
                 ) {
                     val qr = image
@@ -372,10 +369,10 @@ internal fun PluginLoginQr(
                             Modifier.fillMaxSize().background(Color.White),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Image(
-                                qr.asImageBitmap(),
+                            PrismQrImage(
+                                qr,
                                 contentDescription = "扫码登录二维码",
-                                modifier = Modifier.size(qrImageSize).alpha(qrFade),
+                                modifier = Modifier.size(qrImageSize),
                             )
                         }
                     } else if (link.isNotBlank()) {

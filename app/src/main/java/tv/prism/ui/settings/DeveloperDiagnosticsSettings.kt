@@ -1,7 +1,6 @@
 package tv.prism.ui.settings
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -19,7 +18,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalConfiguration
@@ -52,7 +50,8 @@ import tv.prism.diagnostics.RuntimeDiagnostics
 import tv.prism.diagnostics.formatDiagnosticBytes
 import tv.prism.diagnostics.formatLatencyMs
 import tv.prism.remote.DiagnosticsReportServer
-import tv.prism.remote.qrCodeBitmap
+import tv.prism.remote.PrismQr
+import tv.prism.ui.widgets.PrismQrImage
 import tv.prism.sources.Plugin
 import tv.prism.ui.LocalDeviceProfile
 import tv.prism.ui.LocalPrismViewport
@@ -831,9 +830,8 @@ internal fun DiagnosticsExportDialog(
             }
         }
         val shape = RoundedCornerShape(20.dp)
-        val qrPixels = with(LocalDensity.current) { 172.dp.roundToPx() }
-        val qrBitmap = remember(lanUrl, qrPixels) {
-            lanUrl?.let { runCatching { qrCodeBitmap(it, qrPixels, reserveCenter = true) }.getOrNull() }
+        val qrArtwork = remember(lanUrl) {
+            lanUrl?.let { runCatching { PrismQr(it) }.getOrNull() }
         }
         val light = c.panel.luminance() > .5f
         val warnTint = if (light) Color(0xFF9C6214) else Color(0xFFE5B567)
@@ -907,18 +905,17 @@ internal fun DiagnosticsExportDialog(
                         verticalArrangement = Arrangement.spacedBy(if (shortWindow) 6.dp else 8.dp),
                     ) {
                         PrismQrFrame(
-                            state = if (qrBitmap != null) PrismQrState.Waiting else PrismQrState.Loading,
-                            showCenterBadge = qrBitmap != null,
+                            state = if (qrArtwork != null) PrismQrState.Waiting else PrismQrState.Loading,
                         ) {
                             Box(
                                 Modifier.size(qrOuterSize)
-                                    .background(if (qrBitmap != null) Color.White else c.background.copy(alpha = .75f))
+                                    .background(if (qrArtwork != null) Color.White else c.background.copy(alpha = .75f))
                                     .padding(6.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (qrBitmap != null) {
-                                    Image(
-                                        qrBitmap.asImageBitmap(),
+                                if (qrArtwork != null) {
+                                    PrismQrImage(
+                                        qrArtwork,
                                         contentDescription = "手机扫码查看并导出诊断报告",
                                         modifier = Modifier.size(qrImageSize),
                                     )

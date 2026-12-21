@@ -3,7 +3,6 @@ package tv.prism.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -21,9 +20,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -32,7 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
-import tv.prism.remote.qrCodeBitmap
+import tv.prism.remote.PrismQr
+import tv.prism.ui.widgets.PrismQrImage
 import tv.prism.ui.widgets.ApplyPrismDialogWindow
 import tv.prism.ui.widgets.AuraIconButton
 import tv.prism.ui.widgets.LocalAuraMotion
@@ -172,21 +170,19 @@ internal fun PhoneConnectionDialog(
             viewport.windowWidth < 680.dp -> 148.dp
             else -> 216.dp
         }
-        val qrPixels = with(LocalDensity.current) { qrSize.roundToPx() }
-        val qr = remember(link, qrPixels, hideQrOnHandset) {
-            if (hideQrOnHandset) null else qrCodeBitmap(link, qrPixels, reserveCenter = true)
+        val qr = remember(link, hideQrOnHandset) {
+            if (hideQrOnHandset) null else PrismQr(link)
         }
         val qrContent = @Composable {
             if (qr != null) {
                 PrismQrFrame(
                     state = qrState,
                     pulseToken = pulseToken,
-                    showCenterBadge = true,
                     onConfirmationFinished = if (phoneRemoteMode && autoDismissOnConnect) onDismiss else null,
                 ) {
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp)) {
-                        Image(
-                            qr.asImageBitmap(),
+                    Box(Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(6.dp)) {
+                        PrismQrImage(
+                            qr,
                             contentDescription = if (phoneRemoteMode) {
                                 if (partyMode) "聚会点歌二维码" else "手机遥控二维码"
                             } else "手机输入二维码",

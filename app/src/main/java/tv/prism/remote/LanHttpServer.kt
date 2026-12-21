@@ -3,15 +3,8 @@ package tv.prism.remote
 import java.io.Reader
 import tv.prism.library.LibraryDocument
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import com.google.zxing.qrcode.encoder.Encoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -580,55 +573,4 @@ class PhoneInput(
             .replace("\"", "&quot;")
             .replace("'", "&#39;")
     }
-}
-
-/** Rendered locally with crisp rounded modules and high error correction for instant phone scanning. */
-fun qrCodeBitmap(text: String, size: Int = 320, reserveCenter: Boolean = false): Bitmap {
-    val hints = mapOf(EncodeHintType.CHARACTER_SET to "UTF-8")
-    val qr = Encoder.encode(text, ErrorCorrectionLevel.H, hints)
-    val matrix = qr.matrix ?: error("二维码生成失败")
-    val modules = matrix.width
-    val quiet = 2
-    val total = modules + quiet * 2
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    canvas.drawColor(android.graphics.Color.WHITE)
-    val cell = size.toFloat() / total.toFloat()
-    val darkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101114.toInt() }
-    val lightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
-
-    fun inFinder(x: Int, y: Int): Boolean =
-        (x < 7 && y < 7) || (x >= modules - 7 && y < 7) || (x < 7 && y >= modules - 7)
-
-    fun drawFinder(mx: Int, my: Int) {
-        val left = (mx + quiet) * cell
-        val top = (my + quiet) * cell
-        val outer = cell * 7f
-        val midInset = cell
-        val innerInset = cell * 2f
-        canvas.drawRoundRect(RectF(left, top, left + outer, top + outer), cell * 1.6f, cell * 1.6f, darkPaint)
-        canvas.drawRoundRect(RectF(left + midInset, top + midInset, left + outer - midInset, top + outer - midInset), cell * 1.05f, cell * 1.05f, lightPaint)
-        canvas.drawRoundRect(RectF(left + innerInset, top + innerInset, left + outer - innerInset, top + outer - innerInset), cell * 0.8f, cell * 0.8f, darkPaint)
-    }
-
-    drawFinder(0, 0)
-    drawFinder(modules - 7, 0)
-    drawFinder(0, modules - 7)
-
-    val inset = cell * 0.08f
-    val radius = cell * 0.36f
-    val halfClear = if (reserveCenter) (modules * 0.105f).toInt().coerceIn(3, 4) else -1
-    val mid = modules / 2
-    val rect = RectF()
-    for (y in 0 until modules) {
-        for (x in 0 until modules) {
-            if (inFinder(x, y) || matrix.get(x, y).toInt() != 1) continue
-            if (halfClear >= 0 && kotlin.math.abs(x - mid) <= halfClear && kotlin.math.abs(y - mid) <= halfClear) continue
-            val l = (x + quiet) * cell + inset
-            val t = (y + quiet) * cell + inset
-            rect.set(l, t, l + cell - inset * 2f, t + cell - inset * 2f)
-            canvas.drawRoundRect(rect, radius, radius, darkPaint)
-        }
-    }
-    return bitmap
 }

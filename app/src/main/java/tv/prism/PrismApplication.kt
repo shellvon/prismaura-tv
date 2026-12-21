@@ -5,8 +5,11 @@ import android.app.AlertDialog
 import android.app.Application
 import android.os.Bundle
 import android.util.AtomicFile
+import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -29,7 +32,8 @@ import tv.prism.sources.ArtworkRequestInterceptor
 import tv.prism.sources.PlaylistCovers
 import tv.prism.updates.AppUpdates
 import tv.prism.remote.CrashReportServer
-import tv.prism.remote.qrCodeBitmap
+import tv.prism.remote.PrismQr
+import tv.prism.remote.QR_DURATION_MS
 
 /** Records uncaught Java exceptions in each process; Android still handles the fatal crash. */
 class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provider {
@@ -138,11 +142,37 @@ class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provid
                                     "上次发生异常（v${BuildConfig.VERSION_NAME} / ${BuildConfig.VERSION_CODE}）。当前未连接局域网，二维码包含异常摘要；支持邮箱：prism@240524.xyz。"
                                 }
                             })
-                            val qr = runCatching { qrCodeBitmap(qrPayload) }.getOrNull()
+                            val qr = runCatching { PrismQr(qrPayload) }.getOrNull()
                             if (qr != null) {
-                                addView(ImageView(activity).apply {
-                                    setImageBitmap(qr)
-                                    contentDescription = "崩溃日志扫码页面二维码"
+                                val reduced = AppPreferences.safeBoolean(getSharedPreferences("appearance", MODE_PRIVATE), "reduce_motion", false)
+                                addView(object : View(activity) {
+                                    private var fraction = if (reduced) 1f else 0f
+                                    private var entrance: ValueAnimator? = null
+
+                                    init { contentDescription = "崩溃日志扫码页面二维码" }
+
+                                    override fun onAttachedToWindow() {
+                                        super.onAttachedToWindow()
+                                        if (reduced) return
+                                        entrance = ValueAnimator.ofFloat(0f, 1f).apply {
+                                            duration = QR_DURATION_MS.toLong()
+                                            interpolator = LinearInterpolator()
+                                            addUpdateListener {
+                                                fraction = it.animatedFraction
+                                                invalidate()
+                                            }
+                                            start()
+                                        }
+                                    }
+
+                                    override fun onDetachedFromWindow() {
+                                        entrance?.cancel()
+                                        super.onDetachedFromWindow()
+                                    }
+
+                                    override fun onDraw(canvas: Canvas) {
+                                        qr.draw(canvas, width.toFloat(), fraction)
+                                    }
                                 }, LinearLayout.LayoutParams(300, 300))
                             }
                             addView(TextView(activity).apply { text = trace })

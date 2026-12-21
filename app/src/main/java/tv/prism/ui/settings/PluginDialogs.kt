@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -56,7 +55,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -79,7 +77,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import tv.prism.remote.PhoneInput
-import tv.prism.remote.qrCodeBitmap
+import tv.prism.remote.PrismQr
 import tv.prism.sources.Plugin
 import tv.prism.sources.isCredentialKey
 import tv.prism.ui.LocalDeviceProfile
@@ -134,7 +132,6 @@ internal fun PluginManualConfigDialog(
         val inTouchMode = rememberInTouchMode()
         val latestInTouchMode by rememberUpdatedState(inTouchMode)
         val view = LocalView.current
-        val qrPixels = with(density) { 176.dp.roundToPx() }
         val themeName = remember(c) {
             when {
                 c.background.luminance() > .5f -> "porcelain"
@@ -214,8 +211,8 @@ internal fun PluginManualConfigDialog(
             else -> c.muted.copy(alpha = .7f)
         }
         val dotColor by animateColorAsState(dotTarget, tween(if (motion) 240 else 0), label = "manual qr dot")
-        val qrBitmap = remember(inlineUrl, qrPixels) {
-            inlineUrl?.let { runCatching { qrCodeBitmap(it, qrPixels, reserveCenter = true) }.getOrNull() }
+        val qrArtwork = remember(inlineUrl) {
+            inlineUrl?.let { runCatching { PrismQr(it) }.getOrNull() }
         }
         val manualWindowFocused = LocalWindowInfo.current.isWindowFocused
         val manualInputMode = LocalInputModeManager.current
@@ -255,7 +252,7 @@ internal fun PluginManualConfigDialog(
         val qrBox = @Composable { boxMod: Modifier ->
             QrCodeStatusPanel(
                 qrState = qrState,
-                qrBitmap = qrBitmap,
+                qrArtwork = qrArtwork,
                 qrOuterSize = qrOuterSize,
                 qrInnerSize = qrInnerSize,
                 fallbackMessage = inlineError.ifBlank { "局域网未连接" },
