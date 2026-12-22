@@ -822,6 +822,7 @@ class GalleryAndBreathingExperienceTest {
             "本地音乐",
         )
         val scene = mutableStateOf("car_320_player")
+        val activeLyric = "连天都不忍再反对"
         val touchPlaying = mutableStateOf(true)
         val touchNextCount = AtomicInteger(0)
         val clockState = mutableLongStateOf(30_000L)
@@ -1124,9 +1125,9 @@ class GalleryAndBreathingExperienceTest {
                                 }
                                 val pluginsList = remember {
                                     listOf(
-                                        tv.prism.sources.Plugin("wy", "https://example.test/wy.js", "", JSONObject().put("platform", "网易云音乐"), JSONObject()),
-                                        tv.prism.sources.Plugin("qq", "https://example.test/qq.js", "", JSONObject().put("platform", "QQ音乐"), JSONObject()),
-                                        tv.prism.sources.Plugin("qs", "https://example.test/qs.js", "", JSONObject().put("platform", "汽水音乐"), JSONObject()),
+                                        tv.prism.sources.Plugin("wy", "https://example.test/wy.js", "", JSONObject().put("platform", "网易云音乐").put("search", true), JSONObject()),
+                                        tv.prism.sources.Plugin("qq", "https://example.test/qq.js", "", JSONObject().put("platform", "QQ音乐").put("search", true), JSONObject()),
+                                        tv.prism.sources.Plugin("qs", "https://example.test/qs.js", "", JSONObject().put("platform", "汽水音乐").put("search", true), JSONObject()),
                                     )
                                 }
                                 val sampleSongs = remember {
@@ -1138,6 +1139,7 @@ class GalleryAndBreathingExperienceTest {
                                 }
                                 val draft = remember { mutableStateOf("遗憾总是贯穿人生") }
                                 val selectedSrc = remember { mutableStateOf(setOf("wy")) }
+                                val filtersOpen = remember { mutableStateOf(false) }
                                 val curType = remember { mutableStateOf("music") }
                                 Column(
                                     Modifier.size(376.dp, 540.dp).background(prismColors("gold").background),
@@ -1150,7 +1152,7 @@ class GalleryAndBreathingExperienceTest {
                                             keyword = draft.value,
                                             busy = false,
                                             actionBlocked = false,
-                                            searchFiltersOpen = true,
+                                            searchFiltersOpen = filtersOpen.value,
                                             searchType = curType.value,
                                             searchSources = selectedSrc.value,
                                             searchTypeOptions = listOf("music" to "歌曲", "artist" to "歌手", "album" to "专辑", "sheet" to "歌单"),
@@ -1167,7 +1169,7 @@ class GalleryAndBreathingExperienceTest {
                                             chipRequester = { null },
                                             revealOnDown = { Modifier },
                                             onEditDraft = { draft.value = it },
-                                            onShowFilters = {},
+                                            onShowFilters = { filtersOpen.value = it },
                                             onSubmitSearch = {},
                                             actions = SearchPageActions(
                                                 submit = { _, _ -> },
@@ -1238,7 +1240,7 @@ class GalleryAndBreathingExperienceTest {
                                         LyricLine(10_000L, "海岸线越让人流连"),
                                         LyricLine(15_000L, "总是美得越蜿蜒"),
                                         LyricLine(20_000L, "我们太倔强"),
-                                        LyricLine(28_000L, "连天都不忍再反对"),
+                                        LyricLine(28_000L, activeLyric),
                                         LyricLine(35_000L, "深情一眼挚爱万年"),
                                         LyricLine(42_000L, "几度轮回恋恋不灭"),
                                     )
@@ -1254,18 +1256,26 @@ class GalleryAndBreathingExperienceTest {
         }
 
         val density = context.resources.displayMetrics.density
-        // A) 320x480 ultra-narrow player: triangle logo only (no "PrismAura" text), 画框 & 更多 unclipped, full metadata visible!
-        val galleryIcon = label("画框")
+        fun tap(rect: Rect) {
+            val now = SystemClock.uptimeMillis()
+            injectTouch(now, now, MotionEvent.ACTION_DOWN, rect.exactCenterX(), rect.exactCenterY())
+            injectTouch(now, now + 15L, MotionEvent.ACTION_UP, rect.exactCenterX(), rect.exactCenterY())
+        }
+
+        // A) 320x480 ultra-narrow player: compact branding, unified view picker and portrait metadata.
+        val viewsIcon = label("视图")
         val moreDots = label("更多")
         assertTrue("PrismAura wordmark should collapse to triangle mark on 320dp", nodes().none { it.text?.toString() == "PrismAura" })
-        val galleryRect = Rect().also(galleryIcon::getBoundsInScreen)
+        val viewsRect = Rect().also(viewsIcon::getBoundsInScreen)
         val moreRect = Rect().also(moreDots::getBoundsInScreen)
         val minCirclePx = (32 * density).roundToInt()
-        assertTrue("320dp top 画框 button must not be clipped: $galleryRect", galleryRect.width() >= minCirclePx)
+        assertTrue("320dp top 视图 button must not be clipped: $viewsRect", viewsRect.width() >= minCirclePx)
         assertTrue("320dp bottom 更多 button must not be crushed: $moreRect", moreRect.width() >= minCirclePx)
         label("第九交响曲")
-        label("AAC 320 kbps")
-        label("纯音乐 · 静听此刻")
+        label("本地音乐 · 标准")
+        tap(viewsRect)
+        label("氛围画框")
+        tap(Rect().also(label("标准播放")::getBoundsInScreen))
 
         // B) 960x300 ultra-wide short car player: quiet status pill must stay visible above progress rail!
         instrumentation.runOnMainSync { scene.value = "car_960x300_player" }
@@ -1275,6 +1285,7 @@ class GalleryAndBreathingExperienceTest {
             val r = rail?.let { Rect().also(it::getBoundsInScreen) }
             true.takeIf { r != null && r.width() > (500 * density).roundToInt() }
         }
+        label("AAC 320 kbps")
         val wideQuiet = label("纯音乐 · 静听此刻")
         val wideRail = label("播放进度")
         val wideQuietRect = Rect().also(wideQuiet::getBoundsInScreen)
@@ -1323,24 +1334,22 @@ class GalleryAndBreathingExperienceTest {
             "Touch transport buttons ($pauseCenter) must sit in bottom thumb deck aligned with clock row ($clockRect), not top-right corner",
             abs(pauseCenter.centerY() - clockRect.centerY()) <= (24 * density).roundToInt(),
         )
-        val tapTime = SystemClock.uptimeMillis()
-        injectTouch(tapTime, tapTime, MotionEvent.ACTION_DOWN, pauseCenter.exactCenterX(), pauseCenter.exactCenterY())
-        injectTouch(tapTime, tapTime + 15L, MotionEvent.ACTION_UP, pauseCenter.exactCenterX(), pauseCenter.exactCenterY())
+        tap(pauseCenter)
         await("Touch pause button pauses playback in AmbientGallery") { true.takeIf { !touchPlaying.value } }
         label("已暂停 · 轻点继续")
 
-        val nextCenter = Rect().also(nextDeckBtn::getBoundsInScreen)
-        val tapNext = SystemClock.uptimeMillis()
-        injectTouch(tapNext, tapNext, MotionEvent.ACTION_DOWN, nextCenter.exactCenterX(), nextCenter.exactCenterY())
-        injectTouch(tapNext, tapNext + 15L, MotionEvent.ACTION_UP, nextCenter.exactCenterX(), nextCenter.exactCenterY())
+        tap(Rect().also(nextDeckBtn::getBoundsInScreen))
         await("Touch next button advances track in AmbientGallery") { true.takeIf { touchNextCount.get() == 1 } }
         assertEquals(1, touchNextCount.get())
 
         // F) 360dp handset (isHandset = true): hides TV-helper QR entries and converts Settings rail to top strip!
         instrumentation.runOnMainSync { scene.value = "phone_360_handset" }
         instrumentation.waitForIdleSync()
-        val appearanceChip = label("外观")
-        val sourcesChip = label("音源")
+        val appearanceChip = await("appearance tab above the panel heading") {
+            nodes().filter { it.text?.toString() == "外观与护屏" }
+                .minByOrNull { Rect().also(it::getBoundsInScreen).top }
+        }
+        val sourcesChip = label("音源管理")
         val goldRow = label("极夜暖金")
         val appearanceRect = Rect().also(appearanceChip::getBoundsInScreen)
         val sourcesRect = Rect().also(sourcesChip::getBoundsInScreen)
@@ -1379,7 +1388,7 @@ class GalleryAndBreathingExperienceTest {
         label("有点甜")
         label("搜索")
 
-        // G2) Handset search page + underline type tabs + horizontal source chips + full song rows + bottom dock!
+        // G2) Handset search page + type and source pickers + full song rows + bottom dock!
         instrumentation.runOnMainSync { scene.value = "phone_search_dock" }
         instrumentation.waitForIdleSync()
         assertTrue(
@@ -1387,24 +1396,27 @@ class GalleryAndBreathingExperienceTest {
             nodes().none { it.text?.toString().orEmpty().contains("可多选") },
         )
         label("遗憾总是贯穿人生始终")
-        label("全部")
+        label("搜索类型 · 歌曲")
+        tap(Rect().also(label("搜索音源 · 网易云音乐")::getBoundsInScreen))
+        label("全部音源")
         label("网易云音乐")
+        label("汽水音乐")
+        tap(Rect().also(label("关闭")::getBoundsInScreen))
+        label("遗憾总是贯穿人生始终")
 
-        // H) Handset portrait player: lyrics view -> tap 封面 -> big cover view -> tap 查看歌词!
+        // H) Short portrait has no inline preview. The header and the large cover both toggle lyrics.
         instrumentation.runOnMainSync { scene.value = "phone_portrait_player" }
         instrumentation.waitForIdleSync()
-        val coverToggle = label("封面")
-        val coverRect = Rect().also(coverToggle::getBoundsInScreen)
-        val tToggle = SystemClock.uptimeMillis()
-        injectTouch(tToggle, tToggle, MotionEvent.ACTION_DOWN, coverRect.exactCenterX(), coverRect.exactCenterY())
-        injectTouch(tToggle, tToggle + 15L, MotionEvent.ACTION_UP, coverRect.exactCenterX(), coverRect.exactCenterY())
-        label("查看歌词")
-        delay(550)
-        val settledBackToLyrics = label("查看歌词")
-        val backRect = Rect().also(settledBackToLyrics::getBoundsInScreen)
-        val tBack = SystemClock.uptimeMillis()
-        injectTouch(tBack, tBack, MotionEvent.ACTION_DOWN, backRect.exactCenterX(), backRect.exactCenterY())
-        injectTouch(tBack, tBack + 15L, MotionEvent.ACTION_UP, backRect.exactCenterX(), backRect.exactCenterY())
-        label("封面")
+        label(activeLyric)
+        val header = Rect().also(label("封面")::getBoundsInScreen)
+        tap(header)
+        val largeCover = await("large cover replaces the lyric header") {
+            val visible = nodes()
+            if (visible.any { it.text?.toString() == activeLyric }) return@await null
+            val cover = visible.firstOrNull { it.contentDescription?.toString() == "封面" } ?: return@await null
+            Rect().also(cover::getBoundsInScreen).takeIf { it.height() > header.height() }
+        }
+        tap(largeCover)
+        label(activeLyric)
     }
 }
