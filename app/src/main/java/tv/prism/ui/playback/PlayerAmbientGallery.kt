@@ -623,6 +623,8 @@ private fun ArchitectGalleryStage(
                     if (line.isNotBlank()) {
                         Text(
                             line,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = if (centerAlign) TextAlign.Center else TextAlign.Start,
                             color = c.muted.copy(alpha = if (isLight) (if (playing) .82f else .58f) else (if (playing) .58f else .38f)),
                             fontSize = if (shortCar) 11.5.sp else 13.sp,
                             letterSpacing = .6.sp,
@@ -785,8 +787,10 @@ private fun PosterGalleryStage(
                         label = "poster lyric stage",
                     ) { line ->
                         if (line.isNotBlank()) {
+                            // Center each line independently while Crossfade keeps both lines laid out.
                             Text(
                                 line,
+                                modifier = Modifier.fillMaxWidth(),
                                 color = lerp(c.foreground, c.accent, .22f).copy(alpha = if (playing) .90f else .60f),
                                 fontSize = if (shortCar) 13.sp else if (compact) 15.sp else 18.sp,
                                 letterSpacing = .8.sp,

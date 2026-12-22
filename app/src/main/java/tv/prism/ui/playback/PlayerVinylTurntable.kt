@@ -501,6 +501,7 @@ internal fun VinylTurntableStage(
                     if (line.isNotBlank()) {
                         Text(
                             line,
+                            modifier = Modifier.fillMaxWidth(),
                             color = lerp(c.muted, c.accent, .28f).copy(alpha = if (playing) .82f else .52f),
                             fontSize = if (shortPortrait) 13.sp else 15.sp,
                             lineHeight = if (shortPortrait) 18.sp else 22.sp,
