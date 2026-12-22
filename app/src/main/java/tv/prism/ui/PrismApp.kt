@@ -3,6 +3,7 @@ package tv.prism.ui
 import android.animation.ValueAnimator
 import android.os.Build
 import android.view.KeyEvent
+import android.view.WindowManager.LayoutParams
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.LocalIndication
@@ -52,6 +53,18 @@ internal fun MainActivity.PrismApp() {
     fun shouldAutoFocus(): Boolean =
         !view.isInTouchMode && (!deviceProfile.touchFirst || inputMode.inputMode != InputMode.Touch)
 
+    // A dialog owns its own IME insets. Keep the host at full size while it is behind
+    // another window, including on TVs where Android normally resizes the decor itself.
+    val hostFocused = windowInfo.isWindowFocused
+    if (!hostFocused) {
+        DisposableEffect(window) {
+            val originalMode = window.attributes.softInputMode
+            val state = originalMode and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()
+            window.setSoftInputMode(state or LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+            onDispose { window.setSoftInputMode(originalMode) }
+        }
+    }
+
     val shellDensity = LocalDensity.current
     val shellLayoutDirection = LocalLayoutDirection.current
     val shellSafeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -65,12 +78,12 @@ internal fun MainActivity.PrismApp() {
     val safeBottomPx = if (!deviceProfile.isTv) shellSafeInsets.getBottom(shellDensity) else 0
     val shellVerticalPadPx = safeTopPx + safeBottomPx
     val rootWindowInsets = ViewCompat.getRootWindowInsets(view)
-    val imeBottomPx = maxOf(
+    val imeBottomPx = if (hostFocused) maxOf(
         WindowInsets.ime.getBottom(shellDensity),
         rootWindowInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0,
-    )
-    val imeOpen = imeBottomPx > 0 ||
-        rootWindowInsets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    ) else 0
+    val imeOpen = hostFocused && (imeBottomPx > 0 ||
+        rootWindowInsets?.isVisible(WindowInsetsCompat.Type.ime()) == true)
     val availVerticalPadPx = if (!deviceProfile.isTv) {
         safeTopPx + maxOf(safeBottomPx, imeBottomPx)
     } else {

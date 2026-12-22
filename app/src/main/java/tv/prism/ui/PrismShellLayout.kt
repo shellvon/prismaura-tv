@@ -183,7 +183,7 @@ internal fun MainActivity.PrismShellLayout(
 
                 Column(
                     Modifier.fillMaxSize()
-                        .prismSafeDrawingPadding(includeIme = true),
+                        .prismSafeDrawingPadding(includeIme = prismViewport.imeOpen),
                 ) {
                     Column(
                         Modifier.weight(1f)
