@@ -366,7 +366,7 @@ internal fun MainActivity.startPlaybackAndMaintenanceImpl() {
     lifecycleScope.launch(Dispatchers.IO) { AppPlugins.schedule(this@startPlaybackAndMaintenanceImpl) }
     lifecycleScope.launch {
         delay(10_000)
-        if (updateJob?.isActive != true) updateJob = lifecycleScope.launch { appUpdates.check() }
+        if (updateJob == null) updateJob = lifecycleScope.launch { appUpdates.check() }
     }
     lifecycleScope.launch {
         var nextResumeSave = SystemClock.elapsedRealtime() + 15_000L

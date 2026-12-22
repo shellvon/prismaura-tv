@@ -216,8 +216,13 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
             onDownload = { downloadAppUpdate(it) },
             hasMirror = appUpdates.hasMirror,
             onInstall = {
-                if (updateJob?.isActive != true) {
-                    updateJob = lifecycleScope.launch { appUpdates.install(this@PrismGlobalOverlaysHost) }
+                val previous = updateJob
+                if (appUpdates.state.value.checking) cancelAppUpdate()
+                if (previous?.isActive != true) {
+                    updateJob = lifecycleScope.launch {
+                        previous?.join()
+                        appUpdates.install(this@PrismGlobalOverlaysHost)
+                    }
                 }
             },
             onCancel = { cancelAppUpdate() },

@@ -2,6 +2,7 @@ package tv.prism.updates
 
 import android.app.Activity
 import android.content.Context
+import tv.prism.ui.resolveDeviceProfile
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageInfo
@@ -25,6 +26,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -35,14 +37,19 @@ import tv.prism.BuildConfig
 internal data class AppRelease(
     val tag: String, val notes: String, val downloadUrl: String, val size: Long,
     val sha256: String, val pageUrl: String, val source: String,
+    val manifest: String = "",
 )
 internal data class AppUpdateState(
     val release: AppRelease? = null, val message: String = "可检查新版本并查看更新说明",
     val checking: Boolean = false, val downloading: Boolean = false,
-    val received: Long = 0, val total: Long = 0, val ready: File? = null, val skipped: Boolean = false,
+    val received: Long = 0, val total: Long = 0, val ready: AppRelease? = null, val skipped: Boolean = false,
     val downloadSource: String? = null,
     val remind: Boolean = true, val downloadFailed: Boolean = false,
-) { val busy get() = checking || downloading }
+    val bothSourcesFailed: Boolean = false,
+) {
+    val busy get() = downloading || (checking && ready == null)
+    val newerAvailable get() = ready != null && release != null && ready.tag != release.tag
+}
 
 /** Owns release metadata, network fallback, APK verification and the installer handoff. */
 internal class AppUpdates(
@@ -56,6 +63,7 @@ internal class AppUpdates(
         .callTimeout(5, TimeUnit.MINUTES).followSslRedirects(false).build() }
     @Volatile private var activeCall: Call? = null
     private val directory = File(context.cacheDir, "app-updates/downloads")
+    private val apk = File(directory, APK_NAME)
     private val mutable = MutableStateFlow(AppUpdateState(remind = AppPreferences.safeBoolean(prefs, REMIND_PREFERENCE, true)))
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == REMIND_PREFERENCE) syncFromPrefs()
@@ -95,23 +103,69 @@ internal class AppUpdates(
         mutable.update { it.copy(remind = value) }
     }
 
+    private fun rememberPackage(release: AppRelease) {
+        prefs.edit().putString("ready_digest", release.sha256)
+            .putString("ready_manifest", release.manifest).putString("ready_source", release.source).apply()
+    }
+
+    private fun forgetPackage() {
+        apk.delete()
+        prefs.edit().remove("ready_digest").remove("ready_manifest").remove("ready_source").apply()
+    }
+
+    // The HTTP cache can advance independently of the one verified APK on disk.
+    private fun localPackage(cached: AppRelease?): AppRelease? {
+        val raw = prefs.getString("ready_manifest", null)
+        val local = if (raw == null) cached else runCatching {
+            parse(JSONObject(raw), prefs.getString("ready_source", null) ?: return null)
+        }.getOrNull()
+        if (local == null || prefs.getString("ready_digest", null) != local.sha256) return null
+        if (!apk.isFile || apk.length() != local.size ||
+            (compareVersions(local.tag, BuildConfig.VERSION_NAME) ?: 0) <= 0) {
+            forgetPackage()
+            return null
+        }
+        if (raw == null) rememberPackage(local)
+        return local
+    }
+
+    private fun availableUpdate(remote: AppRelease?, local: AppRelease?): AppUpdateState {
+        val release = when {
+            local == null -> remote
+            remote != null && (compareVersions(remote.tag, local.tag) ?: 0) > 0 -> remote
+            else -> local
+        }
+        return AppUpdateState(
+            release = release,
+            message = when {
+                release == null -> "当前已是最新版本"
+                local == null -> "发现新版本 ${release.tag}"
+                release == local -> "安装包已下载，可以安装"
+                else -> "本地已有 ${local.tag}，可直接安装"
+            },
+            ready = local,
+            skipped = release != null && prefs.getString("skip", "") == release.tag,
+            remind = mutable.value.remind,
+        )
+    }
+
     suspend fun check(force: Boolean = false) = mutex.withLock {
         val now = System.currentTimeMillis()
         val last = prefs.getLong("attempt", 0)
-        if (!force && now >= last && now - last < DAY) {
-            val cachedUrl = prefs.getString("last_url", "").orEmpty()
-            val source = if (cachedUrl == githubMetadata) "GitHub" else "备用站"
-            val raw = prefs.getString("body_${cachedUrl.hashCode()}", null)
-            if (raw != null) runCatching { parse(JSONObject(raw), source) }.getOrNull()?.let { release ->
-                if ((compareVersions(release.tag, BuildConfig.VERSION_NAME) ?: 0) > 0) {
-                    mutable.value = mutable.value.copy(release = release, message = "发现新版本 ${release.tag}", skipped = prefs.getString("skip", "") == release.tag,
-                        ready = File(directory, "PrismAura.apk").takeIf { it.isFile && it.length() == release.size && prefs.getString("ready_digest", "") == release.sha256 })
-                }
-            }
+        val useCache = !force && now >= last && now - last < DAY
+        val cachedUrl = prefs.getString("last_url", "").orEmpty()
+        val cachedSource = if (cachedUrl == githubMetadata) "GitHub" else "备用站"
+        val cached = prefs.getString("body_${cachedUrl.hashCode()}", null)
+            ?.let { runCatching { parse(JSONObject(it), cachedSource) }.getOrNull() }
+        val local = localPackage(cached)
+        val latest = cached?.takeIf { (compareVersions(it.tag, BuildConfig.VERSION_NAME) ?: 0) > 0 }
+        val known = availableUpdate(latest, local)
+        if (useCache) {
+            if (cached != null || local != null) mutable.value = known
             return@withLock
         }
         prefs.edit().putLong("attempt", now).apply()
-        mutable.value = mutable.value.copy(checking = true, message = "正在检查更新…")
+        mutable.value = known.copy(checking = true, message = if (local != null) known.message else "正在检查更新…")
         try {
             var metadataUrl = githubMetadata
             var source = "GitHub"
@@ -120,7 +174,7 @@ internal class AppUpdates(
             catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 metadataUrl = mirrorMetadata ?: throw e; source = "备用站"
-                mutable.value = mutable.value.copy(message = "正在尝试备用更新站…")
+                if (local == null) mutable.value = mutable.value.copy(message = "正在尝试备用更新站…")
                 metadata(metadataUrl)
             }
             val release = try { parse(root, source) } catch (e: Exception) {
@@ -132,18 +186,15 @@ internal class AppUpdates(
             }
             prefs.edit().putString("last_url", metadataUrl).apply()
             val difference = compareVersions(release.tag, BuildConfig.VERSION_NAME) ?: error("发布版本号格式无效")
-            if (difference > 0) {
-                val unchanged = mutable.value.release?.let { it.tag == release.tag && it.sha256 == release.sha256 } == true
-                mutable.value = AppUpdateState(release, "发现新版本 ${release.tag}",
-                    ready = mutable.value.ready?.takeIf { unchanged && it.exists() },
-                    skipped = prefs.getString("skip", "") == release.tag,
-                    remind = mutable.value.remind)
-            } else mutable.value = AppUpdateState(message = "当前已是最新版本", remind = mutable.value.remind)
+            mutable.value = availableUpdate(release.takeIf { difference > 0 }, local)
         } catch (e: CancellationException) {
             mutable.value = mutable.value.copy(checking = false, message = "已取消检查")
             throw e
         } catch (e: Exception) {
-            mutable.value = mutable.value.copy(checking = false, message = "检查失败：${e.message ?: "网络不可用"}；可稍后重试或用手机下载")
+            val hint = if (resolveDeviceProfile(context).isHandset) "请稍后重试" else "可稍后重试或用手机下载"
+            val message = if (mutable.value.ready != null) "检查更新失败，仍可安装已下载的版本"
+                else "检查失败：${e.message ?: "网络不可用"}；$hint"
+            mutable.value = mutable.value.copy(checking = false, message = message)
         } finally { activeCall = null }
     }
 
@@ -218,7 +269,9 @@ internal class AppUpdates(
         val page = root.optString("html_url").takeIf { it.isNotBlank() && it != "null" }
             ?.let { runCatching { safeUrl(it) }.getOrNull() } ?: releasePage
         val notes = root.optString("body").takeUnless { it == "null" }.orEmpty().take(16_000)
-        return AppRelease(tag, notes, download, size, digest, page, source)
+        val manifest = JSONObject().put("tag_name", tag).put("body", notes).put("html_url", page)
+            .put("assets", org.json.JSONArray().put(apk)).toString()
+        return AppRelease(tag, notes, download, size, digest, page, source, manifest)
     }
 
     val hasMirror get() = mirrorMetadata != null
@@ -227,11 +280,25 @@ internal class AppUpdates(
         e is java.net.SocketTimeoutException || e.message == "timeout" -> "网络超时"
         e is java.net.UnknownHostException -> "无法解析域名"
         e is IOException && e.message?.contains("stream was reset") == true -> "连接中断"
+        e is java.net.ConnectException -> "连接失败"
+        e is javax.net.ssl.SSLException -> "安全连接失败"
         else -> e.message?.take(48) ?: "网络不可用"
+    }
+
+    private class CacheWriteFailure(cause: Exception) : IOException(cause)
+
+    // Only wrap local operations. Network reads must remain eligible for fallback.
+    private inline fun <T> writeCache(block: () -> T): T = try {
+        block()
+    } catch (e: IOException) {
+        throw CacheWriteFailure(e)
+    } catch (e: SecurityException) {
+        throw CacheWriteFailure(e)
     }
 
     suspend fun download(otherSource: Boolean = false) = mutex.withLock {
         val release = mutable.value.release ?: return@withLock
+        if (mutable.value.ready != null && !mutable.value.newerAvailable) return@withLock
         val preferred = mutable.value.downloadSource ?: release.source
         val other = if (preferred == "GitHub") "备用站" else "GitHub"
         val sources = when {
@@ -241,13 +308,15 @@ internal class AppUpdates(
         }
         val part = File(directory, "update.part")
         var firstFailure: String? = null
+        var bothFailed = false
+        var contentVerified = false
         try {
-            check(directory.isDirectory || directory.mkdirs()) { "无法创建更新缓存" }
+            writeCache { if (!directory.isDirectory && !directory.mkdirs()) throw IOException("无法创建更新缓存") }
             for (source in sources) {
-                mutable.update { it.copy(downloading = true, downloadSource = source, downloadFailed = false,
-                    received = 0, total = release.size, ready = null,
+                mutable.update { it.copy(downloading = true, downloadSource = source, downloadFailed = false, bothSourcesFailed = false,
+                    received = 0, total = release.size,
                     message = firstFailure?.let { reason -> "$reason，正在切换到$source…" } ?: "正在从${source}下载…") }
-                part.delete()
+                writeCache { if (part.exists() && !part.delete()) throw IOException("无法清理更新缓存") }
                 try {
                     val candidate = if (source == release.source) release else {
                         val url = if (source == "GitHub") githubMetadata else requireNotNull(mirrorMetadata)
@@ -258,31 +327,54 @@ internal class AppUpdates(
                         }
                     }
                     transfer(candidate, part)
-                    verify(part, release)
+                    verifyDigest(part, release)
                     break
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
-                    if (source == sources.last()) throw e
+                    if (e is CacheWriteFailure) throw e
+                    if (source == sources.last()) {
+                        bothFailed = firstFailure != null
+                        throw e
+                    }
                     firstFailure = "$source：${downloadError(e)}"
                 }
             }
-            val ready = File(directory, "PrismAura.apk")
-            check(!ready.exists() || ready.delete()) { "无法替换旧的更新缓存" }
-            check(part.renameTo(ready)) { "无法保存安装包" }
-            prefs.edit().putString("ready_digest", release.sha256).apply()
-            mutable.value = mutable.value.copy(downloading = false, ready = ready, message = "下载与校验完成，可以安装")
+            // Mirrors have the same digest. A different source cannot fix APK compatibility.
+            contentVerified = true
+            verifyCompatibility(part, release)
+            writeCache { if (!part.renameTo(apk)) throw IOException("无法保存安装包") }
+            rememberPackage(release)
+            mutable.value = mutable.value.copy(downloading = false, ready = release, message = "下载与校验完成，可以安装")
         } catch (e: CancellationException) {
-            mutable.value = mutable.value.copy(downloading = false, downloadSource = preferred, ready = null, message = "已取消下载")
+            mutable.value = mutable.value.copy(downloading = false, downloadSource = preferred, message = "已取消下载")
             throw e
         } catch (e: Exception) {
             mutable.update { state ->
+                if (e is CacheWriteFailure) {
+                    return@update state.copy(downloading = false, downloadSource = preferred,
+                        downloadFailed = true, bothSourcesFailed = false,
+                        message = "无法保存安装包，请检查设备存储空间后重试")
+                }
+                if (contentVerified) {
+                    return@update state.copy(downloading = false, downloadSource = preferred,
+                        downloadFailed = true, bothSourcesFailed = false,
+                        message = "安装包校验失败：${e.message ?: "无法读取安装包"}")
+                }
                 val reason = "${state.downloadSource ?: release.source}：${downloadError(e)}"
                 val failures = listOfNotNull(firstFailure, reason).joinToString("；")
-                state.copy(downloading = false, downloadSource = preferred, downloadFailed = true, ready = null, message = "下载失败：$failures；可重试或用手机下载")
+                val hint = when {
+                    !resolveDeviceProfile(context).isHandset -> "可重试或用手机下载"
+                    hasMirror -> "请重试或切换下载源"
+                    else -> "请重试"
+                }
+                val message = if (bothFailed) "两个下载源均失败\n$firstFailure · $reason"
+                    else "下载失败：$failures；$hint"
+                state.copy(downloading = false, downloadSource = preferred, downloadFailed = true,
+                    bothSourcesFailed = bothFailed, message = message)
             }
-        } finally { part.delete(); activeCall = null }
+        } finally { runCatching { part.delete() }; activeCall = null }
     }
 
     private suspend fun transfer(release: AppRelease, file: File) = withContext(Dispatchers.IO) {
@@ -295,23 +387,26 @@ internal class AppUpdates(
                 val body = response.body ?: throw IOException("下载内容为空")
                 val declared = body.contentLength()
                 require(declared < 0 || declared == release.size) { "安装包长度与更新信息不一致" }
-                body.byteStream().use { input -> file.outputStream().use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    var received = 0L; var lastProgress = 0L
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val count = input.read(buffer); if (count < 0) break
-                        received += count
-                        require(received <= release.size && received <= MAX_APK) { "安装包超过声明大小" }
-                        output.write(buffer, 0, count)
-                        val now = android.os.SystemClock.elapsedRealtime()
-                        if (now - lastProgress >= 150) {
-                            mutable.update { it.copy(received = received) }; lastProgress = now
+                body.byteStream().use { input ->
+                    val output = writeCache { file.outputStream() }
+                    Closeable { writeCache { output.close() } }.use {
+                        val buffer = ByteArray(32 * 1024)
+                        var received = 0L; var lastProgress = 0L
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val count = input.read(buffer); if (count < 0) break
+                            received += count
+                            require(received <= release.size && received <= MAX_APK) { "安装包超过声明大小" }
+                            writeCache { output.write(buffer, 0, count) }
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastProgress >= 150) {
+                                mutable.update { it.copy(received = received) }; lastProgress = now
+                            }
                         }
+                        if (received != release.size) throw IOException("下载未完成")
+                        mutable.update { it.copy(received = received) }
                     }
-                    if (received != release.size) throw IOException("下载未完成")
-                    mutable.update { it.copy(received = received) }
-                } }
+                }
             }
         } finally { activeCall = null }
     }
@@ -321,8 +416,7 @@ internal class AppUpdates(
         (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
             ?.map { signature -> hex(MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())) }?.toSet().orEmpty()
 
-    @Suppress("DEPRECATION")
-    private suspend fun verify(file: File, release: AppRelease) = withContext(Dispatchers.IO) {
+    private suspend fun verifyDigest(file: File, release: AppRelease) = withContext(Dispatchers.IO) {
         require(file.isFile && file.length() == release.size) { "安装包已丢失或不完整，请重新下载" }
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -334,6 +428,10 @@ internal class AppUpdates(
             }
         }
         require(hex(digest.digest()) == release.sha256) { "SHA-256 校验失败，已拒绝安装" }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun verifyCompatibility(file: File, release: AppRelease) = withContext(Dispatchers.IO) {
         // Some Android versions only collect archive certificates when GET_SIGNATURES is also set.
         val flags = PackageManager.GET_SIGNATURES or
             (if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0)
@@ -348,12 +446,13 @@ internal class AppUpdates(
     }
 
     suspend fun install(activity: Activity) {
-        val release = mutable.value.release ?: return
-        val apk = mutable.value.ready ?: return
-        try { verify(apk, release) }
-        catch (e: CancellationException) { throw e }
+        val release = mutable.value.ready ?: return
+        try {
+            verifyDigest(apk, release)
+            verifyCompatibility(apk, release)
+        } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            apk.delete()
+            forgetPackage()
             mutable.value = mutable.value.copy(ready = null, message = "安装校验失败：${e.message}；请重新下载")
             return
         }

@@ -162,9 +162,15 @@ internal fun AppUpdateDialog(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val sourceLabel = when {
+                        state.ready != null && !state.newerAvailable && !state.downloading -> "已下载"
+                        state.bothSourcesFailed -> null
+                        else -> state.downloadSource ?: release?.source
+                    }
                     Text(
                         "当前 ${BuildConfig.VERSION_NAME}" +
-                            (release?.let { " · ${updateSize(it.size)} · ${state.downloadSource ?: it.source}" } ?: ""),
+                            (release?.let { " · ${updateSize(it.size)}" } ?: "") +
+                            (sourceLabel?.let { " · $it" } ?: ""),
                         color = c.muted,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -321,7 +327,7 @@ internal fun AppUpdateDialog(
                 ) {
                     val primaryLabel = when {
                         state.busy -> if (state.downloading) "取消下载" else "取消检查"
-                        state.ready != null -> "安装更新"
+                        state.ready != null -> "安装 ${state.ready.tag}"
                         release != null -> if (state.downloadFailed) "重试下载" else "下载更新"
                         else -> "重新检查"
                     }
@@ -339,12 +345,16 @@ internal fun AppUpdateDialog(
                         compact = compactBtn,
                     )
                     if (!state.busy) {
-                        if (hasMirror && release != null && state.ready == null) {
+                        if (state.newerAvailable && !state.checking) {
+                            PrismAction(if (state.downloadFailed) "重试下载" else "下载更新",
+                                { onDownload(false) }, toNotes, compact = compactBtn)
+                        }
+                        if (hasMirror && release != null && (state.ready == null || state.newerAvailable) && !state.checking) {
                             val other = if ((state.downloadSource ?: release.source) == "GitHub") "备用站" else "GitHub"
                             PrismAction("从${other}下载", { onDownload(true) }, toNotes, compact = compactBtn)
                         }
-                        PrismAction("稍后", onDismiss, toNotes, compact = compactBtn)
-                        if (release != null) PrismAction("跳过此版本", onSkip, toNotes, compact = compactBtn)
+                        PrismAction(if (state.ready != null) "稍后安装" else "稍后", onDismiss, toNotes, compact = compactBtn)
+                        if (release != null && !state.checking) PrismAction("跳过此版本", onSkip, toNotes, compact = compactBtn)
                         if (!deviceProfile.isHandset) {
                             PrismAction("手机下载", { showQr = true }, toNotes, icon = "qr", compact = compactBtn)
                         }
