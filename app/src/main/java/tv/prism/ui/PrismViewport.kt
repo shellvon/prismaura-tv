@@ -233,7 +233,11 @@ data class PrismViewport(
 
     /** < 380.dp available height: 8:3 strip Car screens, Car 1/2 split, or IME-compressed height. */
     val isShortHeight: Boolean
-        get() = availableHeight < 380.dp
+        get() = heightClass == PrismHeightClass.Short
+
+    /** Sheets can measure a smaller area after applying their own IME and safe drawing insets. */
+    fun shouldCompactForIme(height: Dp = availableHeight, editing: Boolean = false): Boolean =
+        (imeOpen || editing) && classifyPrismHeight(height) == PrismHeightClass.Short
 
     /** < 330.dp available height: 300dp ultra-short strip/split height requiring minimal vertical chrome. */
     val isUltraShortHeight: Boolean
@@ -261,8 +265,7 @@ data class PrismViewport(
     val shouldCollapseShellChromeForIme: Boolean
         get() {
             if (isTv) return false
-            val threshold = if (shellChromeMode == PrismShellChromeMode.HandsetBottomDock) 340.dp else 320.dp
-            return (imeOpen && availableHeight < threshold) || availableHeight < 220.dp
+            return shouldCompactForIme() || availableHeight < 220.dp
         }
 }
 

@@ -859,6 +859,8 @@ internal fun SearchPage(
             val filterReturnAnchor =
                 if (viewport.isCompactBody && chipAnchor(searchType).attached) chipAnchor(searchType)
                 else focus.input
+            val hideFiltersForIme = viewport.shouldCompactForIme() &&
+                viewport.isCompactBody && !searchFiltersOpen
             val scrollFiltersWithSuggestions =
                 suggestionsVisible && shortSearchViewport && viewport.isCompactBody
             val renderSearchInputAndFilters: @Composable (Boolean, Boolean) -> Unit = { incInput, incFilters ->
@@ -894,7 +896,7 @@ internal fun SearchPage(
                 )
             }
 
-            renderSearchInputAndFilters(true, !scrollFiltersWithSuggestions)
+            renderSearchInputAndFilters(true, !scrollFiltersWithSuggestions && !hideFiltersForIme)
 
             if (suggestionsVisible) {
                 SearchSuggestionsSection(
@@ -919,7 +921,8 @@ internal fun SearchPage(
                     onSelectSuggestion = ::selectSuggestion,
                     onClearHistory = actions.clearHistory,
                     shortViewport = shortSearchViewport,
-                    filtersHeader = if (scrollFiltersWithSuggestions) {
+                    compactForIme = hideFiltersForIme,
+                    filtersHeader = if (scrollFiltersWithSuggestions && !hideFiltersForIme) {
                         { renderSearchInputAndFilters(false, true) }
                     } else null,
                     hotSuggestions = visibleHot,

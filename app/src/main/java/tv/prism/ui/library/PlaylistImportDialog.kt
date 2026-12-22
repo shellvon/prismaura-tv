@@ -124,7 +124,7 @@ internal fun MainActivity.PlaylistImportDialog(
     val handleBack: () -> Unit = { if (picker) leavePicker() else onDismiss() }
     val currentBack by rememberUpdatedState(handleBack)
 
-    PrismDialog(onDismissRequest = { currentBack() }, applyEdgeInsets = false) {
+    PrismDialog(onDismissRequest = { currentBack() }, applyEdgeInsets = false, resizeForImeOnTv = true) {
         ApplyPrismDialogWindow(dimAmount = 0f, blurRadius = 10, allowBlur = true)
         val reveal by rememberPrismDialogReveal()
         val dialogWindowInfo = LocalWindowInfo.current
@@ -173,8 +173,6 @@ internal fun MainActivity.PlaylistImportDialog(
                 }
             }
         }
-        val availHeight = viewport.availableHeight
-        val compactDialog = viewport.isShortHeight || availHeight < 268.dp
         val compactWidth = viewport.isCompactWidth
         val formScroll = rememberScrollState()
         val showPhoneFill = !dialogProfile.isHandset
@@ -200,6 +198,8 @@ internal fun MainActivity.PlaylistImportDialog(
                     ),
                 contentAlignment = layout.alignment,
             ) {
+                val compactForIme = !picker && viewport.shouldCompactForIme(maxHeight, editing = urlEditing || nameEditing)
+                val compactDialog = viewport.isShortHeight || compactForIme
                 val cardMaxHeight = if (layout.isBottomSheet) {
                     (maxHeight * 0.88f).coerceAtLeast(minOf(180.dp, maxHeight))
                 } else {
@@ -250,6 +250,8 @@ internal fun MainActivity.PlaylistImportDialog(
                             title = "导入歌单或单曲",
                             subtitle = if (picker) {
                                 "选中的音源会记住，手机导入也沿用"
+                            } else if (compactForIme) {
+                                ""
                             } else {
                                 "导入后保存在「我的 · 歌单」"
                             },
@@ -285,7 +287,7 @@ internal fun MainActivity.PlaylistImportDialog(
                                     onSubmit = { runCatching { nameFocus.requestFocus() } },
                                     onEditingChange = { urlEditing = it },
                                 )
-                                if (hints.isNotEmpty() || capabilityNotice.isNotEmpty()) {
+                                if (!compactForIme && (hints.isNotEmpty() || capabilityNotice.isNotEmpty())) {
                                     Column(
                                         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp),
                                         verticalArrangement = Arrangement.spacedBy(2.dp),

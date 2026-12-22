@@ -98,6 +98,7 @@ import tv.prism.ui.widgets.prismBottomSheetInset
 import tv.prism.ui.widgets.prismSafeDrawingPadding
 import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.rememberPrismDialogReveal
+import tv.prism.ui.widgets.requestAfterScroll
 import tv.prism.ui.widgets.requestIfAttached
 import tv.prism.ui.widgets.resolveDrawerLayout
 import tv.prism.ui.widgets.drawerMotion
@@ -712,7 +713,7 @@ internal fun SearchSourceScopeDialog(
         currentDismiss()
     }
 
-    PrismDialog(onDismissRequest = onDismiss, applyEdgeInsets = false) {
+    PrismDialog(onDismissRequest = onDismiss, applyEdgeInsets = false, resizeForImeOnTv = true) {
         ApplyPrismDialogWindow(dimAmount = 0f, blurRadius = 12)
         val reveal = rememberPrismDialogReveal()
         val profile = LocalDeviceProfile.current
@@ -817,8 +818,14 @@ internal fun SearchSourceScopeDialog(
                 val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
                 val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                 val crampedFilterIme = filterOpen && showSearchToggle &&
-                    (filterEditing || viewport.imeOpen) &&
-                    (maxHeight < 195.dp || viewport.isShortHeight)
+                    viewport.shouldCompactForIme(maxHeight, editing = filterEditing)
+                var focusResults by remember { mutableStateOf(false) }
+                val inTouchMode = rememberInTouchMode()
+                LaunchedEffect(focusResults, crampedFilterIme) {
+                    if (!focusResults || crampedFilterIme) return@LaunchedEffect
+                    allRowAnchor.requester.requestAfterScroll { listState.scrollToItem(0) }
+                    focusResults = false
+                }
                 val applyLabel = if (draftSelected.isNotEmpty()) "应用 ${draftSelected.size}" else "应用"
 
                 Box(Modifier.align(layout.alignment)) {
@@ -977,7 +984,7 @@ internal fun SearchSourceScopeDialog(
                                     onSubmit = {
                                         filterEditing = false
                                         keyboard?.hide()
-                                        allRowAnchor.requestIfAttached()
+                                        focusResults = true
                                     },
                                     onEditingChange = { filterEditing = it },
                                 )
@@ -987,7 +994,7 @@ internal fun SearchSourceScopeDialog(
                                         onClick = {
                                             filterEditing = false
                                             keyboard?.hide()
-                                            focusManager.clearFocus()
+                                            if (inTouchMode) focusManager.clearFocus() else filterInputFocus.requestFocus()
                                         },
                                         primary = true,
                                         compact = true,

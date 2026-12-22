@@ -427,17 +427,18 @@ fun PrismContentDialog(
     title: String, subtitle: String, onDismiss: () -> Unit, initialFocus: FocusRequester? = null,
     width: Dp = 520.dp, closeFocus: FocusRequester? = null,
     scrollable: Boolean = true,
-    compactForIme: Boolean = false,
+    hasInput: Boolean = false,
+    inputEditing: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalPrismColors.current
     val currentDismiss by rememberUpdatedState(onDismiss)
-    PrismDialog(onDismissRequest = onDismiss, applyEdgeInsets = false) {
+    PrismDialog(onDismissRequest = onDismiss, applyEdgeInsets = false, resizeForImeOnTv = hasInput) {
         ApplyPrismDialogWindow(dimAmount = 0f, blurRadius = 10, allowBlur = true)
         val reveal by rememberPrismDialogReveal()
         val deviceProfile = LocalDeviceProfile.current
         val viewport = LocalPrismViewport.current
-        val layout = resolveDrawerLayout(viewport, liftedForIme = viewport.imeOpen || compactForIme)
+        val layout = resolveDrawerLayout(viewport, liftedForIme = viewport.imeOpen || inputEditing)
         val windowFocused = LocalWindowInfo.current.isWindowFocused
         val inputMode = LocalInputModeManager.current
         val view = androidx.compose.ui.platform.LocalView.current
@@ -490,8 +491,8 @@ fun PrismContentDialog(
                     ),
                 contentAlignment = layout.alignment,
             ) {
-                val imeCramped = (viewport.imeOpen || compactForIme) &&
-                    (maxHeight < 185.dp || (compactForIme && viewport.isShortHeight))
+                val bodyViewport = if (hasInput) viewport.copy(availableHeight = maxHeight) else viewport
+                val imeCramped = hasInput && bodyViewport.shouldCompactForIme(editing = inputEditing)
                 val effectiveOuterVert = if (imeCramped) 4.dp else layout.outerVerticalMargin
                 val targetWidth = if (width <= 520.dp) minOf(width, 432.dp) else minOf(width, 480.dp)
                 val cardMaxHeight = if (layout.isBottomSheet) {
@@ -520,6 +521,7 @@ fun PrismContentDialog(
                     else -> 14.dp
                 }
                 CompositionLocalProvider(
+                    LocalPrismViewport provides bodyViewport,
                     LocalBringIntoViewSpec provides revealSpec,
                     LocalFocusRevealInScroll provides true,
                 ) {

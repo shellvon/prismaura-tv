@@ -104,6 +104,7 @@ internal fun Modifier.prismBottomSheetInset(): Modifier {
 internal fun PrismDialog(
     onDismissRequest: () -> Unit,
     applyEdgeInsets: Boolean = true,
+    resizeForImeOnTv: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val prismDensity = LocalPrismDensity.current
@@ -115,7 +116,7 @@ internal fun PrismDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = isTv,
+            decorFitsSystemWindows = isTv && !resizeForImeOnTv,
         ),
     ) {
         val body: @Composable () -> Unit = {
@@ -151,7 +152,11 @@ internal fun PrismDialog(
             }
             val scrimModifier = Modifier.fillMaxSize()
                 .trackPointerHoverGate()
-                .then(if (applyEdgeInsets && !isTv) Modifier.prismSafeDrawingPadding(includeIme = true) else Modifier)
+                .then(when {
+                    isTv && resizeForImeOnTv -> Modifier.imePadding()
+                    applyEdgeInsets && !isTv -> Modifier.prismSafeDrawingPadding(includeIme = true)
+                    else -> Modifier
+                })
                 .onSizeChanged { size ->
                     if (size.width > 0 && size.height > 0 && size != dialogSafeSizePx) {
                         dialogSafeSizePx = size

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
@@ -121,7 +122,7 @@ internal fun PluginManualConfigDialog(
     val fieldFocuses = remember(plugin.id, entries.size) { List(entries.size) { FocusRequester() } }
     val manualCloseFocus = remember(plugin.id) { FocusRequester() }
     val manualSaveFocus = remember(plugin.id) { FocusRequester() }
-    PrismDialog(onDismissRequest = onDismiss) {
+    PrismDialog(onDismissRequest = onDismiss, resizeForImeOnTv = true) {
         ApplyPrismDialogWindow()
         val reveal by rememberPrismDialogReveal()
         val context = LocalContext.current
@@ -237,12 +238,15 @@ internal fun PluginManualConfigDialog(
         val shortWindow = viewport.isShortHeight
         val compactStage = viewport.isCompactStageHeight
         val compactTitle = viewport.isCompactWidth
-        val hideWideQrForIme = !stackQr && viewport.imeOpen && viewport.availableHeight < 260.dp
+        val compactForIme = viewport.shouldCompactForIme()
+        val expansion = imeFormExpansion(compactForIme)
+        val expandedViewport = viewport.copy(availableHeight = viewport.windowHeight, imeOpen = false)
+        val canToggleQr = deviceProfile.touchFirst && !deviceProfile.isHandset && !compactForIme
         val qrOuterSize = when {
-            !stackQr && shortWindow -> 120.dp
+            !stackQr && expandedViewport.isShortHeight -> 120.dp
             !stackQr && viewport.windowWidth < 700.dp -> 132.dp
             stackQr -> 116.dp
-            compactStage -> 148.dp
+            expandedViewport.isCompactStageHeight -> 148.dp
             else -> 188.dp
         }
         val qrInnerSize = qrOuterSize - 12.dp
@@ -261,7 +265,7 @@ internal fun PluginManualConfigDialog(
                 contentDescription = "手机代填音源配置",
                 showCapsule = !stackQr,
                 statusCapsuleMax = statusCapsuleMax,
-                spacing = if (shortWindow) 6.dp else 8.dp,
+                spacing = if (expandedViewport.isShortHeight) 6.dp else 8.dp,
                 modifier = boxMod,
             )
         }
@@ -277,7 +281,7 @@ internal fun PluginManualConfigDialog(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (deviceProfile.touchFirst && !deviceProfile.isHandset) {
+                    if (canToggleQr) {
                         Spacer(Modifier.width(8.dp))
                         SettingsButton(
                             if (showQr) "收起扫码" else "扫码填写",
@@ -295,13 +299,14 @@ internal fun PluginManualConfigDialog(
                         "取消手动配置",
                         onDismiss,
                         Modifier.focusRequester(manualCloseFocus).focusProperties {
-                            if (deviceProfile.touchFirst && !deviceProfile.isHandset) left = qrToggleFocus
+                            if (canToggleQr) left = qrToggleFocus
                             down = fieldFocuses.firstOrNull() ?: manualSaveFocus
                         },
                     )
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(top = if (compactTitle || shortWindow) 3.dp else 6.dp),
+                    Modifier.imeAccessory(if (formSubmitted) 1f else expansion)
+                        .fillMaxWidth().padding(top = if (compactTitle || shortWindow) 3.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -312,10 +317,10 @@ internal fun PluginManualConfigDialog(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (!inTouchMode && !stackQr && !compactTitle) {
-                        Text("确定键开始输入，方向键离开", color = c.muted, fontSize = 11.sp, maxLines = 1)
-                    } else if ((!showQr || hideWideQrForIme) && formSubmitted) {
+                    if ((!showQr || compactForIme) && formSubmitted) {
                         Text("已回填配置 · 请保存", color = c.accent, fontSize = 11.sp, maxLines = 1)
+                    } else if (!inTouchMode && !stackQr && !compactTitle) {
+                        Text("确定键开始输入，方向键离开", color = c.muted, fontSize = 11.sp, maxLines = 1)
                     }
                 }
             }
@@ -326,8 +331,9 @@ internal fun PluginManualConfigDialog(
         var focusedFieldIndex by remember(entries.size) { mutableIntStateOf(-1) }
         val fieldBringIntoView = remember(entries.size) { List(entries.size) { BringIntoViewRequester() } }
         val imeBottom = WindowInsets.ime.getBottom(density)
-        LaunchedEffect(imeBottom, viewport.imeOpen, focusedFieldIndex) {
-            if ((imeBottom > 0 || viewport.imeOpen) && focusedFieldIndex in fieldBringIntoView.indices) {
+        val qrAboveForm = stackQr && showQr && expansion == 1f
+        LaunchedEffect(imeBottom, viewport.imeOpen, focusedFieldIndex, qrAboveForm) {
+            if ((imeBottom > 0 || viewport.imeOpen || qrAboveForm) && focusedFieldIndex in fieldBringIntoView.indices) {
                 withFrameNanos { }
                 runCatching { fieldBringIntoView[focusedFieldIndex].bringIntoView() }
             }
@@ -347,7 +353,10 @@ internal fun PluginManualConfigDialog(
                         modifier = Modifier
                             .padding(vertical = 2.dp)
                             .bringIntoViewRequester(fieldBringIntoView[position])
-                            .onFocusChanged { if (it.hasFocus) focusedFieldIndex = position }
+                            .onFocusChanged {
+                                if (it.hasFocus) focusedFieldIndex = position
+                                else if (focusedFieldIndex == position) focusedFieldIndex = -1
+                            }
                             .revealRow(),
                     ) {
                         Row(
@@ -466,9 +475,8 @@ internal fun PluginManualConfigDialog(
                         .padding(16.dp),
                 ) {
                     titleBar()
-                    Spacer(Modifier.height(10.dp))
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.imeAccessory(expansion).fillMaxWidth().padding(top = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -503,17 +511,15 @@ internal fun PluginManualConfigDialog(
                 Row(
                     Modifier.padding(horizontal = 16.dp)
                         .widthIn(max = 940.dp)
-                        .fillMaxWidth(if (shortWindow) 1f else .92f)
+                        .fillMaxWidth(if (expandedViewport.isShortHeight) 1f else .92f)
                         .heightIn(max = maxDialogHeight)
                         .prismDialogMotion(reveal)
                         .prismOpticalSurface(dialogShape, c, isDialog = true)
-                        .padding(if (compactStage) 16.dp else 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 16.dp else 24.dp),
+                        .padding(lerp(16.dp, if (expandedViewport.isCompactStageHeight) 16.dp else 24.dp, expansion)),
+                    horizontalArrangement = Arrangement.spacedBy((if (expandedViewport.isShortHeight) 16.dp else 24.dp) * expansion),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!hideWideQrForIme) {
-                        qrBox(Modifier.widthIn(max = statusCapsuleMax))
-                    }
+                    qrBox(Modifier.imeAccessory(expansion, sidePanel = true).widthIn(max = statusCapsuleMax))
                     Column(
                         Modifier.weight(1f)
                             .viewportScrollFade(wideFormScroll)

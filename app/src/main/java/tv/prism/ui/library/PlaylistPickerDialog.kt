@@ -229,7 +229,7 @@ internal fun MainActivity.PlaylistPickerPanel(
         val availHeight = (maxHeight - tvImeBottomDp).coerceAtLeast(140.dp)
         val hasMeasuredIme = imeVisible || tvImeBottomDp > 0.dp
         val compactChrome = viewport.isShortHeight ||
-            availHeight < 268.dp ||
+            viewport.shouldCompactForIme(availHeight, editing = lifted) ||
             (lifted && !hasMeasuredIme && maxHeight < 500.dp)
         val compactWidth = viewport.isCompactWidth
         val topPad = when {
@@ -599,7 +599,7 @@ internal fun MainActivity.RenamePlaylistPanel(
         val availHeight = (maxHeight - tvImeBottomDp).coerceAtLeast(140.dp)
         val hasMeasuredIme = imeVisible || tvImeBottomDp > 0.dp
         val compactChrome = viewport.isShortHeight ||
-            availHeight < 268.dp ||
+            viewport.shouldCompactForIme(availHeight, editing = lifted) ||
             (lifted && !hasMeasuredIme && maxHeight < 500.dp)
         val compactWidth = viewport.isCompactWidth
         val topPad = when {

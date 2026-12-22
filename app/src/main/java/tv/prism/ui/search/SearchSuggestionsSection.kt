@@ -97,6 +97,7 @@ internal fun ColumnScope.SearchSuggestionsSection(
     onSelectSuggestion: (SearchSuggestion) -> Unit,
     onClearHistory: (String) -> Unit,
     shortViewport: Boolean = false,
+    compactForIme: Boolean = false,
     filtersHeader: (@Composable () -> Unit)? = null,
     hotSuggestions: List<SearchSuggestion> = availableSuggestions.filter { it.badge == "热搜" },
     localRecentSongs: List<Song> = emptyList(),
@@ -167,44 +168,46 @@ internal fun ColumnScope.SearchSuggestionsSection(
                         )
                     }
                     .focusGroup()
-                    .padding(bottom = if (shortViewport) 4.dp else 10.dp)
+                    .padding(bottom = if (compactForIme) 0.dp else if (shortViewport) 4.dp else 10.dp)
                     .viewportScrollFade(suggestionsScroll)
                     .verticalScroll(suggestionsScroll)
                     .padding(bottom = suggestionsBottomPad),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 filtersHeader?.invoke()
-                Spacer(Modifier.height(if (shortViewport) 4.dp else 10.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "搜索联想",
-                        color = c.foreground,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!inTouchMode && suggestionRows.isNotEmpty()) {
+                if (!compactForIme) {
+                    Spacer(Modifier.height(if (shortViewport) 4.dp else 10.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = "确定即搜索",
-                            color = c.muted,
-                            fontSize = 11.5.sp,
+                            text = "搜索联想",
+                            color = c.foreground,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (!inTouchMode && suggestionRows.isNotEmpty()) {
+                            Text(
+                                text = "确定即搜索",
+                                color = c.muted,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                            )
+                        }
                     }
+                    Spacer(Modifier.height(4.dp))
                 }
-                Spacer(Modifier.height(4.dp))
                 if (suggestionRows.isEmpty()) {
                     Text(
                         text = emptyDraftHint,
                         color = c.muted,
                         fontSize = 12.5.sp,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = if (compactForIme) 0.dp else 6.dp),
                     )
                 } else if (rowCols > 1) {
                     val chunkedRows = suggestionRows.chunked(rowCols)

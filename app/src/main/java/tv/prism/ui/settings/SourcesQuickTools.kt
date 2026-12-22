@@ -83,7 +83,6 @@ import tv.prism.ui.widgets.isMonoPalette
 import tv.prism.ui.widgets.keepFocusVisible
 import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.requestAfterScroll
-import tv.prism.ui.widgets.requestIfAttached
 import tv.prism.ui.widgets.rowFocus
 import tv.prism.ui.widgets.tvClickable
 import tv.prism.ui.widgets.viewportScrollFade
@@ -117,14 +116,10 @@ internal fun SourcesQuickFindDialog(
     onDismiss: () -> Unit,
 ) {
     val c = LocalPrismColors.current
-    val viewport = LocalPrismViewport.current
-    val compact = viewport.isCompactWidth || viewport.isShortHeight
     val scope = rememberCoroutineScope()
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var focusResults by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var inputEditing by remember { mutableStateOf(false) }
-    val imeSoloMode = (viewport.imeOpen || inputEditing) && viewport.isShortHeight
     val inputFocus = remember { FocusRequester() }
     val firstRowAnchor = remember { FocusAnchor() }
     val closeFocus = remember { FocusRequester() }
@@ -189,8 +184,22 @@ internal fun SourcesQuickFindDialog(
         width = 580.dp,
         closeFocus = closeFocus,
         scrollable = false,
-        compactForIme = imeSoloMode,
+        hasInput = true,
+        inputEditing = inputEditing,
     ) {
+        val viewport = LocalPrismViewport.current
+        val compact = viewport.isCompactWidth || viewport.isShortHeight
+        val imeSoloMode = viewport.shouldCompactForIme(editing = inputEditing)
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        val inTouchMode = rememberInTouchMode()
+        LaunchedEffect(focusResults, imeSoloMode) {
+            if (!focusResults || imeSoloMode) return@LaunchedEffect
+            if (entries.isNotEmpty()) {
+                firstRowAnchor.requester.requestAfterScroll { listState.scrollToItem(0) }
+            }
+            focusResults = false
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -229,11 +238,7 @@ internal fun SourcesQuickFindDialog(
                     if (first is QuickFindEntry.PluginMatch && entries.size == 1) {
                         onJumpToPlugin(first.plugin.id)
                     } else if (entries.isNotEmpty()) {
-                        if (!firstRowAnchor.requestIfAttached()) {
-                            scope.launch {
-                                firstRowAnchor.requester.requestAfterScroll { listState.scrollToItem(0) }
-                            }
-                        }
+                        focusResults = true
                     }
                 },
             )
@@ -243,7 +248,7 @@ internal fun SourcesQuickFindDialog(
                     onClick = {
                         inputEditing = false
                         keyboard?.hide()
-                        focusManager.clearFocus()
+                        if (inTouchMode) focusManager.clearFocus() else inputFocus.requestFocus()
                     },
                     primary = true,
                     compact = true,

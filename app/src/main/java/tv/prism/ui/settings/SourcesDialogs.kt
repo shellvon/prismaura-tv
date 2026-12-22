@@ -1,6 +1,7 @@
 package tv.prism.ui.settings
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -39,7 +40,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -51,9 +51,13 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -64,8 +68,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -98,6 +105,30 @@ import tv.prism.ui.widgets.rememberEdgeBringIntoViewSpec
 import tv.prism.ui.widgets.rememberPrismDialogReveal
 import tv.prism.ui.widgets.viewportScrollFade
 
+/** One reversible transition for the form, its helper text and the optional phone QR. */
+@Composable
+internal fun imeFormExpansion(compact: Boolean): Float {
+    val target = if (compact) 0f else 1f
+    if (!LocalAuraMotion.current) return target
+    return animateFloatAsState(target, tween(200), label = "IME form expansion").value
+}
+
+// Keep the QR composed so restoring the form doesn't replay the scan entrance animation.
+internal fun Modifier.imeAccessory(expansion: Float, sidePanel: Boolean = false) = layout { child, constraints ->
+    if (expansion == 0f) return@layout layout(0, 0) {}
+    val panel = child.measure(constraints)
+    val width = if (sidePanel) (panel.width * expansion).roundToInt() else panel.width
+    val height = (panel.height * expansion).roundToInt()
+    layout(width, height) {
+        if (expansion == 1f) panel.placeRelative(0, 0)
+        else panel.placeRelativeWithLayer((width - panel.width) / 2, (height - panel.height) / 2) {
+            alpha = expansion
+            scaleX = expansion
+            scaleY = expansion
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun SourceAddDialog(
@@ -112,7 +143,7 @@ internal fun SourceAddDialog(
     onSubmitAdd: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    PrismDialog(onDismissRequest = onDismiss) {
+    PrismDialog(onDismissRequest = onDismiss, resizeForImeOnTv = true) {
         ApplyPrismDialogWindow()
         val c = LocalPrismColors.current
         val reveal by rememberPrismDialogReveal()
@@ -124,7 +155,8 @@ internal fun SourceAddDialog(
         val latestInTouchMode by rememberUpdatedState(inTouchMode)
         val latestAddress by rememberUpdatedState(address)
         val density = LocalDensity.current
-        val scope = rememberCoroutineScope()
+        val keyboard = LocalSoftwareKeyboardController.current
+        var pendingAddFocus by remember { mutableStateOf(false) }
         var qrAttempt by remember { mutableIntStateOf(0) }
         var inlineUrl by remember { mutableStateOf<String?>(null) }
         var inlineError by remember { mutableStateOf("") }
@@ -162,12 +194,7 @@ internal fun SourceAddDialog(
                         formSubmitted = true
                         onEditAddress(extracted)
                         onClearAddressError()
-                        if (!latestInTouchMode) {
-                            scope.launch {
-                                repeat(2) { withFrameNanos { } }
-                                runCatching { addFocus.requestFocus() }
-                            }
-                        }
+                        if (!latestInTouchMode) pendingAddFocus = true
                     }
                 }
             }.onFailure {
@@ -232,21 +259,38 @@ internal fun SourceAddDialog(
             mutableStateOf(!dialogProfile.touchFirst)
         }
 
-        val stackQr = viewport.windowWidth < 500.dp || viewport.isPortrait
         val shortWindow = viewport.isShortHeight
+        val imeBottom = WindowInsets.ime.getBottom(density)
+        val imeOpen = imeBottom > 0 || viewport.imeOpen
+        val expansion = imeFormExpansion(viewport.shouldCompactForIme())
+        val qrExpansion = if (showQr) expansion else 0f
+        val expandedViewport = viewport.copy(availableHeight = viewport.windowHeight, imeOpen = false)
+        // Request the final button after the IME has finished moving the form.
+        LaunchedEffect(pendingAddFocus, imeOpen, windowFocused) {
+            if (!pendingAddFocus || !windowFocused) return@LaunchedEffect
+            if (imeOpen) {
+                keyboard?.hide()
+                return@LaunchedEffect
+            }
+            withFrameNanos { }
+            addFocus.requestFocus()
+            pendingAddFocus = false
+        }
+        val stackQr = viewport.windowWidth < 500.dp || viewport.isPortrait
         val qrImageSize = when {
-            !stackQr && shortWindow -> 112.dp
+            !stackQr && expandedViewport.isShortHeight -> 112.dp
             !stackQr && viewport.windowWidth < 700.dp -> 136.dp
-            stackQr -> if (shortWindow) 116.dp else 152.dp
+            stackQr -> if (expandedViewport.isShortHeight) 116.dp else 152.dp
             else -> 184.dp
         }
         val qrOuterSize = qrImageSize + 12.dp
 
         val inputSubmitBringIntoView = remember { BringIntoViewRequester() }
         var inputFocused by remember { mutableStateOf(false) }
-        val imeBottom = WindowInsets.ime.getBottom(density)
-        LaunchedEffect(imeBottom, viewport.imeOpen, inputFocused) {
-            if ((imeBottom > 0 || viewport.imeOpen) && inputFocused) {
+        // Reveal the field again once a stacked QR has returned to its full height.
+        val qrAboveForm = stackQr && qrExpansion == 1f
+        LaunchedEffect(imeBottom, imeOpen, inputFocused, qrAboveForm) {
+            if (inputFocused && (imeOpen || qrAboveForm)) {
                 withFrameNanos { }
                 runCatching { inputSubmitBringIntoView.bringIntoView() }
             }
@@ -265,64 +309,91 @@ internal fun SourceAddDialog(
                 contentDescription = "手机代填音源地址",
                 showCapsule = true,
                 statusCapsuleMax = statusCapsuleMax,
-                spacing = if (shortWindow) 6.dp else 10.dp,
-                modifier = panelMod,
+                spacing = if (expandedViewport.isShortHeight) 6.dp else 10.dp,
+                modifier = Modifier.imeAccessory(qrExpansion, sidePanel = !stackQr).then(panelMod),
             )
         }
 
         val formPanel = @Composable { formMod: Modifier ->
-            Column(
-                formMod,
-                verticalArrangement = Arrangement.spacedBy(if (shortWindow) 10.dp else 14.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+            Column(formMod) {
+                val headingGap = if (expandedViewport.isShortHeight) 10.dp else 14.dp
+                Column(
+                    Modifier.imeAccessory(expansion).padding(bottom = headingGap),
+                    verticalArrangement = Arrangement.spacedBy(headingGap),
                 ) {
-                    Text(
-                        "添加音源",
-                        color = c.foreground,
-                        fontSize = if (viewport.isCompactWidth || shortWindow) 18.sp else 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (dialogProfile.touchFirst && !dialogProfile.isHandset) {
-                        Spacer(Modifier.width(8.dp))
-                        SettingsButton(
-                            if (showQr) "收起扫码" else "扫码填写",
-                            { showQr = !showQr },
-                            icon = "qr",
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "添加音源",
+                            color = c.foreground,
+                            fontSize = if (viewport.isCompactWidth || expandedViewport.isShortHeight) 18.sp else 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        if (dialogProfile.touchFirst && !dialogProfile.isHandset) {
+                            Spacer(Modifier.width(8.dp))
+                            SettingsButton(
+                                if (showQr) "收起扫码" else "扫码填写",
+                                { showQr = !showQr },
+                                icon = "qr",
+                            )
+                        }
                     }
+                    Text(
+                        when {
+                            dialogProfile.isHandset -> "直接在此输入或粘贴插件（.js）或订阅（.json）地址。"
+                            !showQr -> "直接在此输入或粘贴插件（.js）或订阅（.json）地址；也可点右上角用手机扫码代填。"
+                            else -> "同一 Wi-Fi 下用手机扫${if (stackQr) "上方" else "左侧"}二维码粘贴插件或订阅地址，提交后自动回填；也可直接在此输入。"
+                        },
+                        color = c.muted,
+                        fontSize = if (expandedViewport.isShortHeight) 12.sp else 13.sp,
+                        lineHeight = if (expandedViewport.isShortHeight) 17.sp else 19.sp,
+                    )
                 }
-                Text(
-                    when {
-                        dialogProfile.isHandset -> "直接在此输入或粘贴插件（.js）或订阅（.json）地址。"
-                        !showQr -> "直接在此输入或粘贴插件（.js）或订阅（.json）地址；也可点右上角用手机扫码代填。"
-                        else -> "同一 Wi-Fi 下用手机扫${if (stackQr) "上方" else "左侧"}二维码粘贴插件或订阅地址，提交后自动回填；也可直接在此输入。"
-                    },
-                    color = c.muted,
-                    fontSize = if (shortWindow) 12.sp else 13.sp,
-                    lineHeight = if (shortWindow) 17.sp else 19.sp,
-                )
                 Column(
                     Modifier.fillMaxWidth().bringIntoViewRequester(inputSubmitBringIntoView),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 10.dp else 12.dp),
                 ) {
-                    Input(
-                        address,
-                        onEditAddress,
-                        "插件 .js 或订阅 .json 地址",
-                        Modifier.fillMaxWidth()
-                            .focusRequester(addressFocus)
-                            .onFocusChanged { inputFocused = it.hasFocus }
-                            .focusProperties { down = addFocus },
-                        keyboardType = KeyboardType.Uri,
-                        manualKeyboard = true,
-                        onSubmit = { runCatching { addFocus.requestFocus() } },
-                    )
+                    AddressInputAndActions(
+                        inline = if (viewport.isTightBody) 0f else 1f - expansion,
+                        gap = if (expandedViewport.isShortHeight) 10.dp else 12.dp,
+                    ) {
+                        Input(
+                            address,
+                            onEditAddress,
+                            "插件 .js 或订阅 .json 地址",
+                            Modifier.fillMaxWidth()
+                                .focusRequester(addressFocus)
+                                .onFocusChanged { inputFocused = it.hasFocus }
+                                .focusProperties { down = addFocus },
+                            keyboardType = KeyboardType.Uri,
+                            manualKeyboard = true,
+                            onSubmit = { pendingAddFocus = true },
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PrismAction(
+                                if (addProgress.isNotBlank()) "添加中…" else if (addressError.isNotBlank()) "重试添加" else "添加",
+                                onSubmitAdd,
+                                Modifier.focusRequester(addFocus).focusProperties { up = addressFocus; right = cancelFocus },
+                                primary = true,
+                                icon = "plus",
+                                compact = shortWindow || viewport.isCompactWidth,
+                            )
+                            PrismAction(
+                                "取消",
+                                onDismiss,
+                                Modifier.focusRequester(cancelFocus).focusProperties { up = addressFocus; left = addFocus },
+                                compact = shortWindow || viewport.isCompactWidth,
+                            )
+                        }
+                    }
                     if (addProgress.isNotBlank()) Text(addProgress, color = c.muted, fontSize = 12.sp, maxLines = 2)
                     if (addressError.isNotBlank()) {
                         Text(
@@ -334,33 +405,19 @@ internal fun SourceAddDialog(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PrismAction(
-                            if (addProgress.isNotBlank()) "添加中…" else if (addressError.isNotBlank()) "重试添加" else "添加",
-                            onSubmitAdd,
-                            Modifier.focusRequester(addFocus).focusProperties { up = addressFocus; right = cancelFocus },
-                            primary = true,
-                            icon = "plus",
-                            compact = shortWindow || viewport.isCompactWidth,
-                        )
-                        PrismAction(
-                            "取消",
-                            onDismiss,
-                            Modifier.focusRequester(cancelFocus).focusProperties { up = addressFocus; left = addFocus },
-                            compact = shortWindow || viewport.isCompactWidth,
-                        )
-                    }
                 }
             }
         }
 
         val dialogScroll = rememberScrollState()
-        val dialogPad = if (shortWindow || viewport.isCompactWidth) 18.dp else 24.dp
+        val expandedPad = when {
+            expandedViewport.isShortHeight || viewport.isCompactWidth -> 18.dp
+            showQr && !stackQr -> 26.dp
+            else -> 24.dp
+        }
+        val dialogPad = lerp(18.dp, expandedPad, expansion)
         val dialogModifier = Modifier.padding(horizontal = 16.dp)
-            .widthIn(max = if (!showQr) 560.dp else if (stackQr) 620.dp else 740.dp)
+            .widthIn(max = lerp(560.dp, if (stackQr) 620.dp else 740.dp, qrExpansion))
             .fillMaxWidth()
             .heightIn(max = (viewport.availableHeight - 16.dp).coerceAtLeast(112.dp))
             .prismDialogMotion(reveal)
@@ -371,28 +428,53 @@ internal fun SourceAddDialog(
             LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
             LocalFocusRevealInScroll provides true,
         ) {
-            if (!showQr) {
-                Column(dialogModifier.padding(dialogPad)) {
-                    formPanel(Modifier.fillMaxWidth())
-                }
-            } else if (stackQr) {
+            // Keep the input in the same parent when the IME hides the QR panel.
+            if (stackQr) {
                 Column(
                     dialogModifier.padding(dialogPad),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp * qrExpansion),
                 ) {
-                    qrPanel(Modifier.fillMaxWidth())
+                    if (showQr) qrPanel(Modifier.fillMaxWidth())
                     formPanel(Modifier.fillMaxWidth())
                 }
             } else {
                 Row(
-                    dialogModifier.padding(if (shortWindow) 18.dp else 26.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 18.dp else 26.dp),
+                    dialogModifier.padding(dialogPad),
+                    horizontalArrangement = Arrangement.spacedBy(dialogPad * qrExpansion),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    qrPanel(Modifier.widthIn(max = statusCapsuleMax))
+                    if (showQr) qrPanel(Modifier.widthIn(max = statusCapsuleMax))
                     formPanel(Modifier.weight(1f))
                 }
+            }
+        }
+    }
+}
+
+// Measure both controls once. Changing their parent when the IME moves would drop remote focus.
+@Composable
+private fun AddressInputAndActions(inline: Float, gap: Dp, content: @Composable () -> Unit) {
+    Layout(content = content) { (field, actions), constraints ->
+        val width = constraints.maxWidth
+        val buttons = actions.measure(constraints.copy(minWidth = 0))
+        val reserve = ((buttons.width + 8.dp.roundToPx()) * inline).roundToInt()
+        val input = field.measure(constraints.copy(minWidth = 0, maxWidth = (width - reserve).coerceAtLeast(0)))
+        val rowHeight = maxOf(input.height, buttons.height)
+        val below = input.height + gap.roundToPx()
+        val height = rowHeight + ((below + buttons.height - rowHeight) * (1f - inline)).roundToInt()
+        layout(width, height) {
+            input.placeRelative(0, ((rowHeight - input.height) * inline / 2).roundToInt())
+            // Fade through at the midpoint instead of sliding buttons over the text field.
+            val beside = inline >= .5f
+            val x = if (beside) width - buttons.width else 0
+            val y = if (beside) (rowHeight - buttons.height) / 2 else below
+            if (inline == 0f || inline == 1f) buttons.placeRelative(x, y)
+            else buttons.placeRelativeWithLayer(x, y) {
+                alpha = abs(2f * inline - 1f)
+                transformOrigin = if (beside) TransformOrigin(1f, .5f) else TransformOrigin(0f, 0f)
+                scaleX = if (beside) inline else 1f - inline
+                scaleY = scaleX
             }
         }
     }

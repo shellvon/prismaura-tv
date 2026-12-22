@@ -104,7 +104,7 @@ internal fun LyricSearchDialog(lookup: LyricSearch, onDismiss: () -> Unit, onApp
         }
     }
 
-    PrismContentDialog("搜索歌词", message, onDismiss, initialFocus = searchFocus) {
+    PrismContentDialog("搜索歌词", message, onDismiss, initialFocus = searchFocus, hasInput = true) {
         val viewport = LocalPrismViewport.current
         val compact = viewport.isCompactWidth || viewport.isCompactStageHeight
         val row = Modifier.fillMaxWidth().keepFocusVisible()
@@ -157,6 +157,9 @@ internal fun LyricSearchDialog(lookup: LyricSearch, onDismiss: () -> Unit, onApp
             compact = compact,
             enabled = !busy && query.isNotBlank(),
         )
+        if (viewport.shouldCompactForIme()) {
+            Text(message, color = c.muted, fontSize = 12.sp)
+        }
         LaunchedEffect(page) {
             val result = page ?: return@LaunchedEffect
             if (inTouchMode || choosing) return@LaunchedEffect
