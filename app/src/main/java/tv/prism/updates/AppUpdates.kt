@@ -46,6 +46,7 @@ internal data class AppUpdateState(
     val downloadSource: String? = null,
     val remind: Boolean = true, val downloadFailed: Boolean = false,
     val bothSourcesFailed: Boolean = false,
+    val upToDate: Boolean = false,
 ) {
     val busy get() = downloading || (checking && ready == null)
     val newerAvailable get() = ready != null && release != null && ready.tag != release.tag
@@ -137,6 +138,7 @@ internal class AppUpdates(
         }
         return AppUpdateState(
             release = release,
+            upToDate = release == null,
             message = when {
                 release == null -> "当前已是最新版本"
                 local == null -> "发现新版本 ${release.tag}"
@@ -165,7 +167,7 @@ internal class AppUpdates(
             return@withLock
         }
         prefs.edit().putLong("attempt", now).apply()
-        mutable.value = known.copy(checking = true, message = if (local != null) known.message else "正在检查更新…")
+        mutable.value = known.copy(checking = true, upToDate = false, message = if (local != null) known.message else "正在检查更新…")
         try {
             var metadataUrl = githubMetadata
             var source = "GitHub"

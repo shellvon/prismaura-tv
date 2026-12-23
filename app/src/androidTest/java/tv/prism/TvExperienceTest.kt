@@ -109,9 +109,7 @@ class TvExperienceTest {
             ActiveQueue.failureDetail = ""
             ActiveQueue.phase = PlaybackPhase.Connecting
             ActiveQueue.radioRecent = emptyList()
-            ActiveQueue.listenKey = ""
-            ActiveQueue.listenMs = 0L
-            ActiveQueue.listenCounted = false
+            ActiveQueue.listen = null
         }
     }
 
@@ -580,6 +578,87 @@ class TvExperienceTest {
             label("手机代填音源地址")
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun failedListenWritesRetryWithoutRecountingAfterQueueEdits() = runBlocking<Unit> {
+        val activity = start()
+        await("controller connected") { activity.controller?.takeIf { activity.appReady } }
+        val song = Song("fixture", JSONObject().put("id", "retry"))
+        val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+            File(isolatedStorageDir, "music-library.db").path, null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
+        )
+        db.use {
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                var item = ActiveQueue.attempt.begin(androidx.media3.common.MediaItem.EMPTY)
+                var playing = true
+                val player = object : androidx.media3.common.ForwardingPlayer(checkNotNull(activity.controller)) {
+                    override fun isPlaying() = playing
+                    override fun getCurrentMediaItem() = item
+                }
+                try {
+                    ActiveQueue.replace(listOf(song, song), 1, radioMode = false, shuffle = false)
+                    activity.queueIndex = 1
+                    activity.loadedKey = song.key
+                    activity.syncListening(player)
+                    val listen = checkNotNull(ActiveQueue.listen)
+                    listen.startedAt = android.os.SystemClock.elapsedRealtime() - 20_000L
+                    playing = false
+                    activity.syncListening(player)
+                    assertTrue(listen.playedMs >= 20_000L)
+                    assertTrue(listen.startedAt == null && activity.listenDeadline == null)
+                    assertTrue(activity.library.state.value.recent.isEmpty())
+
+                    // Replacing the stream keeps the original queue item and the 20 seconds already heard.
+                    item = ActiveQueue.attempt.begin(androidx.media3.common.MediaItem.EMPTY)
+                    playing = true
+                    activity.syncListening(player)
+                    assertTrue(ActiveQueue.listen === listen)
+                    ActiveQueue.continueAsRadio(emptyList())
+                    activity.syncListening(player)
+                    assertTrue(ActiveQueue.listen === listen)
+                    assertTrue(activity.library.state.value.listens.isEmpty())
+
+                    db.execSQL("CREATE TRIGGER fail_write BEFORE INSERT ON tracks BEGIN SELECT RAISE(ABORT, 'fixture failure'); END")
+                    listen.startedAt = android.os.SystemClock.elapsedRealtime() - 10_000L
+                    activity.pauseListening()
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        while (!activity.status.contains("fixture failure")) delay(50)
+                    }
+                    assertTrue(activity.library.state.value.recent.isEmpty())
+                    assertTrue(activity.library.state.value.listens.isEmpty())
+                    db.execSQL("DROP TRIGGER fail_write")
+                    kotlinx.coroutines.withTimeout(8_000) {
+                        while (activity.library.state.value.listens.isEmpty()) delay(50)
+                    }
+                    assertEquals(song.key, activity.library.state.value.recent.single().key)
+                    activity.library.removeRecent(song)
+                    activity.syncListening(player)
+                    activity.pauseListening(finished = true)
+                    assertTrue(activity.library.state.value.recent.isEmpty())
+                    assertEquals(1, activity.library.state.value.listens.single().days.values.sum())
+
+                    // A new play of the same song gets its own deadline, without another player event.
+                    activity.syncListening(player)
+                    val replay = checkNotNull(ActiveQueue.listen)
+                    assertTrue(replay !== listen)
+                    activity.pauseListening()
+                    replay.playedMs = 29_900L
+                    activity.syncListening(player)
+                    kotlinx.coroutines.withTimeout(3_000) {
+                        while (activity.library.state.value.recent.isEmpty()) delay(30)
+                    }
+                    assertEquals(2, activity.library.state.value.listens.single().days.values.sum())
+                } finally {
+                    activity.pauseListening(finished = true)
+                    ActiveQueue.attempt.clear()
+                    activity.loadedKey = ""
+                    activity.queue = emptyList()
+                    activity.queueIndex = -1
+                }
+            }
         }
     }
 
@@ -3237,6 +3316,10 @@ class TvExperienceTest {
             ),
             message = "发现新版本 v0.11.0",
         )
+        val live = androidx.compose.runtime.mutableStateOf(state)
+        val local = state.release!!.copy(tag = "v0.17.0")
+        val remote = local.copy(tag = "v0.18.0")
+        val action = java.util.concurrent.atomic.AtomicReference("")
         val activity = start()
         try {
             instrumentation.runOnMainSync {
@@ -3245,11 +3328,11 @@ class TvExperienceTest {
                     CompositionLocalProvider(LocalAuraMotion provides false) {
                         Box(Modifier.fillMaxSize().background(colors.background)) {
                             tv.prism.ui.widgets.AppUpdateDialog(
-                                state = state,
+                                state = live.value, hasMirror = true,
                                 fallbackPage = "https://example.test/releases/latest",
                                 onCheck = {},
-                                onDownload = {},
-                                onInstall = {},
+                                onDownload = { action.set("download-$it") },
+                                onInstall = { action.set("install") },
                                 onCancel = {},
                                 onSkip = {},
                                 onDismiss = {},
@@ -3258,25 +3341,86 @@ class TvExperienceTest {
                     }
                 }
             }
+            suspend fun press(key: Int) {
+                instrumentation.sendKeyDownUpSync(key)
+                delay(250)
+            }
+            suspend fun update(next: tv.prism.updates.AppUpdateState) {
+                instrumentation.runOnMainSync { live.value = next }
+                delay(120)
+            }
+
             label("下载更新", focused = true)
-            await("structured notes visible") {
+            await("structured release notes visible") {
                 true.takeIf { nodes().any { it.text?.toString() == "重要提示" } }
             }
-            val texts = nodes().mapNotNull { it.text?.toString() }
-            assertTrue("Expected Chinese alert badge", texts.any { it == "重要提示" })
-            assertTrue("Expected section heading", texts.any { it == "账号云端与个性化推荐" })
-            assertTrue("Expected no raw [!IMPORTANT] tag", texts.none { it.contains("[!IMPORTANT]") })
-            assertTrue("Expected no raw blockquote prefix", texts.none { it.trimStart().startsWith(">") })
+            val noteTexts = nodes().mapNotNull { it.text?.toString() }
+            assertTrue("Expected alert badge", noteTexts.contains("重要提示"))
+            assertTrue("Expected section heading", noteTexts.contains("账号云端与个性化推荐"))
+            assertTrue("Expected no raw alert tag", noteTexts.none { it.contains("[!IMPORTANT]") })
+            assertTrue("Expected no raw blockquote prefix", noteTexts.none { it.trimStart().startsWith(">") })
 
             val captureName = InstrumentationRegistry.getArguments().getString("captureUpdatePreview")
             if (!captureName.isNullOrBlank()) {
                 delay(300)
-                val bmp = instrumentation.uiAutomation.takeScreenshot()
-                if (bmp != null) {
-                    val out = File(context.cacheDir, File(captureName).name)
-                    out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                val bitmap = instrumentation.uiAutomation.takeScreenshot()
+                if (bitmap != null) {
+                    val output = File(context.cacheDir, File(captureName).name)
+                    output.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                 }
             }
+
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("稍后", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("更多", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("从备用站下载", focused = true)
+            press(KeyEvent.KEYCODE_BACK)
+            label("更多", focused = true)
+
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("从备用站下载", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("手机下载", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            label("返回更新说明", focused = true)
+            press(KeyEvent.KEYCODE_BACK)
+            label("更多", focused = true)
+
+            update(state.copy(ready = local, release = local, checking = true))
+            label("安装 v0.17.0", focused = true)
+            update(state.copy(ready = local, release = remote, message = "本地已有 v0.17.0，可直接安装"))
+            label("下载新版")
+            label("安装 v0.17.0", focused = true)
+            assertTrue("Expected at most three primary actions",
+                nodes().count {
+                    (it.text ?: it.contentDescription)?.toString() in setOf("安装 v0.17.0", "下载新版", "更多")
+                } <= 3)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals("Expected install action for the cached version", "install", action.get())
+
+            update(state.copy(
+                downloadFailed = true,
+                bothSourcesFailed = true,
+                message = "两个下载源均失败\nGitHub：网络超时 · 备用站：连接中断",
+            ))
+            label("重试下载", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            label("从备用站下载", focused = true)
+            update(state.copy(ready = local, release = remote))
+            label("下载新版", focused = true)
+            update(state.copy(downloadFailed = true))
+            label("从备用站下载", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            assertEquals("Expected explicit mirror fallback", "download-true", action.get())
+
+            update(tv.prism.updates.AppUpdateState(upToDate = true, message = "当前已是最新版本"))
+            label("知道了", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            label("关闭", focused = true)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            label("知道了", focused = true)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

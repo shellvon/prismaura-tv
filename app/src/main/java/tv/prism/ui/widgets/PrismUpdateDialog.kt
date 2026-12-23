@@ -1,8 +1,10 @@
 package tv.prism.ui.widgets
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +24,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +70,7 @@ import tv.prism.ui.shouldSuppressAutoFocus
 import tv.prism.updates.AppUpdateState
 
 /** Remote-friendly release notes; downloaded content is never rendered as active HTML. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AppUpdateDialog(
     state: AppUpdateState,
@@ -83,7 +87,15 @@ internal fun AppUpdateDialog(
     val focus = remember { FocusRequester() }
     val notesFocus = remember { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
+    val secondaryFocus = remember { FocusRequester() }
+    val moreFocus = remember { FocusRequester() }
+    var menuOpen by remember { mutableStateOf(false) }
+    var pendingFocus by remember { mutableStateOf<FocusRequester?>(focus) }
     var showQr by remember { mutableStateOf(false) }
+    fun closeQr() {
+        showQr = false
+        pendingFocus = moreFocus
+    }
     val release = state.release
     val scroll = rememberScrollState()
     val qrScroll = rememberScrollState()
@@ -91,7 +103,7 @@ internal fun AppUpdateDialog(
     val toNotes = Modifier.focusProperties { up = if (release != null) notesFocus else closeFocus }
     PrismDialog(
         onDismissRequest = {
-            if (showQr) showQr = false else {
+            if (showQr) closeQr() else {
                 if (state.busy) onCancel()
                 onDismiss()
             }
@@ -101,41 +113,72 @@ internal fun AppUpdateDialog(
         val reveal = rememberPrismDialogReveal()
         val deviceProfile = LocalDeviceProfile.current
         val viewport = LocalPrismViewport.current
-        val inputMode = LocalInputModeManager.current
-        val view = LocalView.current
-        val windowFocused = LocalWindowInfo.current.isWindowFocused
-        var didInitialFocus by remember { mutableStateOf(false) }
-        var dialogHasFocus by remember { mutableStateOf(false) }
-        var lastShowQr by remember { mutableStateOf(showQr) }
-        LaunchedEffect(state.checking, state.downloading, state.ready, showQr, windowFocused) {
-            if (!windowFocused) return@LaunchedEffect
-            val qrChanged = lastShowQr != showQr
-            lastShowQr = showQr
-            inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
-            if (shouldSuppressAutoFocus(deviceProfile, inputMode, view.isInTouchMode)) return@LaunchedEffect
-            if (!didInitialFocus || qrChanged) {
-                didInitialFocus = true
-                repeat(4) {
-                    if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
-                    withFrameNanos { }
-                    inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
-                    if (shouldSuppressAutoFocus(deviceProfile, inputMode, view.isInTouchMode)) return@LaunchedEffect
+        val alternate = if (hasMirror && release != null && (state.ready == null || state.newerAvailable)) {
+            if ((state.downloadSource ?: release.source) == "GitHub") "从备用站下载" else "从 GitHub 下载"
+        } else null
+        val showAlternate = state.downloadFailed && state.ready == null && alternate != null
+        val showNewDownload = state.newerAvailable && !state.checking
+        val laterInMenu = showNewDownload || showAlternate
+        val showSecondary = !state.busy && !state.checking && !state.upToDate
+        val showMore = showSecondary && (release != null || !deviceProfile.isHandset)
+        val openMenu = {
+            pendingFocus = moreFocus
+            menuOpen = true
+        }
+        if (menuOpen && showMore) {
+            val actions = buildList {
+                if (alternate != null && !showAlternate) {
+                    add(PrismMenuAction(alternate, "cloud") { menuOpen = false; onDownload(true) })
                 }
-            } else if (!dialogHasFocus) {
-                if (!runCatching { focus.requestFocus() }.getOrDefault(false)) {
-                    withFrameNanos { }
-                    inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
-                    if (!shouldSuppressAutoFocus(deviceProfile, inputMode, view.isInTouchMode) && !dialogHasFocus) {
-                        runCatching { focus.requestFocus() }
-                    }
+                if (!deviceProfile.isHandset) {
+                    add(PrismMenuAction("手机下载", "qr", navigates = true) {
+                        menuOpen = false
+                        pendingFocus = focus
+                        showQr = true
+                    })
                 }
-            } else {
-                withFrameNanos { }
-                inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
-                if (!shouldSuppressAutoFocus(deviceProfile, inputMode, view.isInTouchMode) && !dialogHasFocus) {
-                    runCatching { focus.requestFocus() }
+                if (laterInMenu) add(PrismMenuAction("稍后", "history") { menuOpen = false; onDismiss() })
+                if (release != null) {
+                    add(PrismMenuAction("跳过此版本", "eyeOff", description = "不再提醒 ${release.tag}") {
+                        menuOpen = false
+                        onSkip()
+                    })
                 }
             }
+            PrismActionMenu("更多选项", actions = actions, onDismiss = { menuOpen = false })
+        }
+        val inputMode = LocalInputModeManager.current
+        val view = LocalView.current
+        val window = LocalWindowInfo.current
+        var focusedControl by remember { mutableStateOf<FocusRequester?>(null) }
+        fun Modifier.removableControl(control: FocusRequester) = focusRequester(control).onFocusChanged {
+            if (it.isFocused) focusedControl = control
+            else if (focusedControl == control) focusedControl = null
+        }
+        // Capture removal before Compose detaches the control and picks a default focus.
+        val removed = when (focusedControl) {
+            moreFocus -> !showMore
+            secondaryFocus -> !showSecondary
+            notesFocus -> release == null
+            else -> false
+        }
+        if (removed && !showQr && !menuOpen) SideEffect { pendingFocus = focus }
+
+        LaunchedEffect(menuOpen, showMore, pendingFocus, window.isWindowFocused) {
+            if (menuOpen) {
+                if (!showMore) menuOpen = false
+                return@LaunchedEffect
+            }
+            if (!window.isWindowFocused || pendingFocus == null) return@LaunchedEffect
+            val target = if (pendingFocus == moreFocus && showMore) moreFocus else focus
+            for (frame in 1..4) {
+                withFrameNanos { }
+                if (!window.isWindowFocused) return@LaunchedEffect
+                inputMode.requestKeyboardModeIfRemote(deviceProfile, view.isInTouchMode)
+                if (shouldSuppressAutoFocus(deviceProfile, inputMode, view.isInTouchMode)) break
+                if (runCatching { target.requestFocus() }.getOrDefault(false)) break
+            }
+            pendingFocus = null
         }
         val compactBody = viewport.isCompactBody
         val shortDialog = viewport.isShortHeight
@@ -146,7 +189,6 @@ internal fun AppUpdateDialog(
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
                 .heightIn(max = minOf(510.dp, (viewport.availableHeight - 16.dp).coerceAtLeast(140.dp)))
-                .onFocusChanged { dialogHasFocus = it.hasFocus }
                 .prismDialogMotion { reveal.value }
                 .prismOpticalSurface(shape, c, isDialog = true)
                 .padding(dialogPad),
@@ -202,6 +244,22 @@ internal fun AppUpdateDialog(
                 } else {
                     "当前设备下载失败时，可换用手机扫码打开页面，或换用浏览器下载并安装更新。"
                 }
+                val qrImage = @Composable {
+                    if (qr != null) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(16.dp))
+                                .background(Color.White)
+                                .border(1.dp, c.line, RoundedCornerShape(16.dp))
+                                .padding(8.dp),
+                        ) {
+                            PrismQrImage(
+                                qr,
+                                contentDescription = "手机下载页面二维码",
+                                modifier = Modifier.size(qrSize),
+                            )
+                        }
+                    }
+                }
                 val qrDetails = @Composable { mod: Modifier ->
                     Column(mod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("用手机打开下载页", color = c.foreground, fontSize = if (compactBody) 16.sp else 18.sp)
@@ -213,62 +271,41 @@ internal fun AppUpdateDialog(
                         ) {
                             PrismAction(
                                 "返回更新说明",
-                                { showQr = false },
-                                Modifier.focusRequester(focus).focusProperties { up = closeFocus },
+                                ::closeQr,
+                                Modifier.focusRequester(focus)
+                                    .keepFocusVisible()
+                                    .focusProperties { up = closeFocus },
                                 compact = viewport.isCompactWidth,
                             )
                         }
                     }
                 }
-                if (compactBody) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .viewportScrollFade(qrScroll)
-                            .verticalScroll(qrScroll),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        if (qr != null) {
-                            Box(
-                                Modifier.clip(RoundedCornerShape(16.dp))
-                                    .background(Color.White)
-                                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
-                                    .padding(8.dp),
-                            ) {
-                                PrismQrImage(
-                                    qr,
-                                    contentDescription = "手机下载页面二维码",
-                                    modifier = Modifier.size(qrSize),
-                                )
-                            }
+                CompositionLocalProvider(
+                    LocalBringIntoViewSpec provides rememberEdgeBringIntoViewSpec(12.dp),
+                    LocalFocusRevealInScroll provides true,
+                ) {
+                    val qrBody = Modifier.fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .viewportScrollFade(qrScroll)
+                        .verticalScroll(qrScroll)
+                    if (compactBody) {
+                        Column(
+                            qrBody,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            qrImage()
+                            qrDetails(Modifier.fillMaxWidth())
                         }
-                        qrDetails(Modifier.fillMaxWidth())
-                    }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .viewportScrollFade(qrScroll)
-                            .verticalScroll(qrScroll),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (qr != null) {
-                            Box(
-                                Modifier.clip(RoundedCornerShape(16.dp))
-                                    .background(Color.White)
-                                    .border(1.dp, c.line, RoundedCornerShape(16.dp))
-                                    .padding(8.dp),
-                            ) {
-                                PrismQrImage(
-                                    qr,
-                                    contentDescription = "手机下载页面二维码",
-                                    modifier = Modifier.size(qrSize),
-                                )
-                            }
+                    } else {
+                        Row(
+                            qrBody,
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            qrImage()
+                            qrDetails(Modifier.weight(1f))
                         }
-                        qrDetails(Modifier.weight(1f))
                     }
                 }
             } else {
@@ -278,7 +315,7 @@ internal fun AppUpdateDialog(
                         Modifier.fillMaxWidth()
                             .heightIn(min = if (shortDialog) 56.dp else 84.dp, max = 230.dp)
                             .weight(1f, fill = false)
-                            .focusRequester(notesFocus)
+                            .removableControl(notesFocus)
                             .focusProperties {
                                 up = closeFocus; down = focus; left = focus; right = focus
                             }
@@ -324,17 +361,20 @@ internal fun AppUpdateDialog(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     val primaryLabel = when {
                         state.busy -> if (state.downloading) "取消下载" else "取消检查"
                         state.ready != null -> "安装 ${state.ready.tag}"
                         release != null -> if (state.downloadFailed) "重试下载" else "下载更新"
+                        state.upToDate -> "知道了"
                         else -> "重新检查"
                     }
                     val primaryAction: () -> Unit = when {
                         state.busy -> onCancel
                         state.ready != null -> onInstall
                         release != null -> { { onDownload(false) } }
+                        state.upToDate -> onDismiss
                         else -> onCheck
                     }
                     PrismAction(
@@ -344,19 +384,30 @@ internal fun AppUpdateDialog(
                         primary = !state.busy,
                         compact = compactBtn,
                     )
-                    if (!state.busy) {
-                        if (state.newerAvailable && !state.checking) {
-                            PrismAction(if (state.downloadFailed) "重试下载" else "下载更新",
-                                { onDownload(false) }, toNotes, compact = compactBtn)
+                    if (showSecondary) {
+                        // Keep a single focus node when the same slot changes its action.
+                        val secondaryLabel = when {
+                            showNewDownload -> if (state.downloadFailed) "重试下载" else "下载新版"
+                            showAlternate -> requireNotNull(alternate)
+                            state.ready != null -> "稍后安装"
+                            else -> "稍后"
                         }
-                        if (hasMirror && release != null && (state.ready == null || state.newerAvailable) && !state.checking) {
-                            val other = if ((state.downloadSource ?: release.source) == "GitHub") "备用站" else "GitHub"
-                            PrismAction("从${other}下载", { onDownload(true) }, toNotes, compact = compactBtn)
-                        }
-                        PrismAction(if (state.ready != null) "稍后安装" else "稍后", onDismiss, toNotes, compact = compactBtn)
-                        if (release != null && !state.checking) PrismAction("跳过此版本", onSkip, toNotes, compact = compactBtn)
-                        if (!deviceProfile.isHandset) {
-                            PrismAction("手机下载", { showQr = true }, toNotes, icon = "qr", compact = compactBtn)
+                        PrismAction(
+                            secondaryLabel,
+                            { if (laterInMenu) onDownload(showAlternate) else onDismiss() },
+                            Modifier.removableControl(secondaryFocus).then(toNotes),
+                            compact = compactBtn,
+                        )
+                        if (showMore) {
+                            val moreModifier = Modifier.removableControl(moreFocus).then(toNotes)
+                            if (deviceProfile.isHandset) {
+                                AuraIconButton("more", "更多", openMenu, moreModifier)
+                            } else {
+                                PrismAction(
+                                    "更多", openMenu, moreModifier,
+                                    icon = "more", compact = compactBtn,
+                                )
+                            }
                         }
                     }
                 }
