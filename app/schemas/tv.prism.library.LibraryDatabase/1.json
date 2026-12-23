@@ -2,47 +2,16 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "055b332a04524935faf34a94a0d94ab7",
+    "identityHash": "a04fd8094f19b8ae5b5b3a564ca4805f",
     "entities": [
       {
         "tableName": "tracks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`collection` TEXT NOT NULL, `songKey` TEXT NOT NULL, `position` INTEGER NOT NULL, `pluginId` TEXT NOT NULL, `sourceName` TEXT NOT NULL, `legacyKey` TEXT NOT NULL, `payload` BLOB NOT NULL, `days` TEXT, `lastPlayed` INTEGER, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT NOT NULL, `artwork` TEXT NOT NULL, `artistId` TEXT NOT NULL, `artistArtwork` TEXT NOT NULL, `durationSeconds` REAL NOT NULL, PRIMARY KEY(`collection`, `songKey`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`collection` TEXT, `payload` BLOB NOT NULL, `rowId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `songKey` TEXT NOT NULL, `position` INTEGER NOT NULL, `pluginId` TEXT NOT NULL, `sourceName` TEXT NOT NULL, `legacyKey` TEXT NOT NULL, `days` TEXT, `lastPlayed` INTEGER, `pinKeys` TEXT, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT NOT NULL, `artwork` TEXT NOT NULL, `artistId` TEXT NOT NULL, `artistArtwork` TEXT NOT NULL, `durationSeconds` REAL NOT NULL, `details` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "collection",
             "columnName": "collection",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "songKey",
-            "columnName": "songKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "position",
-            "columnName": "position",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "pluginId",
-            "columnName": "pluginId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceName",
-            "columnName": "sourceName",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "legacyKey",
-            "columnName": "legacyKey",
-            "affinity": "TEXT",
-            "notNull": true
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "payload",
@@ -51,66 +20,122 @@
             "notNull": true
           },
           {
-            "fieldPath": "days",
+            "fieldPath": "rowId",
+            "columnName": "rowId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "info.songKey",
+            "columnName": "songKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "info.position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "info.pluginId",
+            "columnName": "pluginId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "info.sourceName",
+            "columnName": "sourceName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "info.legacyKey",
+            "columnName": "legacyKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "info.days",
             "columnName": "days",
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "lastPlayed",
+            "fieldPath": "info.lastPlayed",
             "columnName": "lastPlayed",
             "affinity": "INTEGER"
           },
           {
-            "fieldPath": "summary.title",
+            "fieldPath": "info.pinKeys",
+            "columnName": "pinKeys",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "info.summary.title",
             "columnName": "title",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "summary.artist",
+            "fieldPath": "info.summary.artist",
             "columnName": "artist",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "summary.album",
+            "fieldPath": "info.summary.album",
             "columnName": "album",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "summary.artwork",
+            "fieldPath": "info.summary.artwork",
             "columnName": "artwork",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "summary.artistId",
+            "fieldPath": "info.summary.artistId",
             "columnName": "artistId",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "summary.artistArtwork",
+            "fieldPath": "info.summary.artistArtwork",
             "columnName": "artistArtwork",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "summary.durationSeconds",
+            "fieldPath": "info.summary.durationSeconds",
             "columnName": "durationSeconds",
             "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "info.summary.details",
+            "columnName": "details",
+            "affinity": "TEXT",
             "notNull": true
           }
         ],
         "primaryKey": {
-          "autoGenerate": false,
+          "autoGenerate": true,
           "columnNames": [
-            "collection",
-            "songKey"
+            "rowId"
           ]
         },
         "indices": [
+          {
+            "name": "index_tracks_collection_songKey",
+            "unique": true,
+            "columnNames": [
+              "collection",
+              "songKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_tracks_collection_songKey` ON `${TABLE_NAME}` (`collection`, `songKey`)"
+          },
           {
             "name": "index_tracks_collection_position",
             "unique": true,
@@ -232,13 +257,18 @@
       },
       {
         "tableName": "library_metadata",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `restoreToken` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
             "columnName": "id",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "restoreToken",
+            "columnName": "restoreToken",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -251,7 +281,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '055b332a04524935faf34a94a0d94ab7')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a04fd8094f19b8ae5b5b3a564ca4805f')"
     ]
   }
 }
