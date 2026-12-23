@@ -108,9 +108,13 @@ internal object ActiveQueue {
 
     // Finishing a bounded prefix must not clear the full playlist's listening position.
     var collectionComplete = true
-    var listenKey = ""
-    var listenMs = 0L
-    var listenCounted = false
+    // Keep the current play across host recreation and stream replacements.
+    class Listen(val entryId: String, val song: Song) {
+        var playedMs = 0L
+        var startedAt: Long? = null
+        var counted = false
+    }
+    var listen: Listen? = null
     var radioRecent: List<String> = emptyList()
     var source by mutableStateOf<PlayingSource?>(null)
     @Volatile private var activeHostId: Long = 0L

@@ -200,7 +200,7 @@ internal fun MainActivity.adoptPreloadedTransition(
     preloadJob = null
     recoveryMemory = null
     ActiveQueue.attempt.adopt(pre.item)
-    ActiveQueue.listenKey = ""
+    pauseListening(finished = true)
     ActiveQueue.source = PlayingSource(pre.song.key, pre.streamSong)
     queueIndex = targetIndex
     loadedKey = pre.song.key
@@ -214,6 +214,7 @@ internal fun MainActivity.adoptPreloadedTransition(
     playbackState = Player.STATE_READY
     playbackPhase = PlaybackPhase.Ready
     playbackActive = controller?.isPlaying == true
+    syncListening(controller)
     playbackSuppressionReason = controller?.playbackSuppressionReason ?: Player.PLAYBACK_SUPPRESSION_REASON_NONE
     playbackDetail = ""
     stallWatchdog.reset(pre.song.key, pre.item.mediaId, clearRetries = true)
@@ -227,7 +228,6 @@ internal fun MainActivity.adoptPreloadedTransition(
     }
     applyPreloadedLyrics(pre)
     reportPlayback("正在播放：${pre.song.title}")
-    lifecycleScope.launch { runCatching { library.record(pre.song) } }
     if (ActiveQueue.radio) ensureRadioTail()
     if (ActiveQueue.personalRadar != null) ensurePersonalRadarTail()
     syncSessionQueueState()

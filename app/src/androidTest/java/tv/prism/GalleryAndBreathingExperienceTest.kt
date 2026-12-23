@@ -178,9 +178,7 @@ class GalleryAndBreathingExperienceTest {
             ActiveQueue.failureDetail = ""
             ActiveQueue.phase = PlaybackPhase.Connecting
             ActiveQueue.radioRecent = emptyList()
-            ActiveQueue.listenKey = ""
-            ActiveQueue.listenMs = 0L
-            ActiveQueue.listenCounted = false
+            ActiveQueue.listen = null
         }
     }
 

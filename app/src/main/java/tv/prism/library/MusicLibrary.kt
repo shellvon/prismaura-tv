@@ -285,6 +285,12 @@ class MusicLibrary(private val context: Context, coldStart: Boolean = false) {
         state.copy(favorites = if (state.favorites.any { it.key == song.key }) state.favorites.filterNot { it.key == song.key } else state.favorites + song)
     }
 
+    private fun LibraryState.withRecent(song: Song) =
+        copy(recent = (listOf(song) + recent.filterNot { it.key == song.key }).take(500))
+
+    suspend fun record(song: Song) = change { it.withRecent(song) }
+
+    // A qualified play updates both lists in the same Room transaction.
     suspend fun recordListen(song: Song, now: Long) = change { state ->
         val retained = state.listens.mapNotNull { track ->
             val days = track.days.filterKeys { it in (now / DAY_MS - 27)..(now / DAY_MS) }
@@ -295,13 +301,10 @@ class MusicLibrary(private val context: Context, coldStart: Boolean = false) {
             }
         }
         val previous = retained.firstOrNull { it.song.key == song.key }
-        state.copy(listens = retained.filterNot { it.song.key == song.key } +
+        state.withRecent(song).copy(listens = retained.filterNot { it.song.key == song.key } +
             ListenedTrack(song, previous?.days.orEmpty() + (now / DAY_MS to ((previous?.days?.get(now / DAY_MS) ?: 0) + 1)), now))
     }
 
-    suspend fun record(song: Song) = change { state ->
-        state.copy(recent = (listOf(song) + state.recent.filterNot { it.key == song.key }).take(100))
-    }
     suspend fun removeRecent(song: Song) = change { state ->
         state.copy(recent = state.recent.filterNot { it.key == song.key })
     }

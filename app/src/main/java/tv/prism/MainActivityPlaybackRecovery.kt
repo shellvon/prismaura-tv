@@ -83,6 +83,7 @@ internal fun MainActivity.installStream(
 ): String {
     clearPreload(player)
     seekHold.clear()
+    pauseListening()
     val item = ActiveQueue.attempt.begin(source)
     playbackState = Player.STATE_BUFFERING
     playbackActive = false
@@ -96,6 +97,7 @@ internal fun MainActivity.installStream(
 internal fun MainActivity.resetStreamImpl(player: Player?, pause: Boolean = true) {
     clearPreload(player)
     seekHold.clear()
+    pauseListening(finished = queue.isEmpty())
     ActiveQueue.attempt.clear()
     playbackDetail = ""
     playbackState = Player.STATE_IDLE
@@ -205,7 +207,7 @@ internal fun MainActivity.onAttemptEventImpl(data: Bundle) {
 
 internal fun MainActivity.onAttemptActive(active: Boolean) {
     playbackActive = active
-    if (!active) { lastPlayingSample = 0L; return }
+    if (!active) return
     if (recovery?.ready != null || qualitySwap?.ready != null) return
     suppressLaunchAutoSkip = false
     failedSongs.clear()
@@ -222,7 +224,7 @@ internal fun MainActivity.onAttemptActive(active: Boolean) {
 internal fun MainActivity.finishCurrentTrack() {
     if (playbackState != Player.STATE_ENDED || queue.isEmpty() || playbackPhase == PlaybackPhase.Failed ||
         playbackPhase == PlaybackPhase.Finished) return
-    ActiveQueue.listenKey = ""
+    pauseListening(finished = true)
     when {
         ActiveQueue.radio -> step(1)
         playMode == PlaybackMode.REPEAT_ONE -> {
@@ -232,7 +234,6 @@ internal fun MainActivity.finishCurrentTrack() {
                 player.isCurrentMediaItemSeekable
             ) {
                 positionMs = 0L
-                lastPlayingSample = 0L
                 player.seekTo(0L)
                 player.play()
                 playbackState = player.playbackState
@@ -639,7 +640,6 @@ internal fun MainActivity.continueRecoveryImpl(pass: PlaybackRecovery, startAt: 
                             pass.sources.failureDetail != null && !pass.sources.allowCrossSource -> " · 已回退至${audioQualityLabel(playingQuality)}"
                             else -> ""
                         })
-                        if (pass.autoplay) lifecycleScope.launch { runCatching { library.record(original) } }
                         return@withTimeoutOrNull true
                     }
                     pass.sources.failed(preparationFailure)

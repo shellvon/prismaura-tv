@@ -393,7 +393,7 @@ class MainActivity : ComponentActivity() {
     internal var restoreFailed by mutableStateOf(false)
     internal val pluginReplacements = mutableStateListOf<PluginReplacement>()
     internal val syncNoticeTracker = tv.prism.sources.SyncNoticeTracker()
-    internal var lastPlayingSample = 0L
+    internal var listenDeadline: Job? = null
     internal var seekHold = SeekHold()
     internal var playbackSuppressionReason by mutableIntStateOf(Player.PLAYBACK_SUPPRESSION_REASON_NONE)
     internal val stallWatchdog = PlaybackStallWatchdog()

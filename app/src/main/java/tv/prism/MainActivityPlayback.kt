@@ -411,7 +411,6 @@ internal fun MainActivity.playAtImpl(
                 resolvePlayIntent.clear()
                 failedSongs.clear(); autoSkipToken++
                 positionMs = 0L
-                lastPlayingSample = 0L
                 player.seekTo(0L)
                 player.play()
                 playbackState = player.playbackState
@@ -419,7 +418,6 @@ internal fun MainActivity.playAtImpl(
                 saveReadyResume()
                 if (openPlayer) playerOpen = true
                 reportPlayback("正在播放：${song.title}")
-                lifecycleScope.launch { runCatching { library.record(song) } }
                 return
             }
         } else if (playbackPhase == PlaybackPhase.Ready) {
@@ -429,7 +427,6 @@ internal fun MainActivity.playAtImpl(
             if (openPlayer) playerOpen = true
             if (autoplay && !player.playWhenReady) player.play()
             reportPlayback(if (player.playWhenReady) "正在播放：${song.title}" else "已暂停：${song.title}")
-            if (autoplay) lifecycleScope.launch { runCatching { library.record(song) } }
             return
         }
     }
@@ -523,7 +520,6 @@ internal fun MainActivity.playAtImpl(
         if (autoplay && activeMv == null) {
             player.play()
             reportPlayback("正在播放：${song.title}")
-            lifecycleScope.launch { runCatching { library.record(song) } }
         } else reportPlayback("已暂停：${song.title}")
         ActiveQueue.source = PlayingSource(song.key, preloadedHit.streamSong)
         applyPreloadedLyrics(preloadedHit)
@@ -550,7 +546,6 @@ internal fun MainActivity.playAtImpl(
                 song.displayData.optBoolean("persisted") -> "正在播放：${song.title}"
                 else -> "正在播放；文件授权未能长期保存"
             })
-            if (autoplay && song.displayData.optBoolean("persisted")) lifecycleScope.launch { runCatching { library.record(song) } }
         } catch (e: Exception) {
             advanceAfterFailure(song, e.message ?: "本地文件无法读取", autoplay)
         }
@@ -662,7 +657,6 @@ internal fun MainActivity.playAtImpl(
                     attempts.firstOrNull() != resolvedTier || actualTier != resolvedTier -> "正在播放：${song.title} · 已回退至 ${audioQualityLabel(actualTier)}"
                     else -> "正在播放：${song.title}"
                 })
-                lifecycleScope.launch { runCatching { library.record(song) } }
             } else {
                 if (player.playWhenReady) player.pause()
                 reportPlayback(if (autoplay) "已暂停：${song.title}" else "上次听到 ${clock(startAt)}，按播放继续")

@@ -390,7 +390,9 @@ class PreReleaseAuditPlaybackTest {
 
     @Test
     fun relaunchingMainActivityWhilePlayingKeepsSingleHostAndUpdatesLyricsOnAutoAdvance() = runBlocking {
-        val shortWave = pcm16Wave(seconds = 3)
+        // A complete 30-second preview counts even when it transitions straight into the next song.
+        val seconds = 30
+        val shortWave = pcm16Wave(seconds = seconds)
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
@@ -422,14 +424,14 @@ class PreReleaseAuditPlaybackTest {
             """.trimIndent(),
         )
         val plugin = repo.state.value.plugins.first { it.name == "LyricSwitchSource" }
-        val song1 = plugin.song(JSONObject().put("id", "s1").put("title", "第一首").put("artist", "歌手甲").put("duration", 3))
-        val song2 = plugin.song(JSONObject().put("id", "s2").put("title", "第二首").put("artist", "歌手乙").put("duration", 3))
+        val song1 = plugin.song(JSONObject().put("id", "s1").put("title", "第一首").put("artist", "歌手甲").put("duration", seconds))
+        val song2 = plugin.song(JSONObject().put("id", "s2").put("title", "第二首").put("artist", "歌手乙").put("duration", seconds))
 
         val activity = instrumentation.startActivitySync(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         ) as MainActivity
         suspend fun await(label: String, check: () -> Boolean) {
-            withTimeout(20_000) {
+            withTimeout(45_000) {
                 while (true) {
                     var ok = false
                     instrumentation.runOnMainSync { ok = check() }
@@ -487,7 +489,7 @@ class PreReleaseAuditPlaybackTest {
             }
             assertTrue("Active host ownership must stay with the sole MainActivity", ActiveQueue.isActiveHost(activity.hostId))
 
-            // Let song1 finish naturally (3s WAV) and auto-advance to song2; lyrics and recent must both update.
+            // Let song1 finish naturally and auto-advance to song2; lyrics and recent must both update.
             await("song2 auto-advances with song2 lyrics") {
                 activity.queueIndex == 1 &&
                     activity.loadedKey == song2.key &&
@@ -495,10 +497,11 @@ class PreReleaseAuditPlaybackTest {
                     activity.lyrics.any { it.text.contains("第二首歌词") } &&
                     activity.lyrics.none { it.text.contains("第一首歌词") }
             }
-            await("both songs recorded in recent") {
-                val keys = isolatedLib.state.value.recent.map { it.key }
-                song1.key in keys && song2.key in keys
-            }
+            await("the full preview was recorded") { isolatedLib.state.value.recent.isNotEmpty() }
+            val state = isolatedLib.state.value
+            assertEquals(song1.key, state.recent.single().key)
+            assertEquals(song1.key, state.listens.single().song.key)
+            assertEquals(1, state.listens.single().days.values.sum())
         } finally {
             instrumentation.runOnMainSync {
                 activity.pauseRecoveryIfPending()

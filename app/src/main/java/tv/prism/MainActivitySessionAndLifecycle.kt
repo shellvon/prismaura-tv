@@ -41,12 +41,15 @@ import androidx.tv.material3.MaterialTheme
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tv.prism.diagnostics.AudioFormatSnapshot
 import tv.prism.diagnostics.DiagnosticEventCategory
 import tv.prism.diagnostics.RuntimeDiagnostics
@@ -119,6 +122,13 @@ internal fun MainActivity.applySuppressionReason(reason: Int) {
 }
 
 internal fun MainActivity.createPlayerListener(): Player.Listener = object : Player.Listener {
+    override fun onEvents(player: Player, events: Player.Events) {
+        if (player !== controller) return
+        if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+            syncListening(player)
+        }
+    }
+
     override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
         streamSeekable = availableCommands.contains(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
     }
@@ -388,7 +398,6 @@ internal fun MainActivity.startPlaybackAndMaintenanceImpl() {
                     maybePreloadNext(p)
                 }
             }
-            if (activeHost) sampleListen(p)
             val now = SystemClock.elapsedRealtime()
             if (activeHost && now >= nextResumeSave) {
                 saveResumeIfActive()
@@ -402,24 +411,78 @@ internal fun MainActivity.startPlaybackAndMaintenanceImpl() {
     }
 }
 
-internal suspend fun MainActivity.sampleListen(player: Player?) {
+private const val LISTEN_THRESHOLD_MS = 30_000L
+
+// Only the playing intervals count. A seek changes the media position, never this clock.
+internal fun MainActivity.syncListening(player: Player?) {
+    if (!ActiveQueue.isActiveHost(hostId)) return
     val song = queue.getOrNull(queueIndex)
-    if (player?.isPlaying == true && song != null && (song.pluginId != "local" || song.displayData.optBoolean("persisted")) && song.key == loadedKey && resolving?.isActive != true) {
-        val now = SystemClock.elapsedRealtime()
-        if (ActiveQueue.listenKey != song.key) {
-            ActiveQueue.listenKey = song.key; ActiveQueue.listenMs = 0; ActiveQueue.listenCounted = false
-            lastPlayingSample = 0
+    val entry = ActiveQueue.entryIdAt(queueIndex)
+    if (player?.isPlaying != true || song == null || entry == null ||
+        !ActiveQueue.attempt.accepts(player.currentMediaItem?.mediaId) ||
+        (song.pluginId == "local" && !song.displayData.optBoolean("persisted"))) {
+        pauseListening()
+        return
+    }
+    val listen = ActiveQueue.listen?.takeIf { it.entryId == entry } ?: run {
+        pauseListening()
+        ActiveQueue.Listen(entry, song).also { ActiveQueue.listen = it }
+    }
+    if (listen.counted || listenDeadline?.isActive == true) return
+    val now = SystemClock.elapsedRealtime()
+    val start = listen.startedAt ?: now.also { listen.startedAt = it }
+    // One deadline per uninterrupted interval, including when a new host takes over.
+    listenDeadline = lifecycleScope.launch {
+        delay(LISTEN_THRESHOLD_MS - listen.playedMs - (now - start))
+        if (ActiveQueue.isActiveHost(hostId) && ActiveQueue.listen === listen) {
+            recordListenOnce(listen)
         }
-        if (!ActiveQueue.listenCounted && lastPlayingSample > 0)
-            ActiveQueue.listenMs += (now - lastPlayingSample).coerceIn(0, 1000)
-        lastPlayingSample = now
-        if (!ActiveQueue.listenCounted && ActiveQueue.listenMs >= 30_000) {
-            ActiveQueue.listenCounted = true
-            try { library.recordListen(song, System.currentTimeMillis()) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { status = e.message ?: "收听记录保存失败" }
+    }
+}
+
+internal fun MainActivity.pauseListening(finished: Boolean = false) {
+    listenDeadline?.cancel()
+    listenDeadline = null
+    if (!ActiveQueue.isActiveHost(hostId)) return
+    val listen = ActiveQueue.listen ?: return
+    if (finished) ActiveQueue.listen = null
+    listen.startedAt?.let { start ->
+        listen.startedAt = null
+        listen.playedMs += SystemClock.elapsedRealtime() - start
+        // A transition can be delivered before the pending deadline on the main thread.
+        if (listen.playedMs >= LISTEN_THRESHOLD_MS) recordListenOnce(listen)
+    }
+}
+
+private fun MainActivity.recordListenOnce(listen: ActiveQueue.Listen) {
+    if (listen.counted) return
+    listen.counted = true
+    val at = System.currentTimeMillis()
+    val target = library
+    // Reserve the write before returning to the player. Never cancel an in-flight commit.
+    lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        var retry = false
+        try {
+            while (true) {
+                try {
+                    withContext(NonCancellable) { target.recordListen(listen.song, at) }
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!retry) status = e.message ?: "收听记录保存失败"
+                    // Give even a just-finished preview one retry. Only the current play keeps retrying.
+                    if (retry && ActiveQueue.listen !== listen) return@launch
+                    retry = true
+                    delay(5_000L)
+                    if (library !== target) return@launch
+                }
+            }
+        } catch (e: CancellationException) {
+            listen.counted = false
+            throw e
         }
-    } else lastPlayingSample = 0
+    }
 }
 
 private fun MainActivity.computeSessionQueueState(): Triple<Boolean, Boolean, Boolean> {
@@ -462,6 +525,7 @@ internal fun MainActivity.syncSessionLoudnessConfig(target: MediaController? = c
 internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
     val activity = this
     val previous = controller
+    pauseListening()
     controller = null
     previous?.removeListener(listener)
     connection?.let(MediaController::releaseFuture)
@@ -470,6 +534,7 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
         .setListener(object : MediaController.Listener {
             override fun onDisconnected(controller: MediaController) {
                 if (isDestroyed || isFinishing || activity.controller !== controller) return
+                pauseListening()
                 activity.controller = null
                 playbackPhase = PlaybackPhase.Failed
                 playbackDetail = "播放器连接中断，按播放重新连接"
@@ -531,6 +596,7 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
             } else if (retryPlayback && queue.isNotEmpty()) {
                 playAt(queueIndex, openPlayer = false, startAt = positionMs, sourceSong = ephemeralSourceOverride())
             }
+            syncListening(player)
             if (ActiveQueue.isActiveHost(hostId)) syncSessionQueueState(player)
         } catch (e: Exception) {
             playbackPhase = PlaybackPhase.Failed
@@ -554,6 +620,7 @@ internal fun MainActivity.pauseSessionOnStop() {
 internal fun MainActivity.tearDownOnDestroy() {
     val wasActiveHost = ActiveQueue.isActiveHost(hostId)
     closePhoneSessions()
+    pauseListening()
     ActiveQueue.releaseHost(hostId)
     radioJob?.cancel(); radioAdvanceJob?.cancel()
     personalRadarJob?.cancel(); personalRadarAdvanceJob?.cancel()
