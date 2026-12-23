@@ -696,13 +696,21 @@ internal class MediaSourceCache(private val directory: File) {
         }
     }
 
-    suspend fun remove(plugin: Plugin, song: Song, quality: String) = mutex.withLock {
+    suspend fun remove(plugin: Plugin, song: Song, quality: String, failedUrl: String? = null) = mutex.withLock {
         withContext(Dispatchers.IO) {
             val path = file(plugin, song, quality)
+            // A late player error must not evict a newer URL for the same tier.
+            if (failedUrl != null && readEnvelope(path)?.optJSONObject("source")?.optString("url") != failedUrl) {
+                return@withContext
+            }
             memory.remove(path.name)
             if (path.exists()) AtomicFile(path).delete()
         }
     }
+
+    private fun readEnvelope(path: File): JSONObject? = runCatching {
+        JSONObject(AtomicFile(path).openRead().bufferedReader().use { it.readText() })
+    }.getOrNull()
 
     suspend fun read(
         plugin: Plugin,
@@ -728,9 +736,7 @@ internal class MediaSourceCache(private val directory: File) {
                 return@withContext runCatching { JSONObject(cached.sourceJson) }.getOrNull()
             }
             memory.remove(path.name)
-            val parsed = runCatching {
-                JSONObject(AtomicFile(path).openRead().bufferedReader().use { it.readText() })
-            }.getOrNull()
+            val parsed = readEnvelope(path)
             if (parsed == null || parsed.optInt("v", 0) != ENVELOPE_VERSION || !parsed.has("expiresAt")) {
                 // Purge unreadable or legacy pre-maxAge entries so deprecated cacheControl:'cache' entries do not persist.
                 runCatching { AtomicFile(path).delete() }

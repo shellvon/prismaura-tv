@@ -120,6 +120,8 @@ internal fun MainActivity.trustedPositionImpl(player: Player? = controller): Lon
     return seekHold.resolve(p.currentPosition.coerceAtLeast(0L))
 }
 
+private val rejectedStreamCodes = setOf("403", "404", "410")
+
 internal fun MainActivity.onAttemptEventImpl(data: Bundle) {
     if (!ActiveQueue.isActiveHost(hostId)) return
     val id = data.getString("mediaId") ?: return
@@ -133,13 +135,27 @@ internal fun MainActivity.onAttemptEventImpl(data: Bundle) {
     if (!ActiveQueue.attempt.accepts(id)) {
         // If the background preloaded next track failed before transition, silently drop it
         // so the current track stays undisturbed and normal playAt runs on end.
-        if (data.getBundle("error") != null && preloadedNext?.item?.mediaId == id) {
+        val pre = preloadedNext
+        if (data.getBundle("error") != null && pre != null && pre.item.mediaId == id) {
+            if (data.getString("httpCode") in rejectedStreamCodes) {
+                plugins.evictMediaSourceCacheAsync(pre.streamSong, pre.requestedTier, pre.source.getString("url"))
+            }
             clearPreload()
         }
         return
     }
     data.getBundle("error")?.let {
-        handleStreamError(id, PlaybackException.fromBundle(it), data.getString("httpCode"), data.getString("protection"))
+        val code = data.getString("httpCode")
+        if (code in rejectedStreamCodes) {
+            // During preparation the visible song and quality can still refer to the previous stream.
+            val candidate = recovery?.takeIf { pass -> pass.mediaId == id }?.sources?.current
+            val song = candidate?.song ?: playbackSong()
+            val tier = candidate?.quality ?: qualitySwitching.takeIf { qualitySwap?.mediaId == id }
+                ?: playingRequestedTier.ifBlank { playingQuality }
+            val url = ActiveQueue.attempt.item?.localConfiguration?.uri?.toString()
+            if (song != null && url != null) plugins.evictMediaSourceCacheAsync(song, tier, url)
+        }
+        handleStreamError(id, PlaybackException.fromBundle(it), code, data.getString("protection"), data.getBoolean("clockSkew"))
         return
     }
     if (data.getBoolean("pause")) {
@@ -261,11 +277,12 @@ internal fun MainActivity.finishCurrentTrack() {
     }
 }
 
-private fun streamErrorReason(error: PlaybackException, httpCode: String?, protection: String?): String = when {
+private fun streamErrorReason(error: PlaybackException, httpCode: String?, protection: String?, clockSkew: Boolean): String = when {
     protection != null -> protection
     drmErrorMessageOrNull(error) != null -> drmErrorMessageOrNull(error)!!
     clockSkewSslMessageOrNull(error) != null -> CLOCK_SKEW_SSL_MESSAGE
     error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "设备暂时无法输出声音"
+    httpCode == "403" && clockSkew -> "音频地址不可访问（HTTP 403），请检查设备日期和时间"
     httpCode != null -> "音频地址不可访问（HTTP $httpCode）"
     error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "音频地址请求失败"
     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "网络连接失败"
@@ -363,13 +380,15 @@ internal fun MainActivity.recoverFromStall(player: Player, id: String, resumeAtM
     handleStreamError(id, synthetic, null, null)
 }
 
-internal fun MainActivity.handleStreamError(id: String, error: PlaybackException, httpCode: String?, protection: String?) {
+internal fun MainActivity.handleStreamError(
+    id: String, error: PlaybackException, httpCode: String?, protection: String?, clockSkew: Boolean = false,
+) {
     if (!ActiveQueue.attempt.accepts(id)) return
     val player = controller ?: return
     val at = trustedPosition()
     positionMs = at
     loadedKey = ""
-    val reason = streamErrorReason(error, httpCode, protection)
+    val reason = streamErrorReason(error, httpCode, protection, clockSkew)
     val streamPluginName = playbackSong()?.sourceLabel ?: queue.getOrNull(queueIndex)?.sourceLabel ?: "-"
     val diagCode = when {
         !httpCode.isNullOrBlank() -> "HTTP_$httpCode"
@@ -406,7 +425,7 @@ internal fun MainActivity.handleStreamError(id: String, error: PlaybackException
     if (suppressLaunchAutoSkip && wasPlaying && original.pluginId != "local" && error.isTemporaryNetworkFailure() &&
         waitForLaunchNetwork(original, at)) return
     // Refresh an expired URL once before the usual failure recovery.
-    if (recovery == null && httpCode in setOf("403", "404", "410") && original.pluginId != "local" &&
+    if (recovery == null && httpCode in rejectedStreamCodes && original.pluginId != "local" &&
         remintKey != original.key) {
         val owner = plugins.state.value.plugins.firstOrNull { it.id == streamSong.pluginId }
         if (owner != null) {
@@ -426,7 +445,7 @@ internal fun MainActivity.handleStreamError(id: String, error: PlaybackException
                 if (!ActiveQueue.attempt.accepts(id)) return@launch
                 val replacement = source?.let { runCatching { audioMediaItem(original, it, tier, streamSong) }.getOrNull() }
                 if (replacement == null) {
-                    handleStreamError(id, error, httpCode, protection)
+                    handleStreamError(id, error, httpCode, protection, clockSkew)
                     return@launch
                 }
                 playingQuality = source.optString("quality").ifBlank { tier }

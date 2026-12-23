@@ -1128,17 +1128,18 @@ class Plugins(private val context: Context, val client: PluginClient) {
     ): JSONObject? =
         mediaSourceResult(plugin, song, quality, refresh, priority = priority).source
 
-    internal suspend fun evictMediaSourceCache(song: Song, quality: String) {
+    internal suspend fun evictMediaSourceCache(song: Song, quality: String, failedUrl: String? = null) {
         if (quality.isBlank()) return
         val owner = mutable.value.plugins.firstOrNull { it.id == song.pluginId } ?: return
-        runCatching { mediaCache.remove(owner, song, quality) }
+        runCatching { mediaCache.remove(owner, song, quality, failedUrl) }
             .onFailure { if (it is CancellationException) throw it }
     }
 
-    internal fun evictMediaSourceCacheAsync(song: Song, quality: String) {
+    internal fun evictMediaSourceCacheAsync(song: Song, quality: String, failedUrl: String? = null) {
         if (quality.isBlank()) return
-        tierScope.launch(Dispatchers.IO) {
-            evictMediaSourceCache(song, quality)
+        // Enqueue the eviction before the next resolve. The cache moves file I/O to Dispatchers.IO.
+        tierScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            evictMediaSourceCache(song, quality, failedUrl)
         }
     }
 

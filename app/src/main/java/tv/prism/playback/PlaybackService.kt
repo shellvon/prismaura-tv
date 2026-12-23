@@ -37,6 +37,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.HttpUtil
 import androidx.media3.common.util.Util
 import android.net.Uri
+import okhttp3.Headers.Companion.headersOf
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -1136,12 +1137,20 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
                 val causes = generateSequence(error as Throwable) { it.cause }.take(8).toList()
+                val http = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
                 send(eventTime, Bundle().apply {
                     putBundle("error", error.toBundle())
-                    putString("httpCode", causes.firstNotNullOfOrNull {
-                        (it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode?.toString()
-                            ?: Regex("Response code: (\\d{3})").find(it.message.orEmpty())?.groupValues?.get(1)
+                    putString("httpCode", http?.responseCode?.toString() ?: causes.firstNotNullOfOrNull {
+                        Regex("Response code: (\\d{3})").find(it.message.orEmpty())?.groupValues?.get(1)
                     })
+                    if (http?.responseCode == 403 && http.dataSpec.uri.scheme == "https") {
+                        // An advisory only. Never adjust the device clock or cache deadlines from a CDN response.
+                        val date = http.headerFields.entries.firstOrNull { it.key.equals("Date", true) }?.value?.firstOrNull()
+                        val serverMs = date?.let { runCatching { headersOf("Date", it).getDate("Date")?.time }.getOrNull() }
+                        if (serverMs != null && kotlin.math.abs(System.currentTimeMillis() - serverMs) > TimeUnit.MINUTES.toMillis(15)) {
+                            putBoolean("clockSkew", true)
+                        }
+                    }
                     putString("protection", causes.filterIsInstance<QmcDecryptionException>().firstOrNull()?.message)
                 })
             }
