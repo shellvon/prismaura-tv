@@ -6631,8 +6631,25 @@ class CoreTest {
             tv.prism.playback.ActiveQueue.index = 2
             tv.prism.playback.ActiveQueue.order =
                 tv.prism.playback.ActiveQueue.order.restored(listOf(2, 0, 1), current = 2, shuffle = true)
-            tv.prism.playback.ActiveQueue.songs = listOf(sA, sB, sA, sC)
-            assertEquals(listOf(2, 0, 1, 3), tv.prism.playback.ActiveQueue.order.indices)
+            with(tv.prism.playback.ActiveQueue) {
+                val ids = entryIds
+                appendTail(listOf(sC))
+                assertEquals(listOf(2, 0, 1, 3), order.indices)
+                assertEquals(ids, entryIds.take(3))
+                assertTrue(enqueue(sX, next = true))
+                assertFalse(entryIdAt(index + 1) in ids)
+                assertTrue(enqueue(sB, next = true, targetEntryId = ids[1]))
+                assertEquals(ids[1], entryIdAt(index + 1))
+                assertEquals(ids[2], entryIdAt(index))
+                assertEquals(ids[0], entryIdAt(0))
+                continueAsRadio(listOf(sB))
+                assertEquals(ids[2], entryIdAt(0))
+                appendTail(listOf(sA))
+                index = 2
+                val duplicate = entryIdAt(index)
+                appendTail(listOf(sX), drop = 1)
+                assertEquals(duplicate, entryIdAt(index))
+            }
 
             val sY = tv.prism.library.Song("p", JSONObject().put("id", "y").put("title", "Y"))
             tv.prism.playback.ActiveQueue.replace(listOf(sX, sY, sA, sB, sA), start = 0, radioMode = false, shuffle = true)

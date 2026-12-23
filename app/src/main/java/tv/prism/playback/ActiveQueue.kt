@@ -35,19 +35,10 @@ internal object ActiveQueue {
 
     fun indexOfEntryId(entryId: String): Int = if (entryId.isBlank()) -1 else entryIds.indexOf(entryId)
 
-    private fun deriveEntryIds(nextEntries: List<Song>): List<String> {
-        if (nextEntries.isEmpty()) return emptyList()
-        val oldEntries = entries
-        val oldIds = entryIds
-        if (oldEntries.size == oldIds.size && oldEntries.isNotEmpty()) {
-            for (drop in oldEntries.indices) {
-                val keep = oldEntries.size - drop
-                if (nextEntries.size >= keep && (0 until keep).all { i -> nextEntries[i].key == oldEntries[drop + i].key }) {
-                    return oldIds.subList(drop, oldEntries.size) + List(nextEntries.size - keep) { newEntryId() }
-                }
-            }
-        }
-        return List(nextEntries.size) { newEntryId() }
+    private fun updateEntries(items: List<Song>, ids: List<String>) {
+        entryIds = ids
+        order = order.updated(items.map { it.key }, ids)
+        entries = items
     }
 
     var songs: List<Song>
@@ -57,11 +48,24 @@ internal object ActiveQueue {
                 preloadedNext = null
                 setCollection("")
             }
-            val nextIds = deriveEntryIds(value)
-            entryIds = nextIds
-            order = order.updated(value.map { it.key }, nextIds)
-            entries = value
+            // Whole-list assignment restores or clears a queue. Edits carry their IDs explicitly.
+            updateEntries(value, List(value.size) { newEntryId() })
         }
+
+    fun continueAsRadio(tail: List<Song>) {
+        val current = entries[index]
+        val currentId = entryIds[index]
+        radio = true
+        setCollection("")
+        updateEntries(listOf(current) + tail, listOf(currentId) + List(tail.size) { newEntryId() })
+        index = 0
+    }
+
+    fun appendTail(added: List<Song>, drop: Int = 0) {
+        updateEntries(entries.drop(drop) + added, entryIds.drop(drop) + List(added.size) { newEntryId() })
+        index -= drop
+    }
+
     var order by mutableStateOf(PlaybackOrder())
     val attempt = PlaybackAttempt()
     var preloadedNext: PreloadedTrack? = null
@@ -84,7 +88,7 @@ internal object ActiveQueue {
 
     fun extendCollection(merged: List<Song>) {
         val priorSize = entries.size
-        songs = merged
+        updateEntries(merged, entryIds + List(merged.size - priorSize) { newEntryId() })
         // Background pages belong to the collection even if the listener edited the queue.
         originalSlots = originalSlots?.let { it + entryIds.drop(priorSize) }
     }
@@ -162,9 +166,8 @@ internal object ActiveQueue {
         val target = (index + 1).coerceIn(0, entries.size)
         val nextEntries = entries.toMutableList().also { it.add(target, song) }
         val nextIds = entryIds.toMutableList().also { it.add(target, newEntryId()) }
-        entryIds = nextIds
-        entries = nextEntries
-        order = order.updated(nextEntries.map { it.key }, nextIds).placed(target, index, next = true)
+        updateEntries(nextEntries, nextIds)
+        order = order.placed(target, index, next = true)
         return target
     }
 
@@ -222,13 +225,12 @@ internal object ActiveQueue {
         }
         nextEntries.add(at, song)
         nextIds.add(at, reusedEntryId ?: newEntryId())
-        entryIds = nextIds
-        entries = nextEntries
-        index = if (adjustedCurrent < 0) 0 else adjustedCurrent
+        updateEntries(nextEntries, nextIds)
+        index = adjustedCurrent.coerceAtLeast(0)
         order = if (anchorIndex != null) {
-            order.updated(nextEntries.map { it.key }, nextIds).placed(at, (at - 1).coerceAtLeast(index), next = true)
+            order.placed(at, (at - 1).coerceAtLeast(index), next = true)
         } else {
-            order.updated(nextEntries.map { it.key }, nextIds).placed(at, index, next)
+            order.placed(at, index, next)
         }
         return at
     }

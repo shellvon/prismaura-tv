@@ -234,12 +234,9 @@ internal fun MainActivity.startRadioImpl(restart: Boolean = false, keepCurrent: 
                 radioStatus = if (failed) "发现内容暂不可用，先听熟悉的旋律" else "熟悉的旋律，穿插一些新发现"
                 radioRetryAt = 0L
                 if (continuing != null) {
-                    ActiveQueue.radio = true
-                    ActiveQueue.setCollection("")
                     val identity = Discovery.radioIdentity(continuing)
                     ActiveQueue.radioRecent = (ActiveQueue.radioRecent.filterNot { it == identity } + identity).takeLast(80)
-                    queue = listOf(continuing) + songs.filterNot { Discovery.sameRadioRecording(it, continuing) }
-                    queueIndex = 0
+                    ActiveQueue.continueAsRadio(songs.filterNot { Discovery.sameRadioRecording(it, continuing) })
                     clearPreload()
                     syncSessionQueueState()
                     saveResume()
@@ -295,7 +292,7 @@ internal fun MainActivity.ensureRadioTailImpl(force: Boolean = false): Job? {
             if (added.isNotEmpty()) {
                 val drop = (queueIndex - 15).coerceAtLeast(0)
                 if (drop > 0) clearPreload()
-                queue = queue.drop(drop) + added; queueIndex -= drop
+                ActiveQueue.appendTail(added, drop)
                 radioStatus = if (failed) "发现内容暂不可用，继续收听熟悉的旋律" else "熟悉的旋律，穿插一些新发现"
                 saveResume()
             } else radioStatus = "暂时没有更多曲目，可添加音源或收藏后再试"
@@ -395,12 +392,11 @@ internal fun MainActivity.ensurePersonalRadarTailImpl(force: Boolean = false): J
                             if (removeIdx < queueIndex) queueIndex -= 1
                         }
                     }
-                    queue = queue + batchToAppend
+                    ActiveQueue.appendTail(batchToAppend)
                 } else {
                     val drop = (queueIndex - 15).coerceAtLeast(0)
                     if (drop > 0) clearPreload()
-                    queue = queue.drop(drop) + batchToAppend
-                    queueIndex -= drop
+                    ActiveQueue.appendTail(batchToAppend, drop)
                 }
                 ActiveQueue.personalRadar = live.copy(nextPage = currentNextPage, hasMore = currentHasMore)
                 personalRadarRetryAt = 0L
