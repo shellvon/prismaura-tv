@@ -262,7 +262,8 @@ internal fun SourceAddDialog(
         val shortWindow = viewport.isShortHeight
         val imeBottom = WindowInsets.ime.getBottom(density)
         val imeOpen = imeBottom > 0 || viewport.imeOpen
-        val expansion = imeFormExpansion(viewport.shouldCompactForIme())
+        val compactForIme = viewport.shouldCompactForIme()
+        val expansion = imeFormExpansion(compactForIme)
         val qrExpansion = if (showQr) expansion else 0f
         val expandedViewport = viewport.copy(availableHeight = viewport.windowHeight, imeOpen = false)
         // Request the final button after the IME has finished moving the form.
@@ -334,7 +335,7 @@ internal fun SourceAddDialog(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (dialogProfile.touchFirst && !dialogProfile.isHandset) {
+                        if (dialogProfile.touchFirst && !dialogProfile.isHandset && !compactForIme) {
                             Spacer(Modifier.width(8.dp))
                             SettingsButton(
                                 if (showQr) "收起扫码" else "扫码填写",
