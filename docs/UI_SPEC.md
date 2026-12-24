@@ -70,7 +70,8 @@ flowchart TD
 - 按钮聚焦提示（如播放/暂停、随机开关、循环模式、收藏状态）**必须从 `(focusedSlot, liveState)` 实时派生**，严禁在 `onFocusChanged` 回调瞬时把动态文案锁死进 `var hint: String` 状态槽，防止焦点停留期间状态变化后屏幕仍显示过期提示。
 
 ### 不变式 5：矮视口软键盘壳层自动退让（Global Shell IME Collapse）
-- 当非 TV 设备软键盘弹起导致可用净高 `availableHeight` 低于壳层退让阈值（`shouldCollapseShellChromeForIme`）时，外层壳层必须自动折叠顶栏/标题栏并卸载底部迷你播放条与底导，将垂直空间 100% 让渡给当前输入框及可滚动的联想/表单区域；任何带下拉建议或表单的页面在矮视口下必须挂载纵向滚动能力。
+- 非 TV 设备在主页面输入时，按 `shouldCollapseShellChromeForIme` 判断是否收起顶栏、底部迷你播放条和底部导航。矮视口下，联想列表和表单必须可纵向滚动，当前输入框和主要操作应保持可达。
+- 弹窗内输入时，按弹窗自身的可用高度调用 `shouldCompactForIme`，底层页面保持原布局。添加音源和手动配置表单在空间不足时收起辅助二维码。收起期间，隐藏的扫码按钮不能获得焦点。
 
 ---
 
