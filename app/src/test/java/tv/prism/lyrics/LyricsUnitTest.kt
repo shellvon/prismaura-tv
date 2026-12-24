@@ -40,6 +40,57 @@ class LyricsUnitTest {
     }
 
     @Test
+    fun cleanLyricsHandlesBilingualCreditsAndCommaVariants() {
+        val lines = listOf(
+            LyricLine(0, "测试, 测试-甲"),
+            LyricLine(300, "作词Lyricist: 乙"),
+            LyricLine(600, "制作统筹Production Coordination：丙"),
+            LyricLine(900, "母带工程师Mastering Engineer: 丁"),
+            LyricLine(1000, "作词Lyricist / 作曲Composer：甲/乙"),
+            LyricLine(1100, "作曲／编曲Arranger、Producer: 丙"),
+            LyricLine(2000, "作词Lyricist/你说：你好"),
+            LyricLine(2200, "作词Lyricist//作曲：甲"),
+            LyricLine(3000, "吉他响起: Hello"),
+            LyricLine(4000, "吉他Solo: Hello"),
+        )
+        assertEquals(lines.takeLast(4), lines.forDisplay(true, "测试，测试", "甲"))
+        assertEquals(lines.first(), lines.forDisplay(true, "测试，测试", "乙").first())
+        val timed = lines.first().copy(words = listOf(LyricWord(0, lines.first().text)))
+        assertEquals(timed, listOf(timed, lines.last()).forDisplay(true, "测试，测试", "甲").first())
+        assertEquals(lines.takeLast(4), (listOf(timed) + lines.drop(1)).forDisplay(true, "测试，测试", "甲"))
+        assertEquals(lines, lines.forDisplay(false, "测试曲", "甲"))
+    }
+
+    @Test
+    fun stringCreditsRequireCompleteRoleLabels() {
+        val credits = listOf("制作执行：甲", "小提琴：乙", "中提琴Viola: 丙", "大提琴：丁", "小提/中提/大提：甲", "小中大提：乙")
+        val lyrics = listOf("小提琴响了：你听", "小提/我们：甲", "我拉大提琴", "制作执行：")
+        val lines = (credits + lyrics).mapIndexed { index, text -> LyricLine(index * 1000L, text) }
+        assertEquals(lyrics, lines.cleaned().map { it.text })
+        assertEquals(lines, lines.forDisplay(false, "", ""))
+    }
+
+    @Test
+    fun studioCreditsAreDisplayOnlyAndRequireAnExactLabel() {
+        val lines = listOf(
+            LyricLine(0, "录音棚：示例工作室（北京）"),
+            LyricLine(100, "缩混：甲"),
+            LyricLine(200, "交响乐团：示例乐团"),
+            LyricLine(300, "和音编写/和音：乙"),
+            LyricLine(500, "录音/录音棚: Studio A"),
+            LyricLine(800, "录音室Recording Studio：Studio B"),
+            LyricLine(900, "【音乐总监 & 制作总监】：甲"),
+            LyricLine(950, "（作词+作曲，编曲）：乙"),
+            LyricLine(1000, "走进录音棚：灯亮了", translation = "Recording Studio: Studio C"),
+            LyricLine(2000, "录音棚里的我们"),
+            LyricLine(3000, "录音棚 & 我：故事"),
+            LyricLine(4000, "录音棚："),
+        )
+        assertEquals(listOf(LyricLine(1000, "走进录音棚：灯亮了")) + lines.takeLast(3), lines.cleaned())
+        assertEquals(lines, lines.forDisplay(false, "", ""))
+    }
+
+    @Test
     fun untimedLyricsRemainReadableWithoutPlaybackCuesOrActiveLines() {
         val lines = Lyrics.parse(
             "\uFEFF[ti:Demo]\r\n作词：Someone\r\n甲\n\n乙\n甲",

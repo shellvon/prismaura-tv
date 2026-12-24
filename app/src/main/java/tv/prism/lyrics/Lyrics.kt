@@ -105,33 +105,73 @@ internal fun List<LyricLine>.lineIndexAt(ms: Long): Int {
 private val headingSeparator = Regex("""\s*[-－–—]\s*""")
 private val performerAlias = Regex("""^(.+?)\s*[(（]([^()（）]+)[)）]$""")
 
-internal fun List<LyricLine>.forDisplay(clean: Boolean, title: String, artist: String): List<LyricLine> {
-    if (!clean) return this
-    return mapNotNull { line ->
-        if (line.isCredit) return@mapNotNull null
-        val translation = line.translation?.takeUnless(Lyrics::isCredit)
-        val romanization = line.romanization?.takeUnless(Lyrics::isCredit)
-        val extra = line.additionalLines.filterNot(Lyrics::isCredit)
-        if (translation == line.translation && romanization == line.romanization && extra == line.additionalLines) line
-        else line.copy(translation = translation, romanization = romanization, additionalLines = extra)
-    }.withoutOpeningHeading(title, artist)
+private val headingComma = Regex("""\s*[,，]\s*""")
+
+// Display only. Parser credit classification also controls translation alignment.
+private val displayRoles = setOf(
+    "lyricist", "composer", "arranger", "producer", "vocalproducer", "guitar", "backingvocals",
+    "trackediting", "mixingengineer", "masteringengineer", "recordingengineer", "productioncoordination",
+    "音乐总监", "制作总监", "艺人统筹", "总策划", "人声后期", "视觉统筹", "封面设计", "企划",
+    "制作执行", "执行制作", "执行制作人", "製作執行", "執行製作",
+    "小提琴", "中提琴", "大提琴", "低音提琴", "小提", "中提", "大提", "小中大提", "小中大提琴",
+    "violin", "viola", "cello", "小提琴violin", "中提琴viola", "大提琴cello",
+    "缩混", "交响乐团", "和音编写", "和音", "bass", "drum", "制作",
+    "录音棚", "录音室", "混音棚", "混音室", "母带工作室",
+    "录音棚recordingstudio", "录音室recordingstudio", "recordingstudio",
+    "音轨编辑", "混音工程师", "母带工程师", "录音工程师", "制作统筹", "出品方",
+    "作词lyricist", "作曲composer", "编曲arranger", "编曲arrangement", "制作人producer",
+    "配唱制作人vocalproducer", "吉他guitar", "和声backingvocals", "音轨编辑trackediting",
+    "混音工程师mixingengineer", "母带工程师masteringengineer", "录音工程师recordingengineer",
+    "制作统筹productioncoordination", "出品方production",
+)
+
+private fun hasDisplayRoles(text: String): Boolean {
+    val sep = text.indexOfFirst { it == ':' || it == '：' }
+    if (sep !in 1..96 || text.substring(sep + 1).isBlank()) return false
+    val head = text.substring(0, sep).trim()
+        .removeSurrounding("【", "】").removeSurrounding("[", "]")
+        .removeSurrounding("（", "）").removeSurrounding("(", ")")
+    return head.split('/', '／', '、', '&', '＆', '+', '＋', ',', '，', '·').all { part ->
+        val role = part.trim()
+        Lyrics.isKnownRole(role) || role.filterNot { it.isWhitespace() }.lowercase() in displayRoles
+    }
 }
 
-internal fun List<LyricLine>.withoutOpeningHeading(title: String, artist: String): List<LyricLine> {
+private fun isDisplayCredit(text: String) = Lyrics.isCredit(text) || hasDisplayRoles(text)
+
+internal fun List<LyricLine>.forDisplay(clean: Boolean, title: String, artist: String): List<LyricLine> {
+    if (!clean) return this
+    // Some providers give the title banner word timing too. Require an adjacent credit as evidence.
+    val headingFollowedByCredit = !firstOrNull()?.words.isNullOrEmpty() &&
+        getOrNull(1)?.let { isDisplayCredit(it.text) } == true
+    val visible = mapNotNull { line ->
+        if (line.isCredit || hasDisplayRoles(line.text)) return@mapNotNull null
+        val translation = line.translation?.takeUnless(::isDisplayCredit)
+        val romanization = line.romanization?.takeUnless(::isDisplayCredit)
+        val extra = line.additionalLines.filterNot(::isDisplayCredit)
+        if (translation == line.translation && romanization == line.romanization && extra == line.additionalLines) line
+        else line.copy(translation = translation, romanization = romanization, additionalLines = extra)
+    }
+    return visible.withoutOpeningHeading(title, artist, headingFollowedByCredit && visible.firstOrNull() === firstOrNull())
+}
+
+internal fun List<LyricLine>.withoutOpeningHeading(title: String, artist: String, followedByCredit: Boolean = false): List<LyricLine> {
     val first = firstOrNull() ?: return this
-    if (size < 2 || first.timeMs > 2000 || !first.words.isNullOrEmpty() ||
+    if (size < 2 || first.timeMs > 2000 || (!first.words.isNullOrEmpty() && !followedByCredit) ||
         title.isBlank() || artist.isBlank()) return this
     fun names(value: String): List<String> {
         val text = value.trim().lowercase()
         val alias = performerAlias.matchEntire(text) ?: return listOf(text)
         return alias.groupValues.map { it.trim() }
     }
+    fun normalizedTitle(value: String) = headingComma.replace(value.trim(), ",")
+    val expectedTitle = normalizedTitle(title)
     val performers = names(artist)
     val heading = headingSeparator.findAll(first.text).any { delimiter ->
         val left = first.text.substring(0, delimiter.range.first).trim()
         val right = first.text.substring(delimiter.range.last + 1).trim()
-        (left.equals(title.trim(), true) && names(right).any { it in performers }) ||
-            (right.equals(title.trim(), true) && names(left).any { it in performers })
+        (normalizedTitle(left).equals(expectedTitle, true) && names(right).any { it in performers }) ||
+            (normalizedTitle(right).equals(expectedTitle, true) && names(left).any { it in performers })
     }
     return if (heading) drop(1) else this
 }
@@ -158,6 +198,8 @@ object Lyrics {
         "弦乐", "笛子", "古筝", "发行", "统筹", "策划", "宣传", "推广", "设计",
         "版权", "鸣谢", "特别鸣谢", "OP", "SP", "LRC", "KRC",
     )
+    internal fun isKnownRole(role: String) = roles.any { role.equals(it, ignoreCase = true) }
+
     private val englishCreditRe = Regex(
         """^(?:Lyrics?|Composed?|Arranged?|Produced?|Mixed?|Mastered?|Written|Music|Words)\s+by\s*[:：\-]|^(?:OP|SP|LRC|KRC|Vocal|Recording|Mixing|Mastering)\s*[:：\-]""",
         RegexOption.IGNORE_CASE,
