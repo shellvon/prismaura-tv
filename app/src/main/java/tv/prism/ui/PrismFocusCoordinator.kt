@@ -132,6 +132,10 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
         shellFocus.bodyFocusMemory.value = null
     }
 
+    LaunchedEffect(page, shellFocus.navFocused) {
+        if (page != "plugins" || shellFocus.navFocused) shellFocus.settingsHomeFocusKey = null
+    }
+
     /* 界面侧补落焦：搜索页优先回结果首条，其余回页面入口；弹窗与播放页自己持有焦点。 */
     LaunchedEffect(focusRecovery) {
         if (focusRecovery == 0) return@LaunchedEffect
@@ -863,7 +867,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
                         selectedPlaylist != null -> focusPlaylistDetailEntry()
                         else -> shellFocus.libraryTabs[libraryTabKey].requestIfAttached()
                     }
-                    "home" -> entryFocus("home").requestIfAttached()
+                    "home" -> entryFocus("home").requestIfAttached() || shellFocus.focusActiveTab("home")
                     "plugins" -> when {
                         pluginActiveFeed != null -> shellFocus.accountFeedEntryFocus.requestIfAttached()
                         configuredId != null -> shellFocus.configEntryFocus.requestIfAttached()
@@ -1024,10 +1028,12 @@ internal fun MainActivity.PrismShellBackHandler(
             page == "plugins" && configuredId != null -> onCloseConfig()
             page != "home" -> {
                 shellFocus.pageFocusJob?.cancel()
-                shellFocus.backToHomeTab = true
+                val homeKey = shellFocus.settingsHomeFocusKey.takeIf { page == "plugins" }
+                shellFocus.backToHomeTab = homeKey == null
+                if (homeKey != null) pendingReturnFocus = homeKey
                 overlays.pendingSong = null
                 page = "home"
-                if (shouldAutoFocus()) {
+                if (homeKey == null && shouldAutoFocus()) {
                     if (!runCatching { shellFocus.activeTabFocus(page).requestFocus() }.getOrDefault(false)) {
                         shellFocus.pageFocusJob = pageScope.launch {
                             withFrameNanos { }

@@ -26,6 +26,7 @@ import tv.prism.ui.home.HomePageActions
 import tv.prism.ui.home.HomePageFocus
 import tv.prism.ui.home.HomePageState
 import tv.prism.ui.home.HomePlaylistOrigin
+import tv.prism.ui.home.HomeSparseEntry
 import tv.prism.ui.library.LibraryPage
 import tv.prism.ui.library.LibraryPageActions
 import tv.prism.ui.library.LibraryPageFocus
@@ -161,6 +162,7 @@ internal fun MainActivity.HomeTabHost(
                 overlays.importDialog = true
             },
             openCloudAccounts = {
+                shellFocus.settingsHomeFocusKey = HomeSparseEntry.CloudAccountEntry.focusKey
                 settingsViewModel.open("云端账号")
                 page = "plugins"
             },

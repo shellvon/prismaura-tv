@@ -109,6 +109,7 @@ internal class PrismShellFocusState(
     // The first home row hosts the full player. Never route Down to an unmounted mini player.
     val homeHeaderVisible get() = homeListState.firstVisibleItemIndex == 0
     var backToHomeTab by mutableStateOf(false)
+    var settingsHomeFocusKey: String? = null
     var pageFocusJob: Job? = null
 
     private var handoffSeq by mutableLongStateOf(0L)
