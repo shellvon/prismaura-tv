@@ -20,8 +20,8 @@ internal fun MainActivity.networkDisconnected(): Boolean {
     }
 }
 
-internal fun MainActivity.restorePlayback(at: Long, retryPlayback: Boolean) {
-    val autoplay = shouldAutoResumeOnLaunch(retryPlayback, autoResume, activeMv != null)
+internal fun MainActivity.restorePlayback(at: Long, retryPlayback: Boolean, wasPlaying: Boolean) {
+    val autoplay = shouldAutoResumeOnLaunch(retryPlayback, autoResume, activeMv != null, wasPlaying)
     val song = queue.getOrNull(queueIndex) ?: return
     if (!retryPlayback && song.pluginId != "local") {
         if (autoplay) {

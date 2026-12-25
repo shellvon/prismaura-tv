@@ -814,7 +814,7 @@ internal fun PlaybackSettings(
             autoResume,
             { updatePreference("autoResume", it.toString()) },
             edgeToRail.rememberFocus(bodyFocusMemory),
-            description = "打开应用后自动从上次进度继续播放",
+            description = "上次退出时若正在播放，启动后从原进度继续播放",
         )
         SettingsDivider()
         LoudnessSettingsRows(

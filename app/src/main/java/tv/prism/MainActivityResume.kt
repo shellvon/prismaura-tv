@@ -40,7 +40,12 @@ internal fun MainActivity.saveResumeImpl() {
     saveCollectionProgress(position)
     lastSavedEntryId = ActiveQueue.entryIdAt(index)
     lastSavedFinished = playbackPhase == PlaybackPhase.Finished
+    val wasPlaying = when {
+        activeMv != null || playbackPhase == PlaybackPhase.Failed || lastSavedFinished -> false
+        resumePending >= 0 -> resumePendingWasPlaying
+        else -> effectivePlayIntent()
+    }
     resumeStore.enqueueWrite(PlaybackResume(songs, index, position, radio, recent, order,
-        finished = lastSavedFinished, personalRadar = radar,
+        finished = lastSavedFinished, wasPlaying = wasPlaying, personalRadar = radar,
         collectionId = ActiveQueue.collectionId.takeIf { ActiveQueue.intactCollection }.orEmpty()))
 }

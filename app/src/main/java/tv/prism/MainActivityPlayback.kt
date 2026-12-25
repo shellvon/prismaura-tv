@@ -66,7 +66,8 @@ internal fun shouldAutoResumeOnLaunch(
     retryPlayback: Boolean,
     autoResume: Boolean,
     mvActive: Boolean,
-): Boolean = retryPlayback || (autoResume && !mvActive)
+    wasPlaying: Boolean,
+): Boolean = retryPlayback || (autoResume && wasPlaying && !mvActive)
 
 /**
  * Holds a committed seek target until the out-of-process `:player` MediaController settles on it,
@@ -868,6 +869,7 @@ internal fun MainActivity.updatePendingResolveIntent(wantPlay: Boolean): Boolean
             pass.autoplay = true
             reportPlayback(playbackPhase.message.ifBlank { "正在切换音源…" })
         }
+        saveResumeIfActive()
         return true
     }
     if (!resolvePlayIntent.active) return false
@@ -879,6 +881,7 @@ internal fun MainActivity.updatePendingResolveIntent(wantPlay: Boolean): Boolean
         playbackPhase = PlaybackPhase.Idle
         controller?.pause()
         reportPlayback("已暂停")
+        saveResumeIfActive()
         return true
     }
     resolvePlayIntent.setIntent(wantPlay)
@@ -889,6 +892,7 @@ internal fun MainActivity.updatePendingResolveIntent(wantPlay: Boolean): Boolean
     } else {
         reportPlayback(if (title.isNotBlank()) "正在解析：$title" else playbackPhase.message)
     }
+    saveResumeIfActive()
     return true
 }
 
@@ -915,6 +919,10 @@ internal fun MainActivity.cancelPendingAutoSkipImpl(reportPaused: Boolean = fals
         playbackPhase = PlaybackPhase.Idle
     }
     if (reportPaused) {
+        // A failed stream can still have playWhenReady set when the user cancels the skip.
+        controller?.pause()
+        playing = false
+        saveResumeIfActive()
         val title = queue.getOrNull(queueIndex)?.title.orEmpty()
         reportPlayback(if (title.isNotBlank()) "已暂停：$title" else "已暂停")
     }

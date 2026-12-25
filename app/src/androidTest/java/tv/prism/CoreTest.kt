@@ -2108,10 +2108,12 @@ class CoreTest {
         assertEquals("fixture:b", kept.songs[kept.index].key)
         assertEquals(90_000L, kept.position)
         assertEquals(listOf(1, 2, 0), kept.shuffleOrder)
-        file.writeText(root.put("index", 1).toString())
+        assertFalse(kept.wasPlaying)
+        file.writeText(root.put("index", 1).put("wasPlaying", true).toString())
         val moved = resume.read()!!
         assertEquals("fixture:b", moved.songs[moved.index].key)
         assertEquals(0L, moved.position)
+        assertFalse(moved.wasPlaying)
         val padding = "p".repeat(34_000)
         val queue = List(300) { Song("fixture", JSONObject().put("id", it).put("opaque", padding)) }
         resume.write(queue, 200, 1234L)
@@ -5308,6 +5310,12 @@ class CoreTest {
             val recentWindow1 = (1..80).map { "r-$it" }
             resumeStore.enqueueWrite(tv.prism.playback.PlaybackResume(listOf(s1, s2, s3, s4), 0, 12_000L, radio = true, radioRecent = recentWindow1))
             awaitResume { resumeStore.read()?.songs?.map { it.title } == listOf("S1", "S2", "S3", "S4") }
+
+            val paused = resumeStore.read()!!
+            resumeStore.enqueueWrite(paused.copy(wasPlaying = true))
+            awaitResume { resumeStore.read()?.wasPlaying == true }
+            resumeStore.enqueueWrite(paused)
+            awaitResume { resumeStore.read()?.wasPlaying == false }
 
             // Reorder middle tracks (S2 <-> S3) while keeping size=4, index=0, first=S1, last=S4, position=12_000L identical
             resumeStore.enqueueWrite(tv.prism.playback.PlaybackResume(listOf(s1, s3, s2, s4), 0, 12_000L, radio = true, radioRecent = recentWindow1))

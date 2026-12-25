@@ -81,6 +81,15 @@ class SourceRecoveryTest {
         override fun getSharedPreferences(name: String, mode: Int) = context.getSharedPreferences("$id-$name", mode)
     }
 
+    private suspend fun MainActivity.awaitSavedIntent(song: Song, wasPlaying: Boolean) = withTimeout(5_000) {
+        var saved = resumeStore.read()
+        while (saved == null || saved.wasPlaying != wasPlaying || saved.songs[saved.index].key != song.key) {
+            delay(25)
+            saved = resumeStore.read()
+        }
+        saved
+    }
+
     @Test fun strictRecordingIdentityAndCompleteQualityOrder() {
         fun song(title: String = "验证歌曲", artist: String = "验证歌手", duration: Double = 216.0, album: String = "专辑") =
             Song("test", JSONObject().put("id", "id").put("title", title).put("artist", artist).put("duration", duration).put("album", album))
@@ -433,9 +442,14 @@ class SourceRecoveryTest {
                 await("normal resolution starts before pause") { f.requests.any { it.startsWith("/resolve/A") } }
                 instrumentation.runOnMainSync {
                     assertTrue(activity.effectivePlayIntent())
+                    activity.saveResume()
+                }
+                activity.awaitSavedIntent(original, wasPlaying = true)
+                instrumentation.runOnMainSync {
                     activity.togglePlayback()
                     assertFalse(activity.effectivePlayIntent())
                 }
+                activity.awaitSavedIntent(original, wasPlaying = false)
                 await("normal resolution prepares paused without auto-playing") {
                     activity.loadedKey == original.key && activity.playbackPhase == PlaybackPhase.Ready
                 }
@@ -445,6 +459,19 @@ class SourceRecoveryTest {
                 }
                 await("resuming after paused resolve plays immediately") {
                     loaded(original) && player()!!.playWhenReady
+                }
+                activity.awaitSavedIntent(original, wasPlaying = true)
+                instrumentation.runOnMainSync { activity.pausePlayback() }
+                val paused = activity.awaitSavedIntent(original, wasPlaying = false)
+                val previousAutoResume = activity.autoResume
+                instrumentation.runOnMainSync {
+                    activity.autoResume = true
+                    activity.resetStream(player())
+                    activity.restorePlayback(paused.position, retryPlayback = false, wasPlaying = paused.wasPlaying)
+                    activity.autoResume = previousAutoResume
+                }
+                await("auto-resume respects the saved pause") {
+                    activity.loadedKey == original.key && activity.playbackPhase == PlaybackPhase.Ready && !player()!!.playWhenReady
                 }
                 start("slowGood", false)
                 await("normal resolution starts before pause-then-resume") { f.requests.any { it.startsWith("/resolve/A") } }
@@ -488,9 +515,17 @@ class SourceRecoveryTest {
                     }
                 }
                 rejectLateEvents(oldTrackId)
+                activity.awaitSavedIntent(next, wasPlaying = true)
                 for (tier in listOf("high", "standard")) {
                     val previous = ActiveQueue.attempt.item!!.mediaId
-                    instrumentation.runOnMainSync { activity.switchQuality(tier) }
+                    instrumentation.runOnMainSync {
+                        activity.switchQuality(tier)
+                        if (tier == "high") {
+                            assertEquals(PlaybackPhase.Switching, activity.playbackPhase)
+                            activity.pausePlayback()
+                        }
+                    }
+                    if (tier == "high") activity.awaitSavedIntent(next, wasPlaying = false)
                     await("accepted $tier") {
                         activity.qualitySwitching.isEmpty() && activity.playingQuality == tier &&
                             ActiveQueue.attempt.item?.mediaId != previous && activity.playbackPhase == PlaybackPhase.Ready
@@ -1525,7 +1560,7 @@ class SourceRecoveryTest {
             }
         }
 
-    @Test fun autoSkipAfterFailurePreservesExactDuplicateQueueIndexDuringConcurrentEdits() = runBlocking {
+    @Test fun autoSkipAfterFailurePreservesExactDuplicateQueueIndexDuringConcurrentEdits() = runBlocking<Unit> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val isolated = storage()
         val shortClip = wave(seconds = 16)
@@ -1673,6 +1708,18 @@ class SourceRecoveryTest {
                         activity.loadedKey == songB.key &&
                         activity.queueIndex == 0
                 }
+                // Failure can schedule a skip while the player still intends to play.
+                activity.awaitSavedIntent(songB, wasPlaying = true)
+                instrumentation.runOnMainSync {
+                    assertTrue(player()!!.playWhenReady)
+                    activity.advanceAfterFailure(songB, "test failure")
+                    assertTrue(activity.autoSkipJob?.isActive == true)
+                    activity.togglePhonePlayback()
+                    assertNull(activity.autoSkipJob)
+                    assertFalse(player()!!.playWhenReady)
+                    assertFalse(activity.effectivePlayIntent())
+                }
+                activity.awaitSavedIntent(songB, wasPlaying = false)
             } finally {
                 instrumentation.runOnMainSync {
                     activity.pauseRecoveryIfPending()
@@ -2590,6 +2637,7 @@ class SourceRecoveryTest {
                         p?.mediaItemCount == 2
                 }
                 // Trigger mid-track 403 via stalled/errored stream on same track: recovery==null allows remint!
+                activity.awaitSavedIntent(s1, wasPlaying = true)
                 val beforeRemintCount = resolveCalls.count { it == "s1" }
                 instrumentation.runOnMainSync {
                     val activeId = ActiveQueue.attempt.item!!.mediaId
@@ -2601,11 +2649,14 @@ class SourceRecoveryTest {
                             putString("httpCode", "403")
                         },
                     )
+                    assertEquals(PlaybackPhase.Switching, activity.playbackPhase)
+                    activity.pausePlayback()
                 }
+                activity.awaitSavedIntent(s1, wasPlaying = false)
                 awaitCondition("mid-track 403 triggered same-tier remint and recovered") {
                     resolveCalls.count { it == "s1" } > beforeRemintCount &&
                         activity.playbackPhase == PlaybackPhase.Ready &&
-                        activity.loadedKey == s1.key
+                        activity.loadedKey == s1.key && player()?.playWhenReady == false
                 }
             } finally {
                 instrumentation.runOnMainSync {

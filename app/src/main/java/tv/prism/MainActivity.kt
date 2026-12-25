@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
     internal var lyricHeadStartMs = HEAD_START_MS
     /* Position to restore once the controller connects; -1 means nothing is waiting. */
     internal var resumePending = -1L
+    internal var resumePendingWasPlaying = false
     internal val collectionProgress by lazy { tv.prism.library.CollectionProgressStore(applicationContext) }
     internal var exitingAfterResumeSave = false
     internal var connection: ListenableFuture<MediaController>? = null

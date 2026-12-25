@@ -2182,10 +2182,11 @@ class PointerAndTouchAdaptTest {
 
     @Test
     fun autoResumePreferencePersistsBacksUpAndSyncsAcrossTvAndPhone() = runBlocking<Unit> {
-        assertFalse(shouldAutoResumeOnLaunch(retryPlayback = false, autoResume = false, mvActive = false))
-        assertTrue(shouldAutoResumeOnLaunch(retryPlayback = false, autoResume = true, mvActive = false))
-        assertFalse(shouldAutoResumeOnLaunch(retryPlayback = false, autoResume = true, mvActive = true))
-        assertTrue(shouldAutoResumeOnLaunch(retryPlayback = true, autoResume = false, mvActive = true))
+        assertFalse(shouldAutoResumeOnLaunch(retryPlayback = false, autoResume = false, mvActive = false, wasPlaying = true))
+        assertTrue(shouldAutoResumeOnLaunch(retryPlayback = false, autoResume = true, mvActive = false, wasPlaying = true))
+        assertFalse(shouldAutoResumeOnLaunch(retryPlayback = false, autoResume = true, mvActive = false, wasPlaying = false))
+        assertFalse(shouldAutoResumeOnLaunch(retryPlayback = false, autoResume = true, mvActive = true, wasPlaying = true))
+        assertTrue(shouldAutoResumeOnLaunch(retryPlayback = true, autoResume = false, mvActive = true, wasPlaying = false))
 
         val host = launchIsolated()
         try {
@@ -2261,6 +2262,7 @@ class PointerAndTouchAdaptTest {
                 host.activity.positionMs = 135_000L
                 host.activity.autoResume = true
                 host.activity.resumePending = 135_000L
+                host.activity.resumePendingWasPlaying = true
                 host.activity.connect()
             }
             await("Offline launch autoResume settles to Failed without cascading", timeout = 12_000) {
@@ -2272,6 +2274,7 @@ class PointerAndTouchAdaptTest {
             val persisted = await("ResumeStore written") { isolatedResume.read() }
             assertEquals("Persisted queueIndex must remain 0", 0, persisted.index)
             assertEquals("Persisted position must remain 135000ms", 135_000L, persisted.position)
+            assertFalse(persisted.wasPlaying)
         } finally {
             instrumentation.setInTouchMode(false)
             host.close()

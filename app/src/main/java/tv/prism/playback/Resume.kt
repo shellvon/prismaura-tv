@@ -28,6 +28,7 @@ data class PlaybackResume(
     val finished: Boolean = false,
     val personalRadar: PersonalRadarSession? = null,
     val collectionId: String = "",
+    val wasPlaying: Boolean = false,
 )
 
 /** Last queue and position, so the next launch can put the needle back down where it stopped. */
@@ -93,6 +94,7 @@ class ResumeStore(context: Context) {
                     (0 until minOf(recent.length(), 80)).mapNotNull { recent.opt(it) as? String },
                     shuffle.takeIf { it.size == entries.size }.orEmpty(),
                     current != null && root.optBoolean("finished"),
+                    wasPlaying = current != null && root.optBoolean("wasPlaying", false),
                     personalRadar = restoredRadar,
                     collectionId = if (isRadio || restoredRadar != null) "" else root.optString("collectionId"),
                 )
@@ -100,48 +102,10 @@ class ResumeStore(context: Context) {
         }
 
     internal fun enqueueWrite(resume: PlaybackResume) {
-        writer.launch {
-            val sig = buildSignature(
-                resume.songs,
-                resume.index,
-                resume.position,
-                resume.radio,
-                resume.radioRecent,
-                resume.shuffleOrder,
-                resume.finished,
-                resume.personalRadar,
-                resume.collectionId,
-            )
-            synchronized(fileLock) {
-                if (sig == lastPeriodicSignature && (resume.songs.isEmpty() == !file.baseFile.exists())) {
-                    return@launch
-                }
-            }
-            write(
-                resume.songs,
-                resume.index,
-                resume.position,
-                resume.radio,
-                resume.radioRecent,
-                resume.shuffleOrder,
-                resume.finished,
-                resume.personalRadar,
-                resume.collectionId,
-            )
-        }
+        writer.launch { resume.writeSnapshot(skipUnchanged = true) }
     }
 
-    private fun buildSignature(
-        songs: List<Song>,
-        index: Int,
-        position: Long,
-        radio: Boolean,
-        radioRecent: List<String>,
-        shuffleOrder: List<Int>,
-        finished: Boolean,
-        personalRadar: PersonalRadarSession? = null,
-        collectionId: String = "",
-    ): String {
+    private fun PlaybackResume.buildSignature(): String {
         if (songs.isEmpty()) return "empty"
         val currentKey = songs.getOrNull(index)?.key.orEmpty()
         var queueHash = 1125899906842597L
@@ -158,7 +122,7 @@ class ResumeStore(context: Context) {
         val radarSig = if (!radio && personalRadar != null) {
             "${personalRadar.pluginId}:${personalRadar.nextPage}:${personalRadar.hasMore}:${personalRadar.sourceName}"
         } else ""
-        return "${songs.size}|$index|$currentKey|$queueHash|${position.coerceAtLeast(0L)}|$radio|$finished|${radioRecent.size}|$recentHash|${shuffleOrder.hashCode()}|$radarSig|$collectionId"
+        return "${songs.size}|$index|$currentKey|$queueHash|${position.coerceAtLeast(0L)}|$radio|$finished|$wasPlaying|${radioRecent.size}|$recentHash|${shuffleOrder.hashCode()}|$radarSig|$collectionId"
     }
 
     fun write(
@@ -169,34 +133,15 @@ class ResumeStore(context: Context) {
         radioRecent: List<String> = emptyList(),
         shuffleOrder: List<Int> = emptyList(),
         finished: Boolean = false,
-    ) = writeInternal(songs, index, position, radio, radioRecent, shuffleOrder, finished, null)
+    ) = PlaybackResume(songs, index, position, radio, radioRecent, shuffleOrder, finished).writeSnapshot()
 
-    internal fun write(
-        songs: List<Song>,
-        index: Int,
-        position: Long,
-        radio: Boolean = false,
-        radioRecent: List<String> = emptyList(),
-        shuffleOrder: List<Int> = emptyList(),
-        finished: Boolean = false,
-        personalRadar: PersonalRadarSession? = null,
-        collectionId: String = "",
-    ) = writeInternal(songs, index, position, radio, radioRecent, shuffleOrder, finished, personalRadar, collectionId)
-
-    private fun writeInternal(
-        songs: List<Song>,
-        index: Int,
-        position: Long,
-        radio: Boolean = false,
-        radioRecent: List<String> = emptyList(),
-        shuffleOrder: List<Int> = emptyList(),
-        finished: Boolean = false,
-        personalRadar: PersonalRadarSession? = null,
-        collectionId: String = "",
-    ) {
+    private fun PlaybackResume.writeSnapshot(skipUnchanged: Boolean = false) {
+        val nextSignature = buildSignature()
         synchronized(fileLock) {
             runCatching {
-                val nextSignature = buildSignature(songs, index, position, radio, radioRecent, shuffleOrder, finished, personalRadar, collectionId)
+                if (skipUnchanged && nextSignature == lastPeriodicSignature && songs.isEmpty() == !file.baseFile.exists()) {
+                    return@runCatching
+                }
                 if (songs.isEmpty()) {
                     file.delete()
                     if (!file.baseFile.exists()) {
@@ -227,6 +172,7 @@ class ResumeStore(context: Context) {
                         .put("position", position.coerceAtLeast(0L))
                         .put("radio", radio)
                         .put("finished", finished)
+                        .put("wasPlaying", wasPlaying)
                         .put("radioRecent", JSONArray(radioRecent.takeLast(80)))
                         .put("shuffleOrder", JSONArray(savedOrder))
                         .apply {

@@ -134,8 +134,14 @@ internal fun MainActivity.createPlayerListener(): Player.Listener = object : Pla
     }
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         playing = playWhenReady
-        if (!playWhenReady && playbackPhase == PlaybackPhase.Ready && ActiveQueue.isActiveHost(hostId) &&
-            ActiveQueue.collectionId.isNotBlank()) saveCollectionProgress()
+        val currentAttempt = ActiveQueue.attempt.accepts(controller?.currentMediaItem?.mediaId)
+        val saveIntent = when (playbackPhase) {
+            PlaybackPhase.Ready, PlaybackPhase.Buffering -> currentAttempt
+            // Quality fallback can clear the old item without pausing between candidates.
+            PlaybackPhase.Switching -> qualitySwap != null || (currentAttempt && recovery == null)
+            else -> false
+        }
+        if (saveIntent) saveResumeIfActive()
     }
     override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
         applySuppressionReason(playbackSuppressionReason)
@@ -334,7 +340,10 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
                     if (saved.finished) {
                         durationMs = saved.position
                         playbackPhase = PlaybackPhase.Finished
-                    } else resumePending = saved.position
+                    } else {
+                        resumePending = saved.position
+                        resumePendingWasPlaying = saved.wasPlaying
+                    }
                 }
             }
         } finally {
@@ -588,11 +597,12 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
                 }
                 if (playbackState == Player.STATE_ENDED && ActiveQueue.isActiveHost(hostId)) finishCurrentTrack()
             } else if (playbackPhase == PlaybackPhase.Connecting) playbackPhase = PlaybackPhase.Idle
-            /* Restore paused by default: reopening the app keeps where you stopped unless autoResume is enabled. */
             val at = resumePending
             if (at >= 0 && queue.isNotEmpty()) {
+                val wasPlaying = resumePendingWasPlaying
                 resumePending = -1
-                restorePlayback(at, retryPlayback)
+                resumePendingWasPlaying = false
+                restorePlayback(at, retryPlayback, wasPlaying)
             } else if (retryPlayback && queue.isNotEmpty()) {
                 playAt(queueIndex, openPlayer = false, startAt = positionMs, sourceSong = ephemeralSourceOverride())
             }
