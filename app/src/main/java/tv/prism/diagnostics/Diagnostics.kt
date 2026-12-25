@@ -79,7 +79,14 @@ data class DiagnosticEvent(
     val action: String,
     val durationMs: Long? = null,
     val errorCode: String = "",
-)
+    val loadFailureSummary: String = "",
+) {
+    fun detailSuffix(): String = buildString {
+        durationMs?.let { append(" · ").append(formatLatencyMs(it)) }
+        if (errorCode.isNotBlank()) append(" · err=").append(errorCode)
+        if (loadFailureSummary.isNotBlank()) append(" · 加载失败摘要：").append(loadFailureSummary)
+    }
+}
 
 data class ConsoleErrorEntry(
     val timestampMs: Long,
@@ -170,10 +177,12 @@ object DiagnosticSanitizer {
     private val urlPattern = Regex("https?://[^\\s\"'<>()\\[\\]{}]+", RegexOption.IGNORE_CASE)
     private val queryParamPattern = Regex("[?&][A-Za-z0-9_.-]{1,40}=[^\\s&\"'<>]+")
     private val headerDumpPattern = Regex(
-        "(?i)\\b(cookie|set-cookie|authorization|proxy-authorization)\\s*[:=].*",
+        "(?i)\\b(cookie|set-cookie|authorization|proxy-authorization)[\"']?\\s*[:=].*",
     )
     private val credentialPairPattern = Regex(
-        "(?i)\\b(bearer|token|access_token|refresh_token|secret|password|passwd|sessdata|musickey|authst|keyst|apikey|api_key|cardkey|x-api-key|ck)\\s*[:=]\\s*[^\\s,;\"'<>]+",
+        // Quoted values may contain escaped delimiters. Stop at the closing quote or end of line.
+        """(?i)\b(bearer|(?<!unexpected )token|token(?=[:=])|access_token|refresh_token|secret|password|passwd|sessdata|musickey|authst|keyst|apikey|api_key|cardkey|x-api-key|key|ck)["']?\s*[:=]\s*""" +
+            """(?:"(?:\\[^\r\n]|[^"\\\r\n])*+"?|'(?:\\[^\r\n]|[^'\\\r\n])*+'?|[^\s,;"'<>]+)""",
     )
     private val longOpaqueTokenPattern = Regex("[A-Za-z0-9+/_=-]{32,}")
     private val httpStatusPattern = Regex("\\b(?:HTTP\\s*|status\\s*(?:code)?\\s*[:=]?\\s*|Response code:\\s*)([45]\\d{2})\\b", RegexOption.IGNORE_CASE)
@@ -192,7 +201,8 @@ object DiagnosticSanitizer {
         }
         if (isLoadFailure || jsErrorTypePattern.containsMatchIn(text) ||
             lower.contains("unexpected token") || lower.contains("syntax") ||
-            text.contains("预检失败") || text.contains("加载失败") || text.contains("插件格式无效")
+            text.contains("预检失败") || text.contains("加载失败") ||
+            text.contains("插件格式无效") || text.contains("音源格式无效")
         ) {
             val jsType = jsErrorTypePattern.find(text)?.groupValues?.getOrNull(1)
             val code = jsType?.uppercase(Locale.ROOT) ?: "LOAD_FAILED"
@@ -452,6 +462,7 @@ class DiagnosticsTracker(
                     action = safeMethod,
                     durationMs = safeDuration,
                     errorCode = errorCode,
+                    loadFailureSummary = loadSummary,
                 ),
             )
         }
@@ -782,9 +793,7 @@ object DiagnosticReportBuilder {
             } else {
                 boundedEvents.forEach { ev ->
                     val ts = eventTimeFmt.format(Date(ev.timestampMs))
-                    val dur = ev.durationMs?.let { " · ${formatLatencyMs(it)}" }.orEmpty()
-                    val err = ev.errorCode.takeIf { it.isNotBlank() }?.let { " · err=$it" }.orEmpty()
-                    appendLine("- `[$ts]` `${ev.category.wireName}` · ${ev.pluginName} · `${ev.action}`$dur$err")
+                    appendLine("- `[$ts]` `${ev.category.wireName}` · ${ev.pluginName} · `${ev.action}`${ev.detailSuffix()}")
                 }
             }
         }.trimEnd() + "\n"

@@ -524,6 +524,9 @@ const buildMetadataJson = plugin => {
   });
 };
 
+// Only parsing the plugin source counts. Plugin initialization can itself throw SyntaxError.
+const pluginSyntaxError = Symbol('pluginSyntaxError');
+
 const compilePlugin = (source, variables, appVersion) => {
   const module = { exports: {} };
   const varsSnapshot = variables || {};
@@ -558,7 +561,14 @@ const compilePlugin = (source, variables, appVersion) => {
     }
     throw new Error('不支持的模块: ' + name);
   };
-  new Function('require', '__musicfree_require', 'module', 'exports', 'console', 'env', 'URL', 'process', source)(
+  let initialize;
+  try {
+    initialize = new Function('require', '__musicfree_require', 'module', 'exports', 'console', 'env', 'URL', 'process', source);
+  } catch (err) {
+    if (err instanceof SyntaxError) err[pluginSyntaxError] = true;
+    throw err;
+  }
+  initialize(
     requireModule,
     requireModule,
     module,
@@ -568,9 +578,13 @@ const compilePlugin = (source, variables, appVersion) => {
     window.URL,
     processShim,
   );
-  const loaded = module.exports.default || module.exports;
-  if (!loaded || typeof loaded !== 'object' || typeof loaded.platform !== 'string' || !loaded.platform.trim()) {
-    throw new Error('插件缺少 platform 名称');
+  const exported = module.exports;
+  const loaded = (exported && exported.default) || exported;
+  if (!loaded || typeof loaded !== 'object' || Array.isArray(loaded)) {
+    throw new Error('音源格式无效，请选择 MusicFree 插件文件。');
+  }
+  if (typeof loaded.platform !== 'string' || !loaded.platform.trim()) {
+    throw new Error('音源缺少 platform 名称或名称无效，请确认文件符合 MusicFree 插件规范。');
   }
   return loaded;
 };
@@ -763,6 +777,10 @@ if (isSlotFrame) {
     );
   };
 
+  const loadFailure = err => err && err[pluginSyntaxError] === true
+    ? { error: String(err), syntaxError: true }
+    : { error: String(err && err.message || err) };
+
   const onSlotCommand = msg => {
     if (!msg || typeof msg !== 'object') return;
     const type = msg.type;
@@ -804,7 +822,7 @@ if (isSlotFrame) {
           type: 'describe:done',
           callId: msg.callId,
           ok: false,
-          error: String(err && err.message || err),
+          ...loadFailure(err),
         });
       }
       return;
@@ -824,7 +842,7 @@ if (isSlotFrame) {
           type: 'call:done',
           callId: msg.callId,
           ok: false,
-          error: String(err && err.message || err),
+          ...loadFailure(err),
           __loadFailed: true,
         });
         return;

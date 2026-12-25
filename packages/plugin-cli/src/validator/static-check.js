@@ -98,19 +98,6 @@ const FORBIDDEN_GLOBALS = {
   btoa: ['warning', 'WARN_ATOB_BTOA', '检测到调用 btoa()（传入非 Latin1 字符在 WebView 中会直接抛 InvalidCharacterError）', "建议改用 require('crypto-js').enc.Base64 或纯字节编码"],
 };
 
-const POST_CHROME66_STATIC_CALLS = {
-  'Object.fromEntries': 'Chrome 73+ 才支持 Object.fromEntries（扫码确认解析参数常用，Chrome 66 会抛 TypeError）；请改用 forEach / reduce 手动组装对象',
-  'Object.hasOwn': 'Chrome 93+ 才支持 Object.hasOwn；请改用 Object.prototype.hasOwnProperty.call(obj, key)',
-  'Promise.allSettled': 'Chrome 76+ 才支持 Promise.allSettled；请改用 Promise.all(list.map(p => p.then(v => ({status:"fulfilled",value:v}), r => ({status:"rejected",reason:r}))))',
-  'Promise.any': 'Chrome 85+ 才支持 Promise.any；请改用自定义竞速封装',
-};
-
-const POST_CHROME66_PROTOTYPE_METHODS = {
-  replaceAll: 'Chrome 85+ 才支持 String.prototype.replaceAll；若作用于字符串请改用 str.replace(/.../g, ...) 或 split().join()',
-  matchAll: 'Chrome 73+ 才支持 String.prototype.matchAll；若作用于字符串请改用带 /g 的 RegExp.prototype.exec 循环',
-  flatMap: 'Chrome 69+ 才支持 Array.prototype.flatMap；若作用于数组请改用 reduce / map + concat',
-};
-
 function pushIssue(list, code, line, column, message, hint) {
   list.push({ code, line, column, message, hint });
 }
@@ -124,7 +111,8 @@ function trimSandboxToChrome66(ctx) {
 function extractPluginStackLocation(error) {
   const stack = error && typeof error.stack === 'string' ? error.stack : '';
   for (const line of stack.split('\n')) {
-    const m = line.match(/<anonymous>:(\d+):(\d+)/);
+    // V8 names the VM bundle evalmachine.<anonymous>. Only the final eval location belongs to the plugin.
+    const m = line.match(/^\s*at .*\(eval at .*, <anonymous>:(\d+):(\d+)\)$/);
     if (m && Number(m[1]) >= 3) return { line: Number(m[1]) - 2, column: Number(m[2]) };
   }
   return null;
@@ -303,18 +291,6 @@ function hasTypeofGuardNearby(tokens, idx, name) {
   return false;
 }
 
-function hasGuardNearby(tokens, idx, first, second) {
-  if (hasTypeofGuardNearby(tokens, idx, first)) return true;
-  for (let k = Math.max(0, idx - 12); k < idx; k++) {
-    const a = tokens[k], b = tokens[k + 1], c = tokens[k + 2], d = tokens[k + 3];
-    if (a && a.type === 'ident' && a.value === first && b && b.type === 'punct' && b.value === '.' &&
-        c && c.type === 'ident' && c.value === second && (!d || !(d.type === 'punct' && d.value === '('))) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function hasAnyTypeofCheck(tokens, name) {
   for (let i = 0; i < tokens.length - 1; i++) {
     if (tokens[i].type === 'ident' && tokens[i].value === 'typeof' &&
@@ -330,7 +306,7 @@ function scanChrome66AndSandboxTokens(source) {
   const fileHasTypeofBigInt = hasAnyTypeofCheck(tokens, 'BigInt');
 
   for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i], prev = tokens[i - 1], next = tokens[i + 1];
+    const tok = tokens[i], prev = tokens[i - 1];
     if (tok.type === 'punct') {
       if (tok.value === '?.') {
         pushIssue(errors, 'CHROME66_OPTIONAL_CHAINING', tok.line, tok.column,
@@ -363,28 +339,6 @@ function scanChrome66AndSandboxTokens(source) {
           close && close.type === 'punct' && (close.value === ')' || close.value === ',') && !ALLOWED_MODULES.has(arg.value)) {
         pushIssue(errors, 'UNSUPPORTED_REQUIRE_MODULE', arg.line, arg.column,
           `不支持的 require 模块 "${arg.value}"（宿主运行时会直接抛错）`, '仅允许 require 内置模块：' + Array.from(ALLOWED_MODULES).join(', '));
-      }
-    }
-
-    if (!isProp && (tok.value === 'Object' || tok.value === 'Promise')) {
-      const dot = tokens[i + 1], member = tokens[i + 2], paren = tokens[i + 3];
-      if (dot && dot.type === 'punct' && dot.value === '.' && member && member.type === 'ident' &&
-          paren && paren.type === 'punct' && paren.value === '(') {
-        const fullKey = `${tok.value}.${member.value}`;
-        if (Object.prototype.hasOwnProperty.call(POST_CHROME66_STATIC_CALLS, fullKey) &&
-            !hasGuardNearby(tokens, i, tok.value, member.value)) {
-          pushIssue(errors, 'CHROME66_BUILTIN_API', tok.line, tok.column,
-            `禁止无守卫调用 ${fullKey}()`, POST_CHROME66_STATIC_CALLS[fullKey]);
-        }
-      }
-    }
-
-    if (isProp && Object.prototype.hasOwnProperty.call(POST_CHROME66_PROTOTYPE_METHODS, tok.value) &&
-        next && next.type === 'punct' && next.value === '(') {
-      const owner = tokens[i - 2];
-      if (!(owner && owner.type === 'ident' && (owner.value === 'cheerio' || owner.value === '$'))) {
-        pushIssue(warnings, 'WARN_CHROME66_METHOD', tok.line, tok.column,
-          `检测到调用 .${tok.value}()（Chrome 66 原生原型不含该方法）`, POST_CHROME66_PROTOTYPE_METHODS[tok.value]);
       }
     }
 
@@ -497,8 +451,8 @@ function inspectDescribeAndExports(source, runtimeCode, appVersion) {
     };
     ctx.window = ctx;
     vm.createContext(ctx);
-    vm.runInContext(runtimeCode, ctx);
     trimSandboxToChrome66(ctx);
+    vm.runInContext(runtimeCode, ctx);
     vm.runInContext(CAPTURE_EXPORT_SCRIPT, ctx);
 
     const meta = JSON.parse(ctx.PrismEngine.load(source, {}, appVersion));

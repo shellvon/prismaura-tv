@@ -290,13 +290,15 @@ class PluginClient(
            longer than a search; bulk methods get their own budget. */
         timeoutMs: Long = if (method == "importMusicSheet" || method == "importPlaylist") 180_000 else 35_000,
         priority: CallPriority = priorityForMethod(method),
+        // A candidate update must stay anonymous to the worker, even when its installed name is known.
+        diagnosticName: String? = null,
     ): Any? {
         val limit = workerLimitOverride ?: PluginWorkers.resolve(context)
         val trackEpoch = pluginId.isNotBlank() && method != "clearCookies"
         val epoch = if (trackEpoch) epochOf(pluginId) else 0L
         return gate(limit).withPermit(priority) {
             if (trackEpoch && epochOf(pluginId) != epoch) throw PluginInvalidatedException()
-            callInSlot(source, variables, method, args, pluginId, timeoutMs, limit)
+            callInSlot(source, variables, method, args, pluginId, timeoutMs, limit, diagnosticName)
         }
     }
 
@@ -354,6 +356,7 @@ class PluginClient(
         pluginId: String,
         timeoutMs: Long,
         limit: Int,
+        diagnosticName: String? = null,
     ): Any? {
         val startedAt = SystemClock.elapsedRealtime()
         val variablesJson = variables.toString()
@@ -390,6 +393,7 @@ class PluginClient(
                 }
                 RuntimeDiagnostics.recordPluginCallFailure(
                     pluginId = pluginId,
+                    pluginNameOverride = diagnosticName,
                     method = method,
                     durationMs = SystemClock.elapsedRealtime() - startedAt,
                     errorMessage = "插件执行超时",
@@ -402,6 +406,7 @@ class PluginClient(
             } catch (e: Exception) {
                 RuntimeDiagnostics.recordPluginCallFailure(
                     pluginId = pluginId,
+                    pluginNameOverride = diagnosticName,
                     method = method,
                     durationMs = SystemClock.elapsedRealtime() - startedAt,
                     errorMessage = e.message,
@@ -420,19 +425,20 @@ class PluginClient(
             JSONObject(raw)
         }
         val elapsedMs = SystemClock.elapsedRealtime() - startedAt
-        /* 错误报文一律原样透出。它多半是 V8 的原话（"Invalid or unexpected token"），
-           看着不友好，但只有它能让用户和我们据此查问题：改写成「可能语法太新」之类的
-           推断句，会把「到底是哪种失败」这条线索一起抹掉，而插件报错的原因太多
-           （语法、下了一半、代理塞了 HTML、编码不对……），猜错的代价比原文更高。 */
         if (!response.optBoolean("ok")) {
             val errorMsg = response.optString("error", "插件执行失败")
             RuntimeDiagnostics.recordPluginCallFailure(
                 pluginId = pluginId,
+                pluginNameOverride = diagnosticName,
                 method = method,
                 durationMs = elapsedMs,
                 errorMessage = errorMsg,
                 isLoadFailure = reply.loadFailed,
             )
+            // Keep the original parser error in redacted diagnostics. A malformed file can also fail here.
+            if (reply.loadFailed && response.optBoolean("syntaxError")) {
+                error("无法解析音源脚本。文件可能不完整、存在语法错误或与设备不兼容，请检查文件或联系音源作者。")
+            }
             error(errorMsg)
         }
         val describedName = if (pluginId.isBlank() && method == "describe") {

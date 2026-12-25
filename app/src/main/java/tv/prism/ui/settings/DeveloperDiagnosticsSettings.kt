@@ -48,7 +48,6 @@ import tv.prism.diagnostics.PlaybackDiagnosticsSnapshot
 import tv.prism.diagnostics.PluginHealthStatus
 import tv.prism.diagnostics.RuntimeDiagnostics
 import tv.prism.diagnostics.formatDiagnosticBytes
-import tv.prism.diagnostics.formatLatencyMs
 import tv.prism.remote.DiagnosticsReportServer
 import tv.prism.remote.PrismQr
 import tv.prism.ui.widgets.PrismQrImage
@@ -407,10 +406,8 @@ internal fun DeveloperDiagnosticsSettings(
             ) {
                 reversedEvents.take(5).forEach { ev ->
                     val ts = eventTimeFmt.format(Date(ev.timestampMs))
-                    val dur = ev.durationMs?.let { " · ${formatLatencyMs(it)}" }.orEmpty()
-                    val err = ev.errorCode.takeIf { it.isNotBlank() }?.let { " · err=$it" }.orEmpty()
                     Text(
-                        "[$ts] ${ev.category.wireName} · ${ev.pluginName} · ${ev.action}$dur$err",
+                        "[$ts] ${ev.category.wireName} · ${ev.pluginName} · ${ev.action}${ev.detailSuffix()}",
                         color = if (ev.errorCode.isNotBlank()) c.danger else c.foreground.copy(alpha = .85f),
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
@@ -515,9 +512,7 @@ internal fun DeveloperDiagnosticsSettings(
         val lines = remember(events) {
             events.asReversed().map { ev ->
                 val ts = eventTimeFmt.format(Date(ev.timestampMs))
-                val dur = ev.durationMs?.let { " · ${formatLatencyMs(it)}" }.orEmpty()
-                val err = ev.errorCode.takeIf { it.isNotBlank() }?.let { " · err=$it" }.orEmpty()
-                "[$ts] ${ev.category.wireName} · ${ev.pluginName} · ${ev.action}$dur$err" to (ev.errorCode.isNotBlank())
+                "[$ts] ${ev.category.wireName} · ${ev.pluginName} · ${ev.action}${ev.detailSuffix()}" to (ev.errorCode.isNotBlank())
             }
         }
         DiagnosticLogInspectorDialog(

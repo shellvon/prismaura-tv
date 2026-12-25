@@ -134,6 +134,7 @@
 | `cheerio` | `1.0.0-rc.12` | HTML 解析 |
 
 - **`@react-native-cookies/cookies` 兼容适配**：客户端未打包 React Native 或完整的 `@react-native-cookies/cookies` 包，仅为兼容现有插件提供同名的有限桥接适配；这不代表支持其它任何 RN 模块。
+- **标准库兼容**：插件沙箱在加载脚本前通过内置的 `core-js` 补齐缺失的 `Object.fromEntries`、`Object.hasOwn`、数组的 `flat` / `flatMap` / `at`、字符串的 `at` / `replaceAll` / `matchAll`、`Promise.allSettled`、`Promise.any` 和 `AggregateError`。插件直接调用即可，无需也不能 `require('core-js')`。这不会转译新版语法或提供原生 `BigInt`。
 - **全局注入与 `env.capabilities`**：运行环境注入 `env`、`process`（`0.11.10`，其中 `process.env === env`）及全局 `fetch`。`env.capabilities` 为静态冻结的宿主协议能力对象 `{ structuredLyric: true }`（与用户设置无关，严格模式下对 `env.capabilities = ...` 防御式赋值静默忽略而不抛错；因 Chrome 66 语法约束，请用 `env && env.capabilities && env.capabilities.structuredLyric` 读取，**切勿使用 `?.`**）。`esbuild 0.28.2` 仅用于宿主打包运行时，不提供给插件。
 
 ### 2.2 网络、二进制与 Cookie 规则
@@ -610,7 +611,7 @@ module.exports = {
 
 ```sh
 # 1. 离线静态门禁（<50ms，适合放入 Git pre-commit / CI）：
-#    拦截 ?. / ?? / 123n / 1_000 / Buffer / Object.fromEntries、非法 require、describe 副作用与能力位缺失
+#    拦截 ?. / ?? / 123n / 1_000 / Buffer、非法 require、describe 副作用与能力位缺失
 npx prismaura check /path/to/plugin.js
 
 # 2. 多跳契约体检，按能力检查歌曲取流、歌词候选到 getLyric 的传参和热模块复用
@@ -629,7 +630,7 @@ npx prismaura doctor /path/to/plugin.js --session ~/.prism-session.json
 **排查「手机点确认后登录失败／凭证失效」时的对照清单：**
 - `qrText` 会在支持的交互终端中直接渲染二维码（不落盘临时文件；终端过窄或非 TTY 时自动提示并输出原文）；返回 `qrImageBase64` 时会保存为图片（`/tmp/prism-login-*-qr.png`）供手机真实扫码确认；
 - `--debug` 会逐跳打印脱敏后的 HTTP 状态码、`cookie=` 来源（`jar(...)` / `explicit` / `merged(...)` / `stripped-cross-origin`）、每条 `Set-Cookie` 的入罐结果（`saved` / `deleted` / `rejected(domain_mismatch)`）以及宿主截断前的完整 `message`；
-- 若单测通过但 `--login` 在手机点确认瞬间报 `poll_threw`，重点检查确认分支是否误用了 `Object.fromEntries`、`replaceAll`、`Buffer` 等 Chrome 66 不支持的 API；
+- 若单测通过但 `--login` 在手机点确认瞬间报 `poll_threw`，重点检查确认分支是否依赖 `Buffer`、原生 `BigInt` 等沙箱未提供或旧设备缺失的能力；
 - 若观察到 `cookieWarning`（例如 302 跨域重定向剥离了显式 `headers.Cookie`），请改用内置 `@react-native-cookies/cookies` 或统一走宿主自动 `CookieJar`；
 - 若返回 `confirmed` 但紧接着报 `getAccountInfo 状态为 "expired"/"unauthenticated"` 或账号信息流报错（CLI 将返回退出码 `1`），说明 `pollLoginStatus` 返回的 `variables` 键名或落入 `CookieJar` 的域名／路径与对应接口网关不匹配；
 - 如需协助排查，可将 `--out-trace` 生成的脱敏摘要（默认已遮罩凭据值，切勿传 `--raw-debug`，也切勿分享 `--session` 文件）核对无私人信息后附入 Issue。

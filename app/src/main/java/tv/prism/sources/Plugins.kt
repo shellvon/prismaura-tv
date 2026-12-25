@@ -381,7 +381,7 @@ class Plugins(private val context: Context, val client: PluginClient) {
         duplicate?.let { return SyncResult("插件已安装：${it.displayName}") }
         // Initial inspection before installation runs with empty variables and no Cookie identity.
         val describeBaseUrl = downloadedFromUrl?.takeIf { it.isNotBlank() } ?: url
-        val metadata = precomputedMetadata ?: describeSource(source, describeBaseUrl, priority = describePriority)
+        val metadata = precomputedMetadata ?: describeSource(source, describeBaseUrl, describePriority, previous?.displayName)
         val incoming = Plugin(UUID.randomUUID().toString(), url, source, metadata, JSONObject(), origin = origin)
         return mutex.withLock {
             val state = mutable.value
@@ -487,8 +487,10 @@ class Plugins(private val context: Context, val client: PluginClient) {
         source: String,
         url: String,
         priority: CallPriority = CallPriority.CATALOG,
+        diagnosticName: String? = null,
     ): JSONObject {
-        val metadata = client.call(source, JSONObject(), "describe", priority = priority) as? JSONObject ?: error("插件格式无效")
+        val metadata = client.call(source, JSONObject(), "describe", priority = priority, diagnosticName = diagnosticName)
+            as? JSONObject ?: error("音源格式无效，请选择 MusicFree 插件文件。")
         if (url.isNotBlank() && metadata.optString("srcUrl").isNotBlank()) {
             url.toHttpUrl().resolve(metadata.optString("srcUrl"))?.let { metadata.put("srcUrl", it.toString()) }
         }
@@ -850,12 +852,11 @@ class Plugins(private val context: Context, val client: PluginClient) {
                         val downloaded = downloadWithFallback(
                             candidates = candidates,
                             limit = MAX_SCRIPT,
-                            resolveBaseUrl = entry.url,
                             currentSource = currentSource,
                             expectedSha256 = entry.sha256,
                             describePriority = priority,
                             background = background,
-                            previousUrl = current.url,
+                            previous = current,
                         )
                         if (downloaded.source == currentSource) {
                             SyncResult("已是最新版本：${current.displayName}")
@@ -889,7 +890,6 @@ class Plugins(private val context: Context, val client: PluginClient) {
                             val dl = downloadWithFallback(
                                 candidates = listOf(candEntry.url),
                                 limit = MAX_SCRIPT,
-                                resolveBaseUrl = candEntry.url,
                                 expectedSha256 = candEntry.sha256,
                                 describePriority = priority,
                                 background = background,
@@ -1000,11 +1000,10 @@ class Plugins(private val context: Context, val client: PluginClient) {
         val downloaded = downloadWithFallback(
             candidates = candidates,
             limit = MAX_SCRIPT,
-            resolveBaseUrl = plugin.url,
             currentSource = currentSource,
             describePriority = describePriority,
             background = background,
-            previousUrl = plugin.url,
+            previous = plugin,
         )
         return if (downloaded.source == currentSource) SyncResult("已是最新版本：${plugin.displayName}")
         else storeSource(
@@ -1021,19 +1020,18 @@ class Plugins(private val context: Context, val client: PluginClient) {
     private suspend fun downloadWithFallback(
         candidates: List<String>,
         limit: Int,
-        resolveBaseUrl: String,
         currentSource: String? = null,
         expectedSha256: String? = null,
         describePriority: CallPriority = CallPriority.CATALOG,
         background: Boolean = false,
-        previousUrl: String = "",
+        previous: Plugin? = null,
     ): DownloadedSource {
         require(candidates.isNotEmpty()) { "该音源没有更新地址" }
         var lastError: Exception? = null
         for (candidate in candidates) {
             try {
                 val normalizedCandidate = normalizeUrl(candidate)
-                if (background && previousUrl.startsWith("https://", ignoreCase = true) &&
+                if (background && previous?.url.orEmpty().startsWith("https://", ignoreCase = true) &&
                     normalizedCandidate.startsWith("http://", ignoreCase = true)
                 ) {
                     error("后台更新不允许从 HTTPS 降级为明文 HTTP")
@@ -1060,7 +1058,7 @@ class Plugins(private val context: Context, val client: PluginClient) {
                 /* When fallback URLs remain, validate the script via describeSource inside the loop
                    so truncated/corrupted HTTP 200 responses still fall back to the next candidate. */
                 val metadata = if (candidates.size > 1) {
-                    describeSource(raw, normalizedCandidate, priority = describePriority)
+                    describeSource(raw, normalizedCandidate, describePriority, previous?.displayName)
                 } else null
                 return DownloadedSource(raw, metadata, normalizedCandidate)
             } catch (e: CancellationException) {
@@ -1235,12 +1233,11 @@ class Plugins(private val context: Context, val client: PluginClient) {
                                 downloadWithFallback(
                                     candidates = candidates,
                                     limit = MAX_SCRIPT,
-                                    resolveBaseUrl = url,
                                     currentSource = currentSource,
                                     expectedSha256 = entry.sha256,
                                     describePriority = describePriority,
                                     background = background,
-                                    previousUrl = existing?.url.orEmpty(),
+                                    previous = existing,
                                 ),
                             )
                         } catch (e: CancellationException) {

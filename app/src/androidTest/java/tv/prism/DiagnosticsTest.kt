@@ -20,6 +20,7 @@ import tv.prism.diagnostics.AudioFormatSnapshot
 import tv.prism.diagnostics.DIAGNOSTIC_PRIVACY_DISCLAIMER
 import tv.prism.diagnostics.DiagnosticEventCategory
 import tv.prism.diagnostics.DiagnosticReportBuilder
+import tv.prism.diagnostics.DiagnosticSanitizer
 import tv.prism.diagnostics.DiagnosticsCollector
 import tv.prism.diagnostics.DiagnosticsTracker
 import tv.prism.diagnostics.EnvironmentDiagnosticsSnapshot
@@ -29,6 +30,7 @@ import tv.prism.diagnostics.MAX_LOCAL_CONSOLE_ENTRIES
 import tv.prism.diagnostics.MemoryCacheSnapshot
 import tv.prism.diagnostics.PlaybackDiagnosticsSnapshot
 import tv.prism.diagnostics.PluginHealthStatus
+import tv.prism.diagnostics.RuntimeDiagnostics
 import tv.prism.library.LibraryBackup
 import tv.prism.library.MusicLibrary
 import tv.prism.remote.PhoneInput
@@ -76,6 +78,18 @@ class DiagnosticsTest {
             errorMessage = "SyntaxError at https://secret-cdn.example.test/track.flac?query=secret_param&token=tok_leak_999 Cookie: SESSDATA=secret_cookie_val; auth=xyz",
             isLoadFailure = true,
         )
+        tracker.recordPluginCallFailure(
+            pluginId = "",
+            method = "describe",
+            durationMs = 27L,
+            errorMessage = "SyntaxError: Unexpected token .\nhttps://private.example.test/p.js?key=url_leak Cookie: sid=cookie_leak",
+        )
+        val preflight = tracker.eventsSnapshot().last()
+        assertEquals("SYNTAXERROR", preflight.errorCode)
+        assertEquals("SyntaxError: Unexpected token . [URL] Cookie=[REDACTED]", preflight.loadFailureSummary)
+        assertFalse(tracker.pluginHealth.value.containsKey(""))
+        tracker.recordPluginCallFailure("", "describe", 15L, "key=private_key token='private_token'")
+        assertEquals("key=[REDACTED] token=[REDACTED]", tracker.eventsSnapshot().last().loadFailureSummary)
         // Enable opt-in local console buffer and record sensitive output; must NEVER appear in exported report.
         tracker.setLocalConsoleCaptureEnabled(true)
         tracker.recordLocalConsoleMessage("ERROR", plugin.id, "CONSOLE_SECRET_BEARER_XYZ SESSDATA=console_leak")
@@ -133,9 +147,17 @@ class DiagnosticsTest {
         assertTrue(report.contains("网易云音乐 -> 酷狗音乐"))
         assertTrue(report.contains("mime=audio/flac"))
         assertTrue(report.contains("search, lyric"))
+        assertTrue(report.lineSequence().any {
+            it.contains("未命名音源") && it.contains("describe") && it.contains("加载失败摘要：SyntaxError: Unexpected token .")
+        })
 
         // Privacy allowlist invariants: NONE of these may ever appear in the default exported report.
         val forbidden = listOf(
+            "private.example.test",
+            "private_key",
+            "private_token",
+            "url_leak",
+            "cookie_leak",
             "VAR_SECRET_COOKIE",
             "VAR_TOKEN_12345",
             "VAR_API_KEY_999",
@@ -153,6 +175,42 @@ class DiagnosticsTest {
         forbidden.forEach { secret ->
             assertFalse("Diagnostic report leaked forbidden secret '$secret':\n$report", report.contains(secret))
         }
+    }
+
+    @Test
+    fun failedInitialDescribeKeepsParserDetailsInDiagnostics() = runBlocking {
+        val client = PluginClient(context, workerLimitOverride = 1)
+        val failure = runCatching { client.call("module.exports = ;", JSONObject(), "describe") }.exceptionOrNull()
+        assertTrue(failure?.message.orEmpty().contains("无法解析音源脚本"))
+        assertFalse(failure?.message.orEmpty().contains("Chrome 66"))
+        val event = RuntimeDiagnostics.eventsSnapshot().last { it.action == "describe" }
+        assertEquals("SYNTAXERROR", event.errorCode)
+        assertTrue(event.loadFailureSummary.startsWith("SyntaxError:"))
+    }
+
+    @Test
+    fun loadSummariesPreserveParserSymbolsAndTextAfterCredentials() {
+        for (message in listOf("SyntaxError: Unexpected token : at position 7", "Unexpected token = file.js")) {
+            assertEquals(message, DiagnosticSanitizer.sanitizeLoadFailureSummary(message))
+        }
+        assertEquals("token=[REDACTED] HTTP 401", DiagnosticSanitizer.sanitizeLoadFailureSummary("token='a\\'b' HTTP 401"))
+        val json = DiagnosticSanitizer.sanitizeLoadFailureSummary("""{"key":"a\"b", "msg":"SyntaxError"}""")
+        assertFalse(json.contains("a\\"))
+        assertFalse(json.contains("b\""))
+        assertTrue(json.contains("msg"))
+        assertEquals("token=[REDACTED]", DiagnosticSanitizer.sanitizeLoadFailureSummary("token='not closed"))
+    }
+
+    @Test
+    fun loadEventsKeepSummariesWithoutAHealthRecord() {
+        val tracker = DiagnosticsTracker()
+        val disabled = Plugin("disabled", "", "", JSONObject().put("platform", "停用音源"), JSONObject(), enabled = false)
+        tracker.updatePluginNames(listOf(disabled))
+        for (id in listOf("", disabled.id)) {
+            tracker.recordPluginCallFailure(id, "search", 1, "SyntaxError: Unexpected token .", isLoadFailure = true)
+            assertEquals("SyntaxError: Unexpected token .", tracker.eventsSnapshot().last().loadFailureSummary)
+        }
+        assertTrue(tracker.pluginHealth.value.isEmpty())
     }
 
     @Test

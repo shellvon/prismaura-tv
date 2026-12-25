@@ -184,10 +184,8 @@ function createHostRunner(source, options = {}) {
     };
     ctx.window = ctx;
     vm.createContext(ctx);
+    if (chrome66) trimSandboxToChrome66(ctx);
     vm.runInContext(runtimeCode, ctx);
-    if (chrome66) {
-      trimSandboxToChrome66(ctx);
-    }
     return ctx;
   }
 

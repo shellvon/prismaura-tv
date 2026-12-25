@@ -42,6 +42,7 @@
       if (hasOwn.call(fields, 'error')) payload.error = String(fields.error);
       if (fields.__needReload) payload.__needReload = true;
       if (fields.__loadFailed) payload.__loadFailed = true;
+      if (fields.syntaxError) payload.syntaxError = true;
     }
     const coreJson = JSON.stringify(payload);
     const wireJson = '{"__hostToken":' + JSON.stringify(bridgeSecret) + ',' + coreJson.slice(1);
@@ -291,7 +292,7 @@
           sendResult(callId, { ok: false, error: String(e && e.message || e), __loadFailed: true });
         }
       } else {
-        sendResult(callId, { ok: false, error: String(rawMsg.error || '插件预检失败'), __loadFailed: true });
+        sendResult(callId, { ok: false, error: String(rawMsg.error || '插件预检失败'), syntaxError: rawMsg.syntaxError === true, __loadFailed: true });
       }
       return;
     }
@@ -304,7 +305,7 @@
       if (rawMsg.__loadFailed) {
         destroySlot(slot);
         ensureStandbySlot();
-        sendResult(callInfo.callId, { ok: false, error: String(rawMsg.error || '插件加载失败'), __loadFailed: true });
+        sendResult(callInfo.callId, { ok: false, error: String(rawMsg.error || '插件加载失败'), syntaxError: rawMsg.syntaxError === true, __loadFailed: true });
         return;
       }
       if (callInfo.transient) {

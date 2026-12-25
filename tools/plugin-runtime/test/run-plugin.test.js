@@ -262,11 +262,11 @@ test('runLoginDiagnostics mirrors PluginLoginQr lifecycle: session rotation, var
   }
 });
 
-test('runLoginDiagnostics catches post-confirm Chrome 66 runtime incompatibilities and post-login expired accountInfo', async () => {
+test('runLoginDiagnostics supports Chrome 66 post-confirm polyfills and catches post-login expired accountInfo', async () => {
   // Case A: Plugin calls Object.fromEntries only inside the confirmed branch (reproduces Issue #12 post-confirm failure!)
-  const chrome66CrashSource = `
+  const chrome66Source = `
     module.exports = {
-      platform: 'qr-chrome66-crash',
+      platform: 'qr-chrome66',
       async getLoginSession() { return { session: 's1', qrText: 'https://example.test/qr' }; },
       async pollLoginStatus() {
         const parsed = Object.fromEntries([['token', 'abc']]);
@@ -276,15 +276,15 @@ test('runLoginDiagnostics catches post-confirm Chrome 66 runtime incompatibiliti
   `;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-login-c66-'));
   try {
-    const strictRunner = createHostRunner(chrome66CrashSource, { chrome66: true });
+    const strictRunner = createHostRunner(chrome66Source, { chrome66: true });
     const desc = await strictRunner.call('describe', []);
-    const crashResult = await runLoginDiagnostics(strictRunner, desc.value, {}, {
+    const loginResult = await runLoginDiagnostics(strictRunner, desc.value, {}, {
       intervalMs: 50,
       qrOut: path.join(tmpDir, 'qr1.txt'),
       log: () => {},
     });
-    assert.equal(crashResult.outcome, 'poll_threw');
-    assert.match(crashResult.error, /fromEntries/);
+    assert.equal(loginResult.outcome, 'confirmed');
+    assert.equal(loginResult.variables.token, 'abc');
 
     // Case B: Confirmed succeeds, but getAccountInfo returns status='expired' (reproduces Kugou in Issue #12!)
     const expiredAccSource = `
@@ -647,6 +647,31 @@ test('CLI --out-trace redacts accountInfo profile/errors, callMethod errors, HTT
   }
 });
 
+test('CLI reports plugin initialization locations but never VM bundle coordinates', async () => {
+  const broken = 'module.exports = ;';
+  const parse = await createHostRunner(broken).call('describe');
+  assert.equal(parse.ok, false);
+  assert.equal(parse.location, undefined);
+  assert.doesNotMatch(parse.error, /plugin:/);
+  const source = "const x = 1;\nthrow new Error('init failed');";
+  const init = await createHostRunner(source).call('describe');
+  assert.deepEqual(init.location, { line: 2, column: 7 });
+  const issue = checkPluginSource(source).errors.find(e => e.code === 'DESCRIBE_LOAD_FAILED');
+  assert.equal(issue.line, 2);
+  assert.equal(issue.column, 7);
+});
+
+test('invalid plugin exports explain the MusicFree contract without rejecting lyric-only sources', async () => {
+  for (const source of ['module.exports = null', 'module.exports = 1', 'module.exports = []',
+    'const a = 1', 'module.exports = { platform: " " }']) {
+    const result = await createHostRunner(source).call('describe');
+    assert.equal(result.ok, false);
+    assert.match(result.error, /MusicFree/);
+  }
+  const lyric = await createHostRunner("module.exports = { default: { platform: 'Lyrics', getLyric() {} } }").call('describe');
+  assert.equal(lyric.value.lyric, true);
+});
+
 test('Tier 1 checkPluginSource catches Chrome 66 syntax bombs, forbidden globals, bad require, and contract violations with exact locations', () => {
   // 1. Clean Chrome 66 plugin with tricky comments/strings/ternary `.5` passes with 0 errors
   const cleanSource = `
@@ -657,7 +682,7 @@ test('Tier 1 checkPluginSource catches Chrome 66 syntax bombs, forbidden globals
     var re = /a\\?.b|123n/;
     var safeGlobal = typeof globalThis !== 'undefined' ? globalThis : window;
     module.exports = {
-      platform: 'clean-source',
+      platform: Object.fromEntries([['name', 'clean_source']]).name.replaceAll('_', '-'),
       version: '1.0.0',
       search: function (q) { return Promise.resolve({ isEnd: true, data: [] }); },
       getMediaSource: function (song) { return Promise.resolve({ url: song.url, maxAge: 300 }); }
@@ -681,8 +706,7 @@ test('Tier 1 checkPluginSource catches Chrome 66 syntax bombs, forbidden globals
     "    const big = 123n;",                            // L6: BigInt literal
     "    const num = 1_000;",                           // L7: numeric separator
     "    const buf = Buffer.from('abc');",              // L8: Buffer
-    "    const obj = Object.fromEntries([]);",          // L9: Object.fromEntries
-    "    return { data: [{ id: '1', title, big, num, buf, obj, fs }] };",
+    "    return { data: [{ id: '1', title, big, num, buf, fs }] };",
     "  }",
     "};",
   ].join('\n');
@@ -696,7 +720,6 @@ test('Tier 1 checkPluginSource catches Chrome 66 syntax bombs, forbidden globals
   assert.ok(codes.has('CHROME66_BIGINT_LITERAL'));
   assert.ok(codes.has('CHROME66_NUMERIC_SEPARATOR'));
   assert.ok(codes.has('FORBIDDEN_GLOBAL_BUFFER'));
-  assert.ok(codes.has('CHROME66_BUILTIN_API'));
 
   const optChainErr = badRes.errors.find((e) => e.code === 'CHROME66_OPTIONAL_CHAINING');
   assert.equal(optChainErr.line, 5);

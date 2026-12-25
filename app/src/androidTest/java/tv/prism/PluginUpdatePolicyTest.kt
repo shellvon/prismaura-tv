@@ -17,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import tv.prism.diagnostics.RuntimeDiagnostics
 import tv.prism.library.LibraryBackup
 import tv.prism.library.MusicLibrary
 import tv.prism.sources.AppPlugins
@@ -45,6 +46,70 @@ class PluginUpdatePolicyTest {
 
     private fun pluginScript(platform: String, version: String): String =
         "module.exports = { platform: ${JSONObject.quote(platform)}, version: ${JSONObject.quote(version)}, search: async () => ({ isEnd: true, data: [] }) };"
+
+    @Test
+    fun pluginStandardMethodsWorkDuringDescribeAndInvocation() = runBlocking {
+        val client = PluginClient(context, workerLimitOverride = 1)
+        val source = """
+            const config = Object.fromEntries([['name', 'a-a']]);
+            module.exports = {
+              platform: Object.hasOwn(config, 'name') && config.name.replaceAll('a', 'test'),
+              async search() {
+                const ids = [[1], [2]].flat().flatMap(id => [id, id]);
+                const matches = Array.from('aba'.matchAll(/a/g));
+                const states = await Promise.allSettled([Promise.reject('failed')]);
+                const value = await Promise.any([Promise.reject('failed'), Promise.resolve('ok')]);
+                const empty = await Promise.any([]).catch(e => e instanceof AggregateError && e.errors.length === 0);
+                return [ids.at(-1), 'abc'.at(-1), matches.length, states[0].status, value, empty];
+              }
+            };
+        """.trimIndent()
+        val meta = client.call(source, JSONObject(), "describe") as JSONObject
+        assertEquals("test-test", meta.getString("platform"))
+        val result = client.call(source, JSONObject(), "search", pluginId = UUID.randomUUID().toString())
+        assertEquals("""[2,"c",2,"rejected","ok",true]""", result.toString())
+    }
+
+    @Test
+    fun onlyPluginCompilationErrorsSuggestCompatibleSyntax() = runBlocking {
+        val client = PluginClient(context, workerLimitOverride = 1)
+        for (method in listOf("describe", "search")) {
+            val parseFailure = runCatching { client.call("module.exports = ;", JSONObject(), method) }.exceptionOrNull()
+            assertTrue("$method failed with $parseFailure", parseFailure?.message.orEmpty().contains("无法解析音源脚本"))
+        }
+        val initFailure = runCatching {
+            client.call("throw new SyntaxError('invalid response')", JSONObject(), "describe")
+        }.exceptionOrNull()
+        assertEquals("invalid response", initFailure?.message)
+    }
+
+    @Test
+    fun rejectedUpdatesNameTheInstalledSourceWithoutChangingItsHealth() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val repo = Plugins(isolatedContext(), PluginClient(context))
+            for (fallback in listOf(false, true)) {
+                val name = if (fallback) "双地址测试" else "单地址测试"
+                val url = server.url("/$fallback.js").toString()
+                val updateUrl = if (fallback) server.url("/alternate.js").toString() else url
+                val script = "module.exports = { platform: '$name', srcUrl: '$updateUrl', search() {} };"
+                repo.importSource(script, url)
+                val installed = repo.state.value.plugins.single { it.name == name }
+                val health = RuntimeDiagnostics.healthOf(installed.id)
+                repeat(if (fallback) 2 else 1) { server.enqueue(MockResponse().setBody("module.exports = ;")) }
+                val failure = runCatching { repo.refresh(installed.id) }.exceptionOrNull()
+                assertTrue(failure?.message.orEmpty().contains("无法解析音源脚本"))
+                val event = RuntimeDiagnostics.eventsSnapshot().last { it.action == "describe" }
+                assertEquals(installed.displayName, event.pluginName)
+                assertTrue(event.loadFailureSummary.startsWith("SyntaxError:"))
+                assertEquals(health, RuntimeDiagnostics.healthOf(installed.id))
+                assertEquals(script, repo.state.value.plugins.single { it.id == installed.id }.source)
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
 
     @Test
     fun updatingOnePluginMigratesLegacySourcesAndKeepsOtherSourceFile() = runBlocking {

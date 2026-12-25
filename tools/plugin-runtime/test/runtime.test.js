@@ -38,6 +38,18 @@ function runtime(onRequest, onCookie = () => ({ok:true,value:true}), onAbort = (
   };
 }
 
+test('plugin runtime keeps native standard methods on modern engines', () => {
+  const ctx = vm.createContext({ console, setTimeout, clearTimeout, URL, URLSearchParams, TextEncoder, TextDecoder });
+  ctx.window = ctx;
+  const methods = `[Object.fromEntries, Object.hasOwn, Array.prototype.flat, Array.prototype.flatMap,
+    Array.prototype.at, String.prototype.at, String.prototype.replaceAll, String.prototype.matchAll,
+    AggregateError, Promise.allSettled, Promise.any]`;
+  const before = vm.runInContext(methods, ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../../app/src/main/assets/plugin-runtime.js'), 'utf8'), ctx);
+  const after = vm.runInContext(methods, ctx);
+  before.forEach((native, i) => assert.equal(after[i], native));
+});
+
 test('MusicFree search uses axios and plugin variables and preserves source data', async () => {
   const r = runtime((id, request, context) => {
     assert.match(request.url, /source=netease/);
