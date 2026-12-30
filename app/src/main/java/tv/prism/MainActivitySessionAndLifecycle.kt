@@ -282,10 +282,17 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
             } else {
                 WindowCompat.setDecorFitsSystemWindows(window, profile.isTv)
             }
+            // 显式同步状态栏/导航栏图标明暗度，避免部分 ROM 出现黑底黑字或纯黑条
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
         }
         val fullscreen = !handset || activeMv != null || (playerOpen && (playerScreenOff || playerFullVisual))
-        LaunchedEffect(fullscreen) {
+        LaunchedEffect(fullscreen, light) {
             val bars = WindowCompat.getInsetsController(window, window.decorView)
+            bars.isAppearanceLightStatusBars = light
+            bars.isAppearanceLightNavigationBars = light
             if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars())
             else bars.show(WindowInsetsCompat.Type.systemBars())
         }
