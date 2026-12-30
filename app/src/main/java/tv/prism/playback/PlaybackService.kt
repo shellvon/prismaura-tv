@@ -3,9 +3,11 @@ package tv.prism.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import tv.prism.MainActivity
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -1054,6 +1056,53 @@ class PlaybackService : MediaSessionService() {
                 } catch (e: Exception) {
                     Futures.immediateFailedFuture(e)
                 }
+
+            override fun onMediaButtonEvent(
+                session: MediaSession,
+                controllerInfo: ControllerInfo,
+                mediaButtonIntent: Intent,
+            ): Boolean {
+                val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                } ?: return super.onMediaButtonEvent(session, controllerInfo, mediaButtonIntent)
+
+                if (keyEvent.action != KeyEvent.ACTION_DOWN) {
+                    return when (keyEvent.keyCode) {
+                        KeyEvent.KEYCODE_MEDIA_NEXT,
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                        KeyEvent.KEYCODE_MEDIA_PLAY,
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> true
+                        else -> super.onMediaButtonEvent(session, controllerInfo, mediaButtonIntent)
+                    }
+                }
+                return when (keyEvent.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                        sessionPlayer.seekToNext()
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                        sessionPlayer.seekToPrevious()
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (sessionPlayer.playWhenReady) sessionPlayer.pause() else sessionPlayer.play()
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        sessionPlayer.play()
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        sessionPlayer.pause()
+                        true
+                    }
+                    else -> super.onMediaButtonEvent(session, controllerInfo, mediaButtonIntent)
+                }
+            }
         }
         val sessionIntent = Intent(this, MainActivity::class.java).apply {
             action = ACTION_OPEN_PLAYER
