@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -216,6 +217,8 @@ internal fun songMediaMetadata(
 ): MediaMetadata = MediaMetadata.Builder()
     .setTitle(song.title)
     .setArtist(song.artist)
+    .setUserRating(HeartRating(false))
+    .setOverallRating(HeartRating(false))
     .apply {
         song.album.trim().takeIf { it.isNotEmpty() }?.let(::setAlbumTitle)
         if (artwork != null) setArtworkUri(artwork)

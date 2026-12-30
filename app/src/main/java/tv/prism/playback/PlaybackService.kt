@@ -11,6 +11,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
@@ -18,6 +19,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Rating
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
@@ -907,12 +909,34 @@ class PlaybackService : MediaSessionService() {
                 if (MimeTypes.isAudio(mime)) codecs.sortedBy { !it.softwareOnly } else codecs
             }
         var icy = Bundle.EMPTY
+        var currentFavorite = false
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(mediaSourceFactory)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true).build()
         currentPlayerRef = player
+
+        fun applyFavoriteState(favorite: Boolean, notifyApp: Boolean) {
+            currentFavorite = favorite
+            val item = player.currentMediaItem
+            if (item != null) {
+                val updated = item.mediaMetadata.buildUpon()
+                    .setUserRating(HeartRating(favorite))
+                    .setOverallRating(HeartRating(favorite))
+                    .build()
+                val idx = player.currentMediaItemIndex
+                if (idx in 0 until player.mediaItemCount) {
+                    player.replaceMediaItem(idx, item.buildUpon().setMediaMetadata(updated).build())
+                }
+            }
+            if (notifyApp) {
+                val payload = Bundle().apply { putBoolean("favorite", favorite) }
+                session?.connectedControllers
+                    ?.filter { it.uid == applicationInfo.uid }
+                    ?.forEach { session?.sendCustomCommand(it, playbackToggleFavoriteCommand, payload) }
+            }
+        }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 icy = Bundle.EMPTY
@@ -998,15 +1022,31 @@ class PlaybackService : MediaSessionService() {
         val callback = object : MediaSession.Callback {
             override fun onConnect(session: MediaSession, controller: ControllerInfo): MediaSession.ConnectionResult {
                 val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                if (controller.uid != applicationInfo.uid) return builder.build()
+                val defaults = builder.build()
+                val ratingCommand = SessionCommand(SessionCommand.COMMAND_CODE_SESSION_SET_RATING)
+                if (controller.uid != applicationInfo.uid) {
+                    return builder
+                        .setAvailableSessionCommands(
+                            defaults.availableSessionCommands.buildUpon()
+                                .add(ratingCommand)
+                                .build(),
+                        )
+                        .build()
+                }
                 // A new activity may attach between two ICY updates.
                 builder.setSessionExtras(icy)
-                val defaults = builder.build()
                 return builder
                     .setAvailableSessionCommands(
                         defaults.availableSessionCommands.buildUpon()
                             .add(playbackQueueStateCommand)
                             .add(playbackLoudnessConfigCommand)
+                            .add(playbackFavoriteStateCommand)
+                            .add(ratingCommand)
+                            .build(),
+                    )
+                    .setAvailablePlayerCommands(
+                        defaults.availablePlayerCommands.buildUpon()
+                            .add(Player.COMMAND_SET_MEDIA_ITEM)
                             .build(),
                     )
                     .build()
@@ -1034,6 +1074,10 @@ class PlaybackService : MediaSessionService() {
                     applyLoudnessGain(immediate = false, forceBroadcast = true)
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
+                if (controller.uid == applicationInfo.uid && customCommand.customAction == playbackFavoriteStateCommand.customAction) {
+                    applyFavoriteState(args.getBoolean("favorite", false), notifyApp = false)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
 
@@ -1054,6 +1098,23 @@ class PlaybackService : MediaSessionService() {
                 } catch (e: Exception) {
                     Futures.immediateFailedFuture(e)
                 }
+
+            override fun onSetRating(
+                session: MediaSession,
+                controller: ControllerInfo,
+                rating: Rating,
+            ): ListenableFuture<SessionResult> {
+                val heart = (rating as? HeartRating)?.isHeart ?: !currentFavorite
+                applyFavoriteState(heart, notifyApp = true)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            override fun onSetRating(
+                session: MediaSession,
+                controller: ControllerInfo,
+                mediaId: String,
+                rating: Rating,
+            ): ListenableFuture<SessionResult> = onSetRating(session, controller, rating)
         }
         val sessionIntent = Intent(this, MainActivity::class.java).apply {
             action = ACTION_OPEN_PLAYER

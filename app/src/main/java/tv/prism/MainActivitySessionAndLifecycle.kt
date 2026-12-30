@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -66,11 +67,13 @@ import tv.prism.playback.PlaybackService
 import tv.prism.playback.ResumeStore
 import tv.prism.playback.audioStreamLabel
 import tv.prism.playback.playbackAttemptCommand
+import tv.prism.playback.playbackFavoriteStateCommand
 import tv.prism.playback.LoudnessProcessingSnapshot
 import tv.prism.playback.playbackLoudnessConfigCommand
 import tv.prism.playback.playbackLoudnessStatusCommand
 import tv.prism.playback.playbackQueueStateCommand
 import tv.prism.playback.playbackSessionStepCommand
+import tv.prism.playback.playbackToggleFavoriteCommand
 import tv.prism.sources.AppPlugins
 import tv.prism.sources.SourcePlatforms
 import tv.prism.ui.LocalDeviceProfile
@@ -323,6 +326,18 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
             recentArtists = loadRecentArtists()
             bundle.library?.let { loadedLibrary ->
                 library = loadedLibrary
+                // 必须在 library 初始化后再订阅其 StateFlow，避免启动时 UninitializedPropertyAccessException
+                lifecycleScope.launch {
+                    combine(
+                        snapshotFlow { controller to queue.getOrNull(queueIndex)?.key },
+                        loadedLibrary.state,
+                    ) { (ctrl, songKey), libState ->
+                        val fav = songKey != null && libState.favorites.any { it.key == songKey }
+                        Triple(ctrl, songKey, fav)
+                    }.distinctUntilChanged().collect { (ctrl, _, fav) ->
+                        syncSessionFavoriteState(fav, ctrl)
+                    }
+                }
                 val saved = bundle.savedResume
                 // The service may already own the queue when the activity is recreated.
                 if (queue.isEmpty() && saved != null) {
@@ -519,6 +534,18 @@ internal fun MainActivity.syncSessionQueueState(
     )
 }
 
+internal fun MainActivity.syncSessionFavoriteState(
+    favorite: Boolean,
+    target: MediaController? = controller,
+) {
+    val c = target ?: return
+    if (!c.isConnected) return
+    c.sendCustomCommand(
+        playbackFavoriteStateCommand,
+        Bundle().apply { putBoolean("favorite", favorite) },
+    )
+}
+
 internal fun MainActivity.syncSessionLoudnessConfig(target: MediaController? = controller) {
     val c = target ?: return
     if (!c.isConnected) return
@@ -566,6 +593,16 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
                         playbackSessionStepCommand.customAction -> {
                             val direction = args.getInt("direction", 0)
                             if (direction != 0) step(if (direction > 0) 1 else -1)
+                        }
+                        playbackToggleFavoriteCommand.customAction -> {
+                            val currentSong = queue.getOrNull(queueIndex)
+                            if (currentSong != null) {
+                                val desired = args.getBoolean("favorite", true)
+                                val alreadyFav = library.state.value.favorites.any { it.key == currentSong.key }
+                                if (desired != alreadyFav) {
+                                    toggleFavorite(currentSong)
+                                }
+                            }
                         }
                     }
                 }
