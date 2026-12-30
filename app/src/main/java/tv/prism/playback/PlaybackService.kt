@@ -921,9 +921,14 @@ class PlaybackService : MediaSessionService() {
             currentFavorite = favorite
             val item = player.currentMediaItem
             if (item != null) {
+                val mergedExtras = Bundle().apply {
+                    item.mediaMetadata.extras?.let(::putAll)
+                    putLong(VIVO_MUSIC_WIDGET_SUPPORT_EVENT_KEY, VIVO_MUSIC_WIDGET_SUPPORT_EVENT_VALUE)
+                }
                 val updated = item.mediaMetadata.buildUpon()
                     .setUserRating(HeartRating(favorite))
                     .setOverallRating(HeartRating(favorite))
+                    .setExtras(mergedExtras)
                     .build()
                 val idx = player.currentMediaItemIndex
                 if (idx in 0 until player.mediaItemCount) {

@@ -43,8 +43,11 @@
             </intent-filter>
         </activity>
         <service android:name=".sources.PluginService" android:process=":plugins" android:exported="false" />
-        <service android:name=".playback.PlaybackService" android:process=":player" android:exported="false" android:foregroundServiceType="mediaPlayback">
-            <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
+        <service android:name=".playback.PlaybackService" android:process=":player" android:exported="true" android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="com.vivo.musicwidgetmix.support.service" />
+            </intent-filter>
         </service>
     </application>
 </manifest>

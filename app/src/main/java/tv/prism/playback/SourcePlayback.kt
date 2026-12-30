@@ -210,6 +210,12 @@ fun sourceHeaders(result: JSONObject): Map<String, String> = buildMap {
     }
 }
 
+/**
+ * vivo 原子随身听通用协议支持位：基础播控(0x07) + 进度拖动(0x10) + 收藏爱心(0x40)
+ */
+internal const val VIVO_MUSIC_WIDGET_SUPPORT_EVENT_KEY = "vivomusicmix.media.metadata.support_event"
+internal const val VIVO_MUSIC_WIDGET_SUPPORT_EVENT_VALUE = 0x07L or 0x10L or 0x40L
+
 internal fun songMediaMetadata(
     song: Song,
     artwork: Uri? = null,
@@ -222,7 +228,11 @@ internal fun songMediaMetadata(
     .apply {
         song.album.trim().takeIf { it.isNotEmpty() }?.let(::setAlbumTitle)
         if (artwork != null) setArtworkUri(artwork)
-        if (extras != null) setExtras(extras)
+        val mergedExtras = Bundle().apply {
+            if (extras != null) putAll(extras)
+            putLong(VIVO_MUSIC_WIDGET_SUPPORT_EVENT_KEY, VIVO_MUSIC_WIDGET_SUPPORT_EVENT_VALUE)
+        }
+        setExtras(mergedExtras)
     }
     .build()
 
