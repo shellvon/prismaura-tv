@@ -15,8 +15,12 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -250,9 +254,11 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
     customThemeHue = splashHue
     val initialProfile = resolveDeviceProfile(this).also { activeDeviceProfile = it }
     WindowCompat.setDecorFitsSystemWindows(window, initialProfile.isTv)
+    val appearancePrefs = getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+    val initialFullscreen = AppPreferences.safeBoolean(appearancePrefs, "fullscreen_mode", true)
     WindowCompat.getInsetsController(window, window.decorView).apply {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (!initialProfile.isHandset) hide(WindowInsetsCompat.Type.systemBars())
+        if (initialFullscreen) hide(WindowInsetsCompat.Type.systemBars())
     }
     RuntimeDiagnostics.setLocalConsoleCaptureEnabled(false)
     setContent {
@@ -268,7 +274,19 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
         val prismDensityOverride = if (abs(effectiveDensity.density - baseDensity.density) > 0.001f) effectiveDensity else null
         val handset = profile.isHandset
         val light = remember(theme, customThemeHue) { prismColors(theme, customThemeHue).isLight }
-        LaunchedEffect(profile.isTv, handset, light) {
+        var fullscreenPref by remember {
+            mutableStateOf(AppPreferences.safeBoolean(appearancePrefs, "fullscreen_mode", true))
+        }
+        DisposableEffect(appearancePrefs) {
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+                if (key == "fullscreen_mode") {
+                    fullscreenPref = AppPreferences.safeBoolean(prefs, "fullscreen_mode", true)
+                }
+            }
+            appearancePrefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { appearancePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        LaunchedEffect(profile.isTv, handset, light, fullscreenPref) {
             if (handset) {
                 enableEdgeToEdge(
                     statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { !light },
@@ -280,10 +298,10 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
                     }
                 }
             } else {
-                WindowCompat.setDecorFitsSystemWindows(window, profile.isTv)
+                WindowCompat.setDecorFitsSystemWindows(window, if (fullscreenPref) profile.isTv else true)
             }
         }
-        val fullscreen = !handset || activeMv != null || (playerOpen && (playerScreenOff || playerFullVisual))
+        val fullscreen = fullscreenPref || activeMv != null || (playerOpen && (playerScreenOff || playerFullVisual))
         LaunchedEffect(fullscreen) {
             val bars = WindowCompat.getInsetsController(window, window.decorView)
             if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars())

@@ -707,7 +707,25 @@ internal fun AppearanceSettings(
             }
         }
     }
+    val appearanceContext = LocalContext.current
+    val appearancePrefs = remember(appearanceContext) {
+        appearanceContext.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+    }
+    var fullscreenMode by remember {
+        mutableStateOf(tv.prism.AppPreferences.safeBoolean(appearancePrefs, "fullscreen_mode", true))
+    }
     SettingsCard("播放界面") {
+        PrismSwitchRow(
+            "全屏沉浸模式",
+            fullscreenMode,
+            { enabled ->
+                fullscreenMode = enabled
+                appearancePrefs.edit().putBoolean("fullscreen_mode", enabled).apply()
+            },
+            edgeToRail.rememberFocus(bodyFocusMemory),
+            description = "关闭时显示顶部状态栏与底部导航栏；开启后隐藏（默认开启）",
+        )
+        SettingsDivider()
         PrismSwitchRow(
             "减少动态效果",
             reduceMotion,

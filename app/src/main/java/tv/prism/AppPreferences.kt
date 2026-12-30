@@ -227,7 +227,7 @@ internal object AppPreferences {
             "gallery_style" -> (raw as? String)?.takeIf { it in ALLOWED_GALLERY_STYLES }
             "custom_theme_hue" -> exactInt(raw)?.takeIf { it in 0..359 }
             "custom_theme_unlocked", "mini_lyrics", "reduce_motion", "oled_pixel_shift",
-            "player_idle_enabled", "developer_mode", "hide_heading", "sub_lyrics" -> raw as? Boolean
+            "player_idle_enabled", "developer_mode", "hide_heading", "sub_lyrics", "fullscreen_mode" -> raw as? Boolean
             "player_idle_duration" -> exactInt(raw)?.takeIf { it in ALLOWED_IDLE_MINUTES }
             "player_idle_minutes" -> exactInt(raw)?.takeIf { it in ALLOWED_IDLE_MINUTES_WITH_OFF }
             "player_idle_action" -> (raw as? String)?.takeIf { it in ALLOWED_IDLE_ACTIONS }
