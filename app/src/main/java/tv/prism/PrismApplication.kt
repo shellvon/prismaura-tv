@@ -108,8 +108,9 @@ class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provid
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             @Volatile private var showing = false
             @Volatile private var scanning = false
+            @Volatile private var dismissedForProcess = false
             override fun onActivityResumed(activity: Activity) {
-                if (showing || scanning || activity !is MainActivity) return
+                if (showing || scanning || dismissedForProcess || activity !is MainActivity) return
                 scanning = true
                 val dir = filesDir
                 crashScanExecutor.execute {
@@ -124,7 +125,7 @@ class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provid
                         scanning = false
                         return@execute
                     }
-                    val (file, trace) = found
+                    val (_, trace) = found
                     activity.runOnUiThread {
                         scanning = false
                         if (showing || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
@@ -187,8 +188,12 @@ class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provid
                         }
                         val dialog = AlertDialog.Builder(activity).setTitle("崩溃诊断")
                             .setView(body)
-                            .setPositiveButton("关闭并清除") { _, _ -> file.delete() }
-                            .setNegativeButton("稍后处理") { _, _ -> }
+                            .setPositiveButton("关闭并清除") { _, _ ->
+                                dir.listFiles()
+                                    ?.filter { it.name.startsWith("crash-") && it.name.endsWith(".txt") }
+                                    ?.forEach { it.delete() }
+                            }
+                            .setNegativeButton("稍后处理") { _, _ -> dismissedForProcess = true }
                             .setOnDismissListener {
                                 runCatching { reportServer?.close() }
                                 showing = false
