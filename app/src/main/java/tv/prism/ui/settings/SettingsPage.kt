@@ -824,6 +824,70 @@ internal fun PlaybackSettings(
             updatePreference = updatePreference,
         )
     }
+    val context = LocalContext.current
+    val playbackPrefs = remember(context) { context.getSharedPreferences("playback", android.content.Context.MODE_PRIVATE) }
+    var downloadQuality by remember {
+        mutableStateOf(tv.prism.AppPreferences.safeString(playbackPrefs, "download_quality", "standard"))
+    }
+    var downloadMaxConcurrent by remember {
+        mutableStateOf(tv.prism.AppPreferences.safeInt(playbackPrefs, "download_max_concurrent", 2).coerceIn(1, 4).toString())
+    }
+    var downloadQualityOrder by remember {
+        mutableStateOf(tv.prism.AppPreferences.safeString(playbackPrefs, "download_quality_order", "desc"))
+    }
+    var downloadAllowCellular by remember {
+        mutableStateOf(tv.prism.AppPreferences.safeBoolean(playbackPrefs, "download_allow_cellular", false))
+    }
+    val concurrentOptions = listOf("1" to "1 个任务", "2" to "2 个任务", "3" to "3 个任务", "4" to "4 个任务")
+    val qualityOrderOptions = listOf("desc" to "优先更低音质", "asc" to "优先更高音质")
+    SettingsCard("下载") {
+        SettingsChoiceRow(
+            "下载默认音质",
+            qualityTiers,
+            downloadQuality,
+            { picked ->
+                downloadQuality = picked
+                playbackPrefs.edit().putString("download_quality", picked).apply()
+            },
+            edgeToRail.rememberFocus(bodyFocusMemory),
+        )
+        SettingsDivider()
+        SettingsChoiceRow(
+            "首选音质不可用时",
+            qualityOrderOptions,
+            downloadQualityOrder,
+            { picked ->
+                downloadQualityOrder = picked
+                playbackPrefs.edit().putString("download_quality_order", picked).apply()
+            },
+            edgeToRail.rememberFocus(bodyFocusMemory),
+        )
+        SettingsDivider()
+        PrismSwitchRow(
+            "使用移动网络下载",
+            downloadAllowCellular,
+            { enabled ->
+                downloadAllowCellular = enabled
+                playbackPrefs.edit().putBoolean("download_allow_cellular", enabled).apply()
+                (context.applicationContext as? tv.prism.PrismApplication)?.downloads?.reevaluateNetworkGate()
+            },
+            edgeToRail.rememberFocus(bodyFocusMemory),
+            description = "关闭时仅在 Wi-Fi 或有线网络下下载",
+        )
+        SettingsDivider()
+        SettingsChoiceRow(
+            "同时下载数量",
+            concurrentOptions,
+            downloadMaxConcurrent,
+            { picked ->
+                downloadMaxConcurrent = picked
+                val value = picked.toIntOrNull()?.coerceIn(1, 4) ?: 2
+                playbackPrefs.edit().putInt("download_max_concurrent", value).apply()
+                (context.applicationContext as? tv.prism.PrismApplication)?.downloads?.pump()
+            },
+            edgeToRail.rememberFocus(bodyFocusMemory),
+        )
+    }
 }
 
 /* All lyric-display and lookup preferences live in this dedicated Room-04/05 section.

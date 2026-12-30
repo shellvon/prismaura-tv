@@ -351,6 +351,8 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
         }
         pluginLoad?.await()?.let { loadedPlugins ->
             plugins = loadedPlugins
+            (application as PrismApplication).pluginsRef = loadedPlugins
+            downloads.pump()
             pendingRadarRestore?.let { radar ->
                 val matched = loadedPlugins.state.value.plugins.firstOrNull {
                     it.id == radar.pluginId && it.enabled && it.capabilities.personalRadar

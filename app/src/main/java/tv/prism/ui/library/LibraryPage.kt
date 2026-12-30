@@ -75,6 +75,7 @@ internal fun LibraryPage(
     val showCloudTab = hasAnyCloud
     val cloudNeedsLoginOnly = !hasReadyCloud && hasAnyCloud
     val showingCloud = selectedList == "cloud" && showCloudTab
+    val showingDownloads = selectedList == "downloads"
     val selectedCloudPlugin =
         if (hasAnyCloud) {
             allCloudPlugins.firstOrNull { it.id == ui.cloudSourceId }
@@ -296,7 +297,7 @@ internal fun LibraryPage(
     val visibleSubjects = if (subjectKind == "artist") artistSubjects else albumSubjects
     val songs =
         when {
-            showingSubjects -> emptyList()
+            showingSubjects || showingDownloads -> emptyList()
             selectedList == "recent" -> libraryState.recent
             selectedPlaylist != null -> selectedPlaylist.songs
             else -> libraryState.favorites
@@ -304,6 +305,7 @@ internal fun LibraryPage(
     val sectionTitle =
         when {
             selectedPlaylist != null -> selectedPlaylist.name
+            showingDownloads -> "我的下载"
             selectedList == "recent" -> "最近播放"
             selectedList == "artists" -> "收藏歌手"
             selectedList == "albums" -> "收藏专辑"
@@ -312,12 +314,12 @@ internal fun LibraryPage(
         }
     val activeCols = if (showingSubjects && subjectKind == "artist") artistCols else collectionCols
     val gridFindThreshold = activeCols.coerceAtLeast(1)
-    val canFindWhenClosed = !libraryManage && !showingCloud && when {
+    val canFindWhenClosed = !libraryManage && !showingCloud && !showingDownloads && when {
         showingSubjects -> visibleSubjects.size > gridFindThreshold
         showingPlaylists -> (libraryState.playlists.size + savedSheets.size) > gridFindThreshold
         else -> songs.isNotEmpty()
     }
-    val canFind = !libraryManage && !showingCloud && when {
+    val canFind = !libraryManage && !showingCloud && !showingDownloads && when {
         showingSubjects ->
             visibleSubjects.isNotEmpty() && (visibleSubjects.size > gridFindThreshold || findingSong)
         showingPlaylists -> {
@@ -446,6 +448,7 @@ internal fun LibraryPage(
             add(LibraryCategoryItem("artists", "歌手", "artist"))
             add(LibraryCategoryItem("playlists", "歌单", "queue"))
             add(LibraryCategoryItem("recent", "最近", "history"))
+            add(LibraryCategoryItem("downloads", "下载", "download"))
             if (showCloudTab || selectedList == "cloud") {
                 add(LibraryCategoryItem("cloud", "云端", "cloud", isCloud = true, showNoticeDot = cloudNeedsLoginOnly))
             }
@@ -455,8 +458,8 @@ internal fun LibraryPage(
 
     val canImport = showingPlaylists
     val canCreatePlaylist = showingPlaylists && actions.createPlaylist != null
-    val canManage = !showingCloud && manageTargets.isNotEmpty()
-    val showTrackQuickPlay = selectedPlaylist == null && !showingCloud && !showingSubjects && !showingPlaylists &&
+    val canManage = !showingCloud && !showingDownloads && manageTargets.isNotEmpty()
+    val showTrackQuickPlay = selectedPlaylist == null && !showingCloud && !showingDownloads && !showingSubjects && !showingPlaylists &&
         !libraryManage && !matches.isNullOrEmpty()
 
     val firstHeaderAction: FocusAnchor? = when {
@@ -787,6 +790,16 @@ internal fun LibraryPage(
                 leftFocus = leftRailAnchor,
                 categoryTrigger = categoryTriggerSlot,
                 navFocus = focus.nav,
+            )
+        } else if (showingDownloads) {
+            val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as tv.prism.PrismApplication
+            DownloadsPanel(
+                downloads = app.downloads,
+                onPlayDownloaded = { downloadedSongs, startIndex ->
+                    val playAt = actions.playCollectionAt
+                    if (playAt != null) playAt(downloadedSongs, startIndex, "downloads", false)
+                    else actions.playSong(downloadedSongs[startIndex])
+                },
             )
         } else if (showingSubjects || showingPlaylists) {
             val favoriteKeys = remember(libraryState.favorites) {

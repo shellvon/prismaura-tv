@@ -73,6 +73,21 @@ internal fun MainActivity.TrackActionsMenu(
                 }
             })
             add(PrismMenuAction("添加到歌单", "queueAdd", navigates = true, keepOpen = true) { pickingPlaylist = true })
+            if (song.pluginId != "local") {
+                val (activeTask, doneTrack) = downloads.statusOf(song.key)
+                val downloadLabel = when {
+                    activeTask != null && activeTask.state.isActive -> "正在下载…"
+                    activeTask != null -> "已在下载队列"
+                    doneTrack != null -> "已下载（重新校验音质）"
+                    else -> "下载歌曲"
+                }
+                add(PrismMenuAction(downloadLabel, "download", active = doneTrack != null, keepOpen = true) {
+                    lifecycleScope.launch {
+                        val res = downloads.enqueue(listOf(song))
+                        notifyMenu(res.message())
+                    }
+                })
+            }
             if (canEnqueue && !atTail) add(PrismMenuAction(if (placedIndex == null) "添加到播放队列" else "移到队尾", "queue") {
                 onDismiss()
                 enqueueSong(song, next = false, targetEntryId = queueEntryArg)

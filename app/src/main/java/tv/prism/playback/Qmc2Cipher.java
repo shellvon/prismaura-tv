@@ -6,7 +6,7 @@ import java.util.Arrays;
 
 /** QMC2 Map/RC4 and Tencent TEA, adapted from Jixun Wu's MIT-licensed qmc2-crypto/tc_tea.
  * See assets/QMC2_NOTICES.txt. Immutable key state; each byte range can be decoded independently. */
-final class Qmc2Cipher {
+public final class Qmc2Cipher {
     private static final int SEGMENT = 5120;
     private static final byte[] SIMPLE_KEY = {0x69, 0x56, 0x46, 0x38, 0x2b, 0x20, 0x15, 0x0b};
     private static final byte[] V2_PREFIX = "QQMusic EncV2,Key:".getBytes(StandardCharsets.US_ASCII);
@@ -38,7 +38,7 @@ final class Qmc2Cipher {
         hash = value;
     }
 
-    static Qmc2Cipher fromEkey(String raw) {
+    public static Qmc2Cipher fromEkey(String raw) {
         if (raw == null || raw.length() > 8192) throw invalidKey();
         String encoded = raw.trim();
         try {
@@ -82,7 +82,7 @@ final class Qmc2Cipher {
         return Base64.decode(value, Base64.DEFAULT);
     }
 
-    void decrypt(long position, byte[] buffer, int offset, int length) {
+    public void decrypt(long position, byte[] buffer, int offset, int length) {
         if (position < 0 || position > Long.MAX_VALUE - length || offset < 0 || length < 0 || offset > buffer.length - length) {
             throw new IllegalArgumentException("无效的音频字节范围");
         }

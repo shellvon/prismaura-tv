@@ -558,6 +558,32 @@ internal fun MainActivity.playAtImpl(
         }
         return
     }
+    if (sourceSong == null) {
+        val localUri = downloads.findLocalUri(song)
+        if (localUri != null) {
+            val done = downloads.statusOf(song.key).second
+            val metadata = songMediaMetadata(song)
+            installStream(player, MediaItem.Builder().setUri(localUri).setMediaMetadata(metadata).build(), positionMs, songKey = song.key)
+            player.prepare()
+            loadedKey = song.key
+            playingQuality = done?.quality.orEmpty()
+            playingRequestedTier = playingQuality
+            if (autoplay && activeMv == null) {
+                player.play()
+                reportPlayback("正在播放（本地下载）：${song.title}")
+            } else {
+                reportPlayback("已暂停（本地下载）：${song.title}")
+            }
+            val lyricPlugin = activePlugins.firstOrNull { it.id == song.pluginId }
+            if (lyricPlugin != null || lyricPluginSearch || enabledExternalLyricSources().isNotEmpty()) {
+                loadLyrics(lyricPlugin, song)
+            } else {
+                lyricSongKey = song.key
+                lyricStatus = LyricStatus.Empty("本地下载暂无歌词", local = true)
+            }
+            return
+        }
+    }
     if (autoSourceFallback && autoplay) {
         if (player.playWhenReady) player.pause()
         loadedKey = ""

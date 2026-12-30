@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     }
 
     internal lateinit var plugins: Plugins
+    internal val downloads get() = (application as PrismApplication).downloads
     internal val isPluginsInitialized: Boolean get() = ::plugins.isInitialized
     internal val discoverySession by lazy { DiscoverySession(this, lifecycleScope) { plugins.client } }
     internal lateinit var library: MusicLibrary
@@ -427,6 +428,39 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bootstrapOnCreate(savedInstanceState)
+        downloads.initialize()
+        lifecycleScope.launch {
+            downloads.events.collect { event ->
+                when (event) {
+                    is tv.prism.download.DownloadEvent.Completed -> {
+                        val prefs = getSharedPreferences("playback", MODE_PRIVATE)
+                        val firstShown = prefs.getBoolean("download_first_success_shown", false)
+                        if (!firstShown) {
+                            prefs.edit().putBoolean("download_first_success_shown", true).apply()
+                            status = "下载完成：《${event.title}》· 可在「我的 → 下载」查看"
+                        } else {
+                            status = "下载完成：《${event.title}》"
+                        }
+                    }
+                    is tv.prism.download.DownloadEvent.Failed -> {
+                        status = "下载失败：《${event.title}》（${event.reason}）"
+                    }
+                    is tv.prism.download.DownloadEvent.BatchFinished -> {
+                        val prefs = getSharedPreferences("playback", MODE_PRIVATE)
+                        val firstShown = prefs.getBoolean("download_first_success_shown", false)
+                        val guide = if (event.succeeded > 0 && !firstShown) {
+                            prefs.edit().putBoolean("download_first_success_shown", true).apply()
+                            " · 可在「我的 → 下载」查看"
+                        } else ""
+                        status = if (event.failed > 0) {
+                            "批量下载结束：成功 ${event.succeeded} 首，失败 ${event.failed} 首$guide"
+                        } else {
+                            "批量下载完成：成功 ${event.succeeded} 首$guide"
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onStart() {

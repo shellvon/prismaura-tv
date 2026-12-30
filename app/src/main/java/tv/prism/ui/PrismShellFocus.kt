@@ -251,7 +251,7 @@ internal fun rememberPrismShellFocusState(
             searchChipFocus = FocusAnchor(),
             searchResultsFocus = FocusAnchor(),
             searchMoreFocus = FocusAnchor(),
-            libraryTabs = listOf("favorites", "albums", "artists", "playlists", "recent", "cloud")
+            libraryTabs = listOf("favorites", "albums", "artists", "playlists", "recent", "downloads", "cloud")
                 .associateWith { FocusAnchor() },
             libraryContentFocus = FocusAnchor(),
             libraryHeaderFocus = FocusAnchor(),

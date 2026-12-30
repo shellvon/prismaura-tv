@@ -20,6 +20,10 @@ import tv.prism.updates.AppUpdates
 /** Typed snapshot of all user preferences loaded safely without throwing [ClassCastException]. */
 internal data class AppPreferencesSnapshot(
     val quality: String,
+    val downloadQuality: String = quality,
+    val downloadMaxConcurrent: Int = 2,
+    val downloadQualityOrder: String = "desc",
+    val downloadAllowCellular: Boolean = false,
     val autoSourceFallback: Boolean,
     val autoResume: Boolean,
     val loudnessNormalization: Boolean = false,
@@ -132,6 +136,14 @@ internal object AppPreferences {
         val quality = safeString(playback, "quality", "standard").let {
             if (it in ALLOWED_QUALITIES) it else "standard"
         }
+        val downloadQuality = safeString(playback, "download_quality", "standard").let {
+            if (it in ALLOWED_QUALITIES) it else "standard"
+        }
+        val downloadMaxConcurrent = safeInt(playback, "download_max_concurrent", 2).coerceIn(1, 4)
+        val downloadQualityOrder = safeString(playback, "download_quality_order", "desc").let {
+            if (it == "asc" || it == "desc") it else "desc"
+        }
+        val downloadAllowCellular = safeBoolean(playback, "download_allow_cellular", false)
         val autoSourceFallback = safeBoolean(playback, SourceRecovery.PREFERENCE, false)
         val autoResume = safeBoolean(playback, "auto_resume", false)
         val loudnessNormalization = safeBoolean(playback, "loudness_normalization", false)
@@ -170,6 +182,10 @@ internal object AppPreferences {
 
         return AppPreferencesSnapshot(
             quality = quality,
+            downloadQuality = downloadQuality,
+            downloadMaxConcurrent = downloadMaxConcurrent,
+            downloadQualityOrder = downloadQualityOrder,
+            downloadAllowCellular = downloadAllowCellular,
             autoSourceFallback = autoSourceFallback,
             autoResume = autoResume,
             loudnessNormalization = loudnessNormalization,
@@ -235,7 +251,10 @@ internal object AppPreferences {
             else -> null
         }
         "playback" -> when (key) {
-            "quality" -> (raw as? String)?.takeIf { it in ALLOWED_QUALITIES }
+            "quality", "download_quality" -> (raw as? String)?.takeIf { it in ALLOWED_QUALITIES }
+            "download_max_concurrent" -> exactInt(raw)?.takeIf { it in 1..4 }
+            "download_quality_order" -> (raw as? String)?.takeIf { it == "asc" || it == "desc" }
+            "download_allow_cellular", "download_first_success_shown" -> raw as? Boolean
             SourceRecovery.PREFERENCE, "auto_resume", "party_mode", "loudness_normalization" -> raw as? Boolean
             "loudness_target_lufs" -> exactInt(raw)?.takeIf { it in ALLOWED_LOUDNESS_TARGET_LUFS }
             "mode" -> (raw as? String)?.takeIf { PlaybackMode.fromId(it) != null }

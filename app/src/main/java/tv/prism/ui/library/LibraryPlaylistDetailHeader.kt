@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import kotlinx.coroutines.launch
 import tv.prism.library.MusicPlaylist
 import tv.prism.ui.LocalPrismViewport
 import tv.prism.ui.widgets.*
@@ -64,6 +65,8 @@ internal fun LibraryPlaylistDetailHeader(
 ) {
     val c = LocalPrismColors.current
     val viewport = LocalPrismViewport.current
+    val dlContext = androidx.compose.ui.platform.LocalContext.current.applicationContext as? tv.prism.PrismApplication
+    val dlScope = androidx.compose.runtime.rememberCoroutineScope()
     val shortHeight = viewport.isShortHeight
     val detailCanAct = manageTargetsCount > 0
     val filteringResults = filterActive && filterTerm.isNotBlank()
@@ -259,6 +262,19 @@ internal fun LibraryPlaylistDetailHeader(
                     headerEdges,
                     style = LibraryActionStyle.Standard,
                     enabled = canPlayNow,
+                )
+            }
+            if (dlContext != null && selectedPlaylist.songs.any { it.pluginId != "local" }) {
+                LibraryToolbarAction(
+                    "下载全部",
+                    {
+                        dlScope.launch {
+                            dlContext.downloads.enqueue(selectedPlaylist.songs)
+                        }
+                    },
+                    headerEdges,
+                    style = LibraryActionStyle.Standard,
+                    icon = "download",
                 )
             }
             if (canFind) {

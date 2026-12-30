@@ -24,13 +24,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -156,6 +159,13 @@ internal fun PlayerMenu(
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
     var draftQuality by remember(song?.key, playingTier, qualitySwitching) { mutableStateOf<String?>(null) }
     var draftRadio by remember(radioActive, radioLoading) { mutableStateOf<Boolean?>(null) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext as? tv.prism.PrismApplication
+    val downloadSnapshot = appContext?.downloads?.state?.collectAsState()?.value
+    val menuScope = rememberCoroutineScope()
+    var downloadNotice by remember(song?.key) { mutableStateOf("") }
+    val activeDownloadTask = song?.let { s -> downloadSnapshot?.queue?.firstOrNull { it.songKey == s.key } }
+    val completedDownloadTrack = song?.let { s -> downloadSnapshot?.completed?.firstOrNull { it.songKey == s.key } }
+    val effectiveNotice = downloadNotice.ifBlank { qualityNotice }
     fun dismiss(action: (() -> Unit)? = null) {
         if (!closing) {
             draftQuality = null
@@ -211,6 +221,25 @@ internal fun PlayerMenu(
         )
         if (song != null && onAddToPlaylist != null) {
             add(MenuEntry("addToPlaylist", "添加到歌单", "", false, RowKind.Open, icon = "queueAdd", group = 1))
+        }
+        if (song != null && song.pluginId != "local" && appContext != null) {
+            val dlLabel = when {
+                activeDownloadTask != null && activeDownloadTask.state.isActive -> "正在下载…"
+                activeDownloadTask != null -> "已在下载队列"
+                completedDownloadTrack != null -> "已下载"
+                else -> "下载歌曲"
+            }
+            add(
+                MenuEntry(
+                    id = "download",
+                    label = dlLabel,
+                    value = if (completedDownloadTrack != null) audioQualityLabel(completedDownloadTrack.quality) else "",
+                    dim = false,
+                    kind = RowKind.Select,
+                    icon = "download",
+                    group = 1,
+                ),
+            )
         }
         if (canArtist) add(MenuEntry("artist", "查看歌手", "", false, RowKind.Open, icon = "artist", group = 1))
         if (canAlbum) add(MenuEntry("album", "查看专辑", "", false, RowKind.Open, icon = "album", group = 1))
@@ -438,6 +467,14 @@ internal fun PlayerMenu(
                 }
             }
             "addToPlaylist" -> dismiss(onAddToPlaylist)
+            "download" -> {
+                val target = song ?: return
+                val manager = appContext?.downloads ?: return
+                menuScope.launch {
+                    val res = manager.enqueue(listOf(target))
+                    downloadNotice = res.message()
+                }
+            }
             "removeFromQueue" -> dismiss(onRemoveFromQueue)
             "artist" -> dismiss(onArtist)
             "album" -> dismiss(onAlbum)
@@ -496,7 +533,7 @@ internal fun PlayerMenu(
             "heading" -> onHideHeading(dir > 0)
             "sub" -> onSubLyrics(dir > 0)
             "calibrate" -> onCalibration((offsetMs + dir * 100L).coerceIn(-LyricCalibration.LIMIT_MS, LyricCalibration.LIMIT_MS))
-            "addToPlaylist", "artist", "album", "lyric", "source", "searchLyric", "sources", "mv", "error" -> if (dir > 0) activate(at)
+            "addToPlaylist", "download", "artist", "album", "lyric", "source", "searchLyric", "sources", "mv", "error" -> if (dir > 0) activate(at)
             else -> Unit
         }
     }
@@ -539,7 +576,7 @@ internal fun PlayerMenu(
                     currentTier = current,
                     qualityEnabled = qualityEnabled,
                     qualitySwitching = qualitySwitching,
-                    qualityNotice = qualityNotice,
+                    qualityNotice = effectiveNotice,
                     moreEntries = quickMoreEntries,
                     onTogglePlay = onTogglePlay,
                     onPrevious = onPrevious,
@@ -697,7 +734,7 @@ internal fun PlayerMenu(
                     sourceLabel = sourceLabel,
                     stream = stream,
                     platform = platform,
-                    qualityNotice = qualityNotice,
+                    qualityNotice = effectiveNotice,
                     compact = metrics.compact,
                     short = metrics.short,
                     headerFocus = if (showKeyboardChrome) headerFocus else MenuHeaderFocus.None,

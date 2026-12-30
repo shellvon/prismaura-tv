@@ -384,6 +384,15 @@ internal fun Glyph(kind: String, modifier: Modifier = Modifier, color: Color) {
                 drawLine(color, p(.44f, .42f), p(.45f, .7f), w * .8f, StrokeCap.Round)
                 drawLine(color, p(.56f, .42f), p(.55f, .7f), w * .8f, StrokeCap.Round)
             }
+            "download" -> {
+                drawLine(color, p(.5f, .18f), p(.5f, .64f), w, StrokeCap.Round)
+                drawPath(path {
+                    moveTo(s * .32f, s * .46f); lineTo(s * .5f, s * .65f); lineTo(s * .68f, s * .46f)
+                }, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path {
+                    moveTo(s * .2f, s * .72f); lineTo(s * .2f, s * .82f); lineTo(s * .8f, s * .82f); lineTo(s * .8f, s * .72f)
+                }, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
             "close" -> {
                 drawLine(color, p(.28f, .28f), p(.72f, .72f), w, StrokeCap.Round)
                 drawLine(color, p(.72f, .28f), p(.28f, .72f), w, StrokeCap.Round)

@@ -28,6 +28,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import tv.prism.download.DownloadConfig
+import tv.prism.download.DownloadManager
+import tv.prism.download.DownloadQualityOrder
 import tv.prism.sources.ArtworkRequestInterceptor
 import tv.prism.sources.PlaylistCovers
 import tv.prism.updates.AppUpdates
@@ -38,6 +41,26 @@ import tv.prism.remote.QR_DURATION_MS
 /** Records uncaught Java exceptions in each process; Android still handles the fatal crash. */
 class PrismApplication : Application(), ImageLoaderFactory, Configuration.Provider {
     internal val appUpdates by lazy { AppUpdates(this) }
+    @Volatile internal var pluginsRef: tv.prism.sources.Plugins? = null
+    internal val downloads by lazy {
+        DownloadManager(
+            context = this,
+            pluginsProvider = { pluginsRef },
+            configProvider = {
+                val prefs = getSharedPreferences("playback", MODE_PRIVATE)
+                val downloadQuality = AppPreferences.safeString(prefs, "download_quality", "standard")
+                val maxConcurrent = AppPreferences.safeInt(prefs, "download_max_concurrent", 2).coerceIn(1, 4)
+                val order = DownloadQualityOrder.fromId(AppPreferences.safeString(prefs, "download_quality_order", "desc"))
+                val allowCellular = AppPreferences.safeBoolean(prefs, "download_allow_cellular", false)
+                DownloadConfig(
+                    quality = downloadQuality,
+                    maxConcurrent = maxConcurrent,
+                    qualityOrder = order,
+                    allowCellular = allowCellular,
+                )
+            },
+        )
+    }
     internal val playlistImageLoader by lazy {
         // The restricted playlist client must not share in-flight failures with the default client.
         imageLoader.newBuilder()
