@@ -499,7 +499,7 @@ internal fun MainActivity.playAtImpl(
     playbackDetail = ""
     playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE
     playbackPhase = PlaybackPhase.Resolving
-    resetStream(player)
+    resetStream(player, pause = true, clearItems = false)
     stallWatchdog.reset(song.key, clearRetries = true)
     if (preloadedHit?.lyricResolved != true && !preserveBetterLyrics) {
         lyricSongKey = ""

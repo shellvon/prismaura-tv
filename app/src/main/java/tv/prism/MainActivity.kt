@@ -438,7 +438,8 @@ class MainActivity : ComponentActivity() {
     internal fun connect(retryPlayback: Boolean = false) = connectImpl(retryPlayback)
 
     // Forwarding member APIs preserving exact call sites across tv.prism.ui.* and androidTest.
-    internal fun resetStream(player: Player?, pause: Boolean = true) = resetStreamImpl(player, pause)
+    internal fun resetStream(player: Player?, pause: Boolean = true, clearItems: Boolean = true) =
+        resetStreamImpl(player, pause, clearItems)
     internal fun trustedPosition(player: Player? = controller): Long = trustedPositionImpl(player)
     internal fun onAttemptEvent(data: Bundle) = onAttemptEventImpl(data)
     internal fun searchUsingSources(ids: Set<String>) = searchUsingSourcesImpl(ids)

@@ -98,7 +98,7 @@ internal fun MainActivity.installStream(
     return item.mediaId
 }
 
-internal fun MainActivity.resetStreamImpl(player: Player?, pause: Boolean = true) {
+internal fun MainActivity.resetStreamImpl(player: Player?, pause: Boolean = true, clearItems: Boolean = true) {
     clearPreload(player)
     seekHold.clear()
     pauseListening(finished = queue.isEmpty())
@@ -110,8 +110,11 @@ internal fun MainActivity.resetStreamImpl(player: Player?, pause: Boolean = true
     stallWatchdog.reset(clearRetries = true)
     loadedKey = ""
     if (pause) player?.pause()
-    player?.stop()
-    player?.clearMediaItems()
+    // 切歌解析期保留当前 MediaItem 与 AudioFocus，避免车机仪表盘/蓝牙闪现 null 或被其他应用抢走
+    if (clearItems) {
+        player?.stop()
+        player?.clearMediaItems()
+    }
 }
 
 internal fun MainActivity.trustedPositionImpl(player: Player? = controller): Long {
