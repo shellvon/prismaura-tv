@@ -634,7 +634,10 @@ internal fun MainActivity.pauseSessionOnStop() {
     wakeKeys.clear()
     if (playbackPhase == PlaybackPhase.WaitingForNetwork) updatePendingResolveIntent(false)
     saveResumeIfActive()
-    if (!phoneSessions.keepAliveForLocalBrowser) closePhoneSessions()
+    // 手机遥控/聚会点歌有独立的空闲超时与“结束遥控”按钮，息屏或切后台时仅关闭一次性扫码表单
+    if (!phoneSessions.keepAliveForLocalBrowser) {
+        phoneSessions.closeForm()
+    }
 }
 
 internal fun MainActivity.tearDownOnDestroy() {
