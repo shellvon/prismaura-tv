@@ -56,11 +56,28 @@ import tv.prism.playback.fallbackPlaybackArtwork
 import tv.prism.ui.widgets.CoverArt
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.NowPlayingBars
+import tv.prism.ui.widgets.resolveArtworkMonogramPalette
 import tv.prism.ui.widgets.vinylRotation
 import kotlin.math.cos
 import kotlin.math.sin
 
 private val TonearmEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+@Composable
+private fun VinylLabel(title: String) {
+    val colors = LocalPrismColors.current
+    Spacer(Modifier.fillMaxSize().drawWithCache {
+        val palette = resolveArtworkMonogramPalette(title, colors, circular = true)
+        val paper = Brush.linearGradient(listOf(palette.topColor, palette.bottomColor))
+        val radius = size.minDimension / 2
+        val stroke = Stroke(.75.dp.toPx())
+        onDrawBehind {
+            drawCircle(paper, radius)
+            drawCircle(palette.grooveColor, radius * .88f, style = stroke)
+            drawCircle(palette.grooveColor, radius * .94f, style = stroke)
+        }
+    })
+}
 
 @Composable
 internal fun VinylTurntableStage(
@@ -240,6 +257,7 @@ internal fun VinylTurntableStage(
                                 sampleSize = 720,
                                 artwork = effectivePlaybackArtwork(song),
                                 fallbackArtwork = fallbackPlaybackArtwork(song),
+                                fallback = { VinylLabel(song?.title.orEmpty()) },
                             )
                         }
                     }

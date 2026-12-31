@@ -154,7 +154,7 @@ internal fun AmbientGallery(
     }
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.CHINA
     val timeFormatter = remember(locale) { SimpleDateFormat("HH:mm", locale) }
-    val dateFormatter = remember(locale) { SimpleDateFormat("M月d日 · EEEE", locale) }
+    val dateFormatter = remember { SimpleDateFormat("M月d日 · EEEE", Locale.CHINA) }
     val timeText = remember(nowMs, timeFormatter) { timeFormatter.format(Date(nowMs)) }
     val dateText = remember(nowMs, dateFormatter) { dateFormatter.format(Date(nowMs)) }
 
