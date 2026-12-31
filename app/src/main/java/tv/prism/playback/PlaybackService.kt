@@ -580,6 +580,11 @@ private class PrismSessionPlayer(
     private var appQueueActive = false
     private var canStepPrev = false
     private var canStepNext = false
+    private var resolvingSwitch = false
+
+    fun updateResolvingSwitch(resolving: Boolean) {
+        resolvingSwitch = resolving
+    }
 
     // Implement Player.Listener directly instead of `Player.Listener by delegate`: Kotlin interface
     // delegation skips Java `default` methods, which would turn every other Media3 callback into a no-op.
@@ -750,6 +755,17 @@ private class PrismSessionPlayer(
     override fun isCommandAvailable(command: Int): Boolean =
         if (!appQueueActive) super.isCommandAvailable(command) else availableCommands.contains(command)
 
+    override fun play() {
+        // 切歌解析期间旧 MediaItem 仍留在播放器中以保持音频焦点，忽略播放指令以免旧歌重播
+        if (resolvingSwitch) return
+        super.play()
+    }
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) {
+        if (playWhenReady && resolvingSwitch) return
+        super.setPlayWhenReady(playWhenReady)
+    }
+
     override fun seekToNext() {
         if (appQueueActive) {
             if (canStepNext) onExternalStep(1)
@@ -774,36 +790,43 @@ private class PrismSessionPlayer(
     }
 
     override fun setMediaItem(mediaItem: MediaItem) {
+        resolvingSwitch = false
         onPlaylistReplaced()
         super.setMediaItem(mediaItem)
     }
 
     override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
+        resolvingSwitch = false
         onPlaylistReplaced()
         super.setMediaItem(mediaItem, startPositionMs)
     }
 
     override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) {
+        resolvingSwitch = false
         onPlaylistReplaced()
         super.setMediaItem(mediaItem, resetPosition)
     }
 
     override fun setMediaItems(mediaItems: List<MediaItem>) {
+        resolvingSwitch = false
         onPlaylistReplaced()
         super.setMediaItems(mediaItems)
     }
 
     override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
+        resolvingSwitch = false
         onPlaylistReplaced()
         super.setMediaItems(mediaItems, resetPosition)
     }
 
     override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+        resolvingSwitch = false
         onPlaylistReplaced()
         super.setMediaItems(mediaItems, startIndex, startPositionMs)
     }
 
     override fun clearMediaItems() {
+        resolvingSwitch = false
         onPlaylistReplaced()
         super.clearMediaItems()
     }
@@ -1022,8 +1045,10 @@ class PlaybackService : MediaSessionService() {
                     val hasQueue = args.getBoolean("hasQueue", false)
                     val canPrev = args.getBoolean("canPrev", false)
                     val canNext = args.getBoolean("canNext", false)
+                    val resolving = args.getBoolean("resolving", false)
                     appQueueStates.remove(controller)
                     appQueueStates[controller] = Triple(hasQueue, canPrev, canNext)
+                    sessionPlayer.updateResolvingSwitch(resolving)
                     syncQueueCapabilities()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
@@ -1044,6 +1069,7 @@ class PlaybackService : MediaSessionService() {
                         sessionPlayer.updateAppQueueState(active = true, prev = active.second, next = active.third)
                     } else {
                         sessionPlayer.updateAppQueueState(active = false, prev = false, next = false)
+                        sessionPlayer.updateResolvingSwitch(false)
                     }
                 }
             }

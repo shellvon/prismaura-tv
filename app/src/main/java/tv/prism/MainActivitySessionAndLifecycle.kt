@@ -307,7 +307,7 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
     lifecycleScope.launch {
         snapshotFlow {
             val (hasQueue, canPrev, canNext) = computeSessionQueueState()
-            listOf(controller, hasQueue, canPrev, canNext)
+            listOf(controller, hasQueue, canPrev, canNext, playbackPhase == PlaybackPhase.Resolving)
         }.distinctUntilChanged().collect {
             syncSessionQueueState()
         }
@@ -509,12 +509,14 @@ internal fun MainActivity.syncSessionQueueState(
     val c = target ?: return
     if (!c.isConnected) return
     val (hasQueue, canPrev, canNext) = overrideState ?: computeSessionQueueState()
+    val resolving = overrideState == null && playbackPhase == PlaybackPhase.Resolving
     c.sendCustomCommand(
         playbackQueueStateCommand,
         Bundle().apply {
             putBoolean("hasQueue", hasQueue)
             putBoolean("canPrev", canPrev)
             putBoolean("canNext", canNext)
+            putBoolean("resolving", resolving)
         },
     )
 }
