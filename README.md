@@ -303,7 +303,9 @@ PrismAura 不申请存储、定位、相机、麦克风或通讯录权限。当�
 
 ## 开发说明
 
-本项目采用 Vibe Coding，开发过程中使用了 AI 辅助。代码、文档及功能描述可能存在错误或遗漏，不能保证完全正确；欢迎通过 Issue 或贡献指出问题。
+本项目采用 Vibe Coding，开发过程中使用了 AI 辅助。代码、文档及功能描述可能存在错误或遗漏。
+
+欢迎通过 [Issue](https://github.com/shellvon/prismaura-tv/issues/new/choose) 反馈问题、提出建议或补充验证结果。外部贡献请先在 Issue 中讨论，仅在维护者明确邀请后提交 PR，详见[贡献指南](CONTRIBUTING.md)。安全问题请[私下反馈](SECURITY.md#报告安全问题)。
 
 ## 构建与接入
 
