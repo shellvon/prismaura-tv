@@ -51,6 +51,7 @@ import tv.prism.ui.widgets.PlatformIcon
 import tv.prism.ui.widgets.PrismAction
 import tv.prism.ui.widgets.PrismDialog
 import tv.prism.ui.widgets.DrawerHeader
+import tv.prism.ui.widgets.DrawerInlineNotice
 import tv.prism.ui.widgets.DrawerScrim
 import tv.prism.ui.widgets.keepFocusVisible
 import tv.prism.ui.widgets.prismBottomSheetInset
@@ -64,10 +65,10 @@ import tv.prism.ui.widgets.drawerOptionVisual
 import tv.prism.ui.widgets.tvClickable
 import tv.prism.ui.widgets.viewportScrollFade
 
-internal class PlaylistImportDraft {
+internal class PlaylistImportDraft(sourceId: String? = null) {
     var url by mutableStateOf("")
     var name by mutableStateOf("")
-    var sourceId by mutableStateOf<String?>(null)
+    var sourceId by mutableStateOf(sourceId)
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -75,9 +76,7 @@ internal class PlaylistImportDraft {
 internal fun MainActivity.PlaylistImportDialog(
     draft: PlaylistImportDraft,
     onDismiss: () -> Unit,
-    onReopen: () -> Unit,
     onStarted: () -> Unit,
-    onError: (String) -> Unit,
     onOpenSources: () -> Unit = {},
 ) {
     val c = LocalPrismColors.current
@@ -88,6 +87,7 @@ internal fun MainActivity.PlaylistImportDialog(
     val primaryFocus = remember { FocusRequester() }
     val firstRowFocus = remember { FocusRequester() }
     var picker by remember { mutableStateOf(false) }
+    var error by remember(draft.url, draft.name, draft.sourceId) { mutableStateOf("") }
     var urlEditing by remember { mutableStateOf(false) }
     var nameEditing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -99,10 +99,13 @@ internal fun MainActivity.PlaylistImportDialog(
     val capable = pluginList.filter {
         it.enabled && (it.metadata.optBoolean("importSheet") || it.metadata.optBoolean("importItem"))
     }
-    val hasSheetImport = capable.any { it.metadata.optBoolean("importSheet") }
-    val hasItemImport = capable.any { it.metadata.optBoolean("importItem") }
+    val chosen = draft.sourceId?.let { id -> capable.firstOrNull { it.id == id } }
+    val missingSource = draft.sourceId != null && chosen == null
+    val hasSheetImport = chosen?.capabilities?.has("importSheet") ?: capable.any { it.capabilities.has("importSheet") }
+    val hasItemImport = chosen?.capabilities?.has("importItem") ?: capable.any { it.capabilities.has("importItem") }
     val capabilityNotice = when {
         capable.isEmpty() -> "还没有支持链接导入的音源，请先添加或管理音源"
+        missingSource -> "所选音源不可用，请重新选择"
         !hasSheetImport && hasItemImport -> "当前音源仅支持导入单曲链接"
         hasSheetImport && !hasItemImport -> "当前音源仅支持导入歌单链接"
         else -> ""
@@ -111,9 +114,8 @@ internal fun MainActivity.PlaylistImportDialog(
     val samePlatform = capable.filter { it.platform == detectedPlatform }
     val detected = if (detectedPlatform == MusicPlatform.OTHER) null
     else samePlatform.firstOrNull { importHints(it).isNotEmpty() } ?: samePlatform.firstOrNull()
-    val chosen = draft.sourceId?.let { id -> capable.firstOrNull { it.id == id } }
     /* 默认跟随识别结果；用户点名之后才覆盖。点名不等于必须先选，只是「我就用这一个」。 */
-    val effective = chosen ?: detected
+    val effective = if (draft.sourceId != null) chosen else detected
     val hints = effective?.let { importHints(it) }.orEmpty()
     var dialogSuppressAutoFocus by remember { mutableStateOf(false) }
     /* 换页前先把焦点交给入口行：它不随换页离场，否则新页上再 request 全部失效。 */
@@ -249,7 +251,7 @@ internal fun MainActivity.PlaylistImportDialog(
                         DrawerHeader(
                             title = "导入歌单或单曲",
                             subtitle = if (picker) {
-                                "选中的音源会记住，手机导入也沿用"
+                                "自动匹配，或指定优先使用的音源"
                             } else if (compactForIme) {
                                 ""
                             } else {
@@ -351,7 +353,7 @@ internal fun MainActivity.PlaylistImportDialog(
                         ImportDoorRow(
                             picker = picker,
                             plugin = effective,
-                            explicit = chosen != null,
+                            explicit = draft.sourceId != null,
                             count = capable.size,
                             focus = doorFocus,
                             compact = compactDialog,
@@ -425,6 +427,7 @@ internal fun MainActivity.PlaylistImportDialog(
                                 )
                             }
 
+                            DrawerInlineNotice(notice = error, isError = true)
                             val compactActions = compactDialog || compactWidth
                             val actionUpTarget = if (showPhoneFill) phoneFocus else doorFocus
                             FlowRow(
@@ -446,17 +449,18 @@ internal fun MainActivity.PlaylistImportDialog(
                                     when {
                                         busy -> "导入中…"
                                         capable.isEmpty() -> "添加或管理音源"
+                                        missingSource -> "重新选择音源"
                                         else -> "开始导入"
                                     },
                                     {
                                         if (capable.isEmpty()) {
                                             onOpenSources()
+                                        } else if (missingSource) {
+                                            picker = true
                                         } else {
-                                            val url = draft.url
-                                            onDismiss()
-                                            runCatching { importPlaylist(draft.name, url, chosen) }
+                                            runCatching { importPlaylist(draft.name, draft.url, chosen) }
                                                 .onSuccess { onStarted() }
-                                                .onFailure { onError(it.message ?: "无法开始导入"); onReopen() }
+                                                .onFailure { error = it.message ?: "无法开始导入" }
                                         }
                                     },
                                     Modifier.focusRequester(primaryFocus).keepFocusVisible().focusProperties {
@@ -495,7 +499,7 @@ internal fun MainActivity.PlaylistImportDialog(
                             ) {
                                 item(key = "import-source:auto") {
                                     ImportOptionRow(
-                                        selected = chosen == null,
+                                        selected = draft.sourceId == null,
                                         title = "自动",
                                         meta = "依次尝试全部",
                                         compact = compactDialog,
@@ -628,6 +632,7 @@ private fun ImportDoorRow(
                     when {
                         plugin != null -> plugin.displayName
                         count == 0 -> "暂无支持链接导入的音源"
+                        explicit -> "所选音源不可用"
                         else -> "自动 · 依次尝试 $count 个音源"
                     },
                     color = c.muted,

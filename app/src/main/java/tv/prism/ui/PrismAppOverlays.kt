@@ -63,8 +63,18 @@ internal class PrismOverlayState(
     val importDraft: PlaylistImportDraft,
 ) {
     var guideOpen by mutableStateOf(false)
-    var importDialog by mutableStateOf(false)
+    var activeImportDraft by mutableStateOf<PlaylistImportDraft?>(null)
+    val importDialog get() = activeImportDraft != null
     var importOrigin by mutableStateOf<Pair<String, FocusRequester>?>(null)
+        private set
+
+    fun openImport(page: String, origin: FocusRequester? = null, sourceId: String? = null) {
+        // A menu kept open underneath the dialog owns its own focus restoration.
+        importOrigin = origin?.let { page to it }
+        // A source shortcut edits its own draft.
+        activeImportDraft = if (sourceId == null) importDraft else PlaylistImportDraft(sourceId)
+    }
+
     var updateOrigin by mutableStateOf<Pair<String, FocusRequester>?>(null)
     var phoneOrigin by mutableStateOf<Pair<String, FocusRequester>?>(null)
     var playerOrigin by mutableStateOf<Pair<String, FocusRequester>?>(null)
@@ -487,15 +497,19 @@ internal fun MainActivity.PrismGlobalOverlaysHost(
         onRunLibraryBatch = onRunLibraryBatch,
     )
 
-    if (overlays.importDialog) {
+    overlays.activeImportDraft?.let { draft ->
         PlaylistImportDialog(
-            overlays.importDraft,
-            onDismiss = { overlays.importDialog = false },
-            onReopen = { overlays.importDialog = true },
-            onStarted = { overlays.libraryListMenu = false },
-            onError = { status = it },
+            draft,
+            onDismiss = { overlays.activeImportDraft = null },
+            onStarted = {
+                val shared = overlays.importDraft
+                if (shared.url.isBlank() && shared.name.isBlank()) shared.sourceId = draft.sourceId
+                overlays.activeImportDraft = null
+                overlays.libraryListMenu = false
+            },
             onOpenSources = {
-                overlays.importDialog = false
+                overlays.activeImportDraft = null
+                overlays.libraryListMenu = false
                 settingsViewModel.open("音源")
                 page = "plugins"
             },
@@ -659,12 +673,8 @@ private fun MainActivity.LibraryListActionMenuDialog(
                 })
             }
             if (showingPlaylists) {
-                add(PrismMenuAction("导入歌单", "import", navigates = true) {
-                    val origin = overlays.menuReturnFocus ?: shellFocus.libraryImportFocus.requester
-                    overlays.importOrigin = page to origin
-                    overlays.menuReturnFocus = null
-                    overlays.libraryListMenu = false
-                    overlays.importDialog = true
+                add(PrismMenuAction("导入歌单", "import", navigates = true, keepOpen = true) {
+                    overlays.openImport(page)
                 })
             }
             if (menuManageable) {

@@ -102,6 +102,7 @@ export interface RemoteSource {
   supportsRecommendations?: boolean;
   supportsCharts?: boolean;
   supportsImport?: boolean;
+  importActionLabel?: string;
   importHints?: string[];
   supportsAccountInfo?: boolean;
   supportsUserPlaylists?: boolean;

@@ -7,6 +7,7 @@ import { handleFeedActionExpired, loadAccountFeed, openAccountFeed, openAccountF
 import { renderPreferences, renderSheetTarget } from "../views/player";
 import { changeSearchFilters, searchSources } from "../views/search";
 import { sourceNode } from "../views/sources";
+import { openDetail } from "../views/detail";
 
 function setQueueExpanded(button: Element, expanded: boolean){
   var actions = button.nextElementSibling as HTMLElement;
@@ -300,7 +301,22 @@ export function bindOverlaysEvents() {
       var actSrc = ((sessionState.snapshot.sources || []).filter(function(item){ return item.id === actId; }))[0];
       var actName = srcSheetAct.getAttribute("data-src-sheet-act");
       if (!actSrc) return;
-      if (actName === "config"){
+      if (actName === "import-sheet"){
+        if (!actSrc.enabled || !actSrc.supportsImport || sessionState.snapshot.importBusy || sessionState.snapshot.partyMode) return;
+        var trigger = sheetsState.sheetReturnFocus?.classList.contains("src-more") ? ".src-more" : ".src-info";
+        closeSheet();
+        // Let Back finish removing the drawer's history entry before pushing the import page.
+        var openImport = function(){
+          requestAnimationFrame(function(){
+            if (!sourceNode(actId)) return;
+            openDetail("import-sheet", function(){
+              return sourceNode(actId)?.querySelector<HTMLButtonElement>(trigger) || $("sources-fold");
+            }, actId);
+          });
+        };
+        if (navigationState.overlayBackPending) navigationState.pendingOverlayOpen = openImport;
+        else openImport();
+      } else if (actName === "config"){
         closeSheet();
         requestAnimationFrame(function(){
           openSourceConfig(actSrc);

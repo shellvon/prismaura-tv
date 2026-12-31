@@ -131,6 +131,7 @@ internal fun MainActivity.PluginSourceRow(
     plugin: Plugin,
     owned: Boolean,
     onConfigure: () -> Unit,
+    onImportLinks: (FocusRequester) -> Unit,
     onWillRemove: () -> Unit,
     onRemoveFailed: () -> Unit = {},
     configureFocus: FocusAnchor,
@@ -603,6 +604,21 @@ internal fun MainActivity.PluginSourceRow(
                                 configuredNavigation = false
                                 status = it.message ?: "无法切换音源"
                             }
+                        },
+                    )
+                }
+                plugin.capabilities.importActionLabel?.let { label ->
+                    add(
+                        PrismMenuAction(
+                            label,
+                            "import",
+                            navigates = true,
+                            enabled = plugin.enabled && !busy,
+                            section = PrismMenuSection.COMMON,
+                        ) {
+                            configuredNavigation = true
+                            menuOpen = false
+                            onImportLinks(configureFocus.requester)
                         },
                     )
                 }

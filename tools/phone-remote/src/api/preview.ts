@@ -14,7 +14,7 @@ export var sample: RemoteSnapshot = {songKey:"demo-track",partyMode:false,playba
   qualities:[{id:"low",label:"流畅"},{id:"standard",label:"标准"},{id:"high",label:"高品"},{id:"super",label:"无损优先"}],
   queueSongs:[{title:"客厅练习曲",artist:"示例演奏者",index:0,position:0,key:"demo-0"},{title:"午后片段",artist:"示例演奏者",index:1,position:1,key:"demo-1"},{title:"夜间片段",artist:"示例演奏者",index:2,position:2,key:"demo-2"}],
   sources:[
-    {id:"demo-primary",name:"自有音频",enabled:true,supportsSearch:true,supportsLyricSearch:true,version:"0.1.0",canUpdate:true,pinnedVersion:false,canPinVersion:true,canRemove:true,supportsImport:true,importHints:["支持粘贴歌单分享链接或纯歌单 ID"],
+    {id:"demo-primary",name:"自有音频",enabled:true,supportsSearch:true,supportsLyricSearch:true,version:"0.1.0",canUpdate:true,pinnedVersion:false,canPinVersion:true,canRemove:true,supportsImport:true,importActionLabel:"使用此音源导入歌单",importHints:["支持粘贴歌单分享链接或纯歌单 ID"],
       supportsUserPlaylists:true,supportsDailyRecommend:true,supportsPersonalRadar:true,
       accountFeedReady:true,accountFeedNeedsLogin:false,
       accountInfo:{status:"authenticated",statusLabel:"已登录",shortLabel:"已登录",checkedAt:0,checkedAtLabel:"",profile:{nickname:"极光听众"},level:"Lv.8"},

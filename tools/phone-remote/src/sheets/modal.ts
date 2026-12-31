@@ -114,7 +114,7 @@ export function showHomeShelves(){
   openSheet("首页栏目 · 可多选", body, "homeShelves");
 }
 function sourceDetailSignatureOf(s: RemoteSource){
-  return s ? JSON.stringify([s.id, s.name, s.author, s.version, s.enabled, s.canUpdate, s.pinnedVersion, s.canPinVersion, s.canRemove, s.platformOverride, s.platformLabel, s.supportsAccountInfo, s.supportsUserPlaylists, s.supportsDailyRecommend, s.supportsPersonalRadar, s.healthStatus, s.healthLabel, s.accountInfo, s.capabilities, (s.fields || []).length]) : "";
+  return s ? JSON.stringify([s.id, s.name, s.author, s.version, s.enabled, s.importActionLabel, sessionState.snapshot.importBusy, sessionState.snapshot.partyMode, s.canUpdate, s.pinnedVersion, s.canPinVersion, s.canRemove, s.platformOverride, s.platformLabel, s.supportsAccountInfo, s.supportsUserPlaylists, s.supportsDailyRecommend, s.supportsPersonalRadar, s.healthStatus, s.healthLabel, s.accountInfo, s.capabilities, (s.fields || []).length]) : "";
 }
 export function showSourceDetail(id: string){
   if (!sessionState.snapshot) return;
@@ -150,6 +150,11 @@ export function showSourceDetail(id: string){
   html += '<div class="src-sheet-actions">';
   var hasFields = (source.fields || []).length > 0;
   html += '<button type="button" class="sheet-option" data-src-sheet-act="config"><span>配置音源<small>' + (hasFields ? '编辑 Cookie、密钥或自定义参数' : '查看音源配置项') + '</small></span><span class="src-opt-trail" aria-hidden="true">›</span></button>';
+  if (source.importActionLabel && !sessionState.snapshot.partyMode){
+    html += '<button type="button" class="sheet-option" data-src-sheet-act="import-sheet"'
+      + (source.enabled && !sessionState.snapshot.importBusy ? '' : ' disabled') + '><span>'
+      + esc(source.importActionLabel) + '</span><span class="src-opt-trail" aria-hidden="true">›</span></button>';
+  }
   if (source.supportsAccountInfo){
     html += '<button type="button" class="sheet-option" data-src-sheet-act="account"><span>刷新账号状态<small>重新读取登录状态与会员信息</small></span></button>';
   }

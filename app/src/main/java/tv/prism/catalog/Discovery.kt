@@ -19,6 +19,12 @@ data class PluginCapabilities(private val metadata: JSONObject) {
     val dailyRecommend get() = has("dailyRecommend")
     val personalRadar get() = has("personalRadar")
     val hasAccountFeeds get() = userPlaylists || dailyRecommend || personalRadar
+    val importActionLabel: String? get() = when {
+        has("importSheet") && has("importItem") -> "使用此音源导入歌单或单曲"
+        has("importSheet") -> "使用此音源导入歌单"
+        has("importItem") -> "使用此音源导入单曲"
+        else -> null
+    }
     val labels get() = buildList {
         if (has("search")) add("搜索")
         if (recommendations) add("推荐歌单")

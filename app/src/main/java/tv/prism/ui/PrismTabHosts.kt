@@ -158,8 +158,7 @@ internal fun MainActivity.HomeTabHost(
             previousTrack = { step(-1) },
             nextTrack = { step(1) },
             importPlaylist = {
-                overlays.importOrigin = page to (shellFocus.homeFocusMemory.value ?: shellFocus.homeBodyFocus.requester)
-                overlays.importDialog = true
+                overlays.openImport(page, shellFocus.homeFocusMemory.value ?: shellFocus.homeBodyFocus.requester)
             },
             openCloudAccounts = {
                 shellFocus.settingsHomeFocusKey = HomeSparseEntry.CloudAccountEntry.focusKey
@@ -571,10 +570,7 @@ internal fun MainActivity.LibraryTabHost(
                 },
                 openPlaylist = { latestOnOpenPlaylistTable(it) },
                 closePlaylist = { latestOnClosePlaylistTable() },
-                importPlaylist = { origin ->
-                    overlays.importOrigin = page to origin
-                    overlays.importDialog = true
-                },
+                importPlaylist = { origin -> overlays.openImport(page, origin) },
                 fillOnPhone = { field, query, onReturn, onQuery ->
                     phoneSessions.openForm(
                         listOf("keyword" to field),
@@ -965,6 +961,7 @@ internal fun MainActivity.SettingsTabHost(
                             shellFocus.requestSubpageFocus(SubpageFocusTarget.PluginConfig(plugin.id))
                             pluginViewModel.configure(plugin.id)
                         },
+                        { origin -> overlays.openImport(page, origin, plugin.id) },
                         onWillRemove,
                         onRemoveFailed,
                         shellFocus.sourceConfigFocus.getOrPut(plugin.id) { FocusAnchor() },

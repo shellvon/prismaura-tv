@@ -513,13 +513,13 @@ export function renderSheetTarget(s: RemoteSnapshot){
   var chosen = null;
   if (sheetsState.sheetImportSourceId){
     chosen = list.filter(function(item){ return item.id === sheetsState.sheetImportSourceId; })[0] || null;
-    if (!chosen) sheetsState.sheetImportSourceId = "";
   }
+  var missingSource = !!sheetsState.sheetImportSourceId && !chosen;
   var pick = $("sheet-source-pick");
   if (pick){
     pick.disabled = !list.length || !!s.importBusy;
     var valNode = $("sheet-source-value");
-    if (valNode) valNode.textContent = !list.length ? "暂无支持导入的音源" : (chosen ? chosen.name : "自动匹配");
+    if (valNode) valNode.textContent = !list.length ? "暂无支持导入的音源" : missingSource ? "所选音源不可用" : (chosen ? chosen.name : "自动匹配");
   }
   var hintsBox = $("sheet-hints");
   if (hintsBox){
@@ -536,11 +536,12 @@ export function renderSheetTarget(s: RemoteSnapshot){
   }
   var line = $("sheet-target");
   var text = !capable ? "没有支持链接导入的音源，请先添加并启用"
+    : missingSource ? "所选音源不可用，请重新选择"
     : chosen ? ("将优先使用「" + chosen.name + "」，失败时仅尝试同平台其他音源")
     : ("按链接匹配，" + capable + " 个音源可用。");
   if (line.textContent !== text) line.textContent = text;
   line.hidden = false;
-  $("sheet-import-btn").disabled = !capable || !!s.importBusy;
+  $("sheet-import-btn").disabled = !capable || missingSource || !!s.importBusy;
 }
 function partyWaitMarkup(label: string){
   return label.split(" · ").map(function(part, i){

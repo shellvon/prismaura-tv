@@ -137,10 +137,14 @@ export function bindImportsEvents() {
     if ($("sheet-import-btn").disabled) return;
     var input = $("sheet-url"), link = input.value.trim(), name = $("sheet-name").value.trim();
     if (!link){ input.focus(); return; }
-    submitAction(this, "importSheet", JSON.stringify({url:link,name:name,sourceId:sheetsState.sheetImportSourceId}), $("sheet-result"), function(){
-      if (input.value.trim() === link) input.value = "";
+    var sourceId = sheetsState.sheetImportSourceId;
+    var saved = sheetsState.savedImportDraft;
+    submitAction(this, "importSheet", JSON.stringify({url:link,name:name,sourceId:sourceId}), $("sheet-result"), function(){
+      // A delayed response belongs to the form that submitted it, even for identical links.
+      if (sheetsState.savedImportDraft !== saved || sheetsState.sheetImportSourceId !== sourceId) return;
+      if (saved && !saved.url.trim() && !saved.name.trim()) saved.sourceId = sourceId;
+      if (input.value.trim() === link) { input.value = ""; input.blur(); }
       if ($("sheet-name").value.trim() === name) $("sheet-name").value = "";
-      input.blur();
     });
   });
 }

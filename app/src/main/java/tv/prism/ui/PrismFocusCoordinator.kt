@@ -412,8 +412,8 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
         open = overlays.importDialog,
         origin = overlays.importOrigin?.second,
         fallback = {
-            if (page == "home") {
-                pageFallbackFocus("home")
+            if (page != "library") {
+                pageFallbackFocus(page)
             } else {
                 when {
                     shellFocus.libraryImportFocus.attached -> shellFocus.libraryImportFocus.requester
@@ -429,7 +429,7 @@ internal fun MainActivity.PrismFocusCoordinatorEffects(
             !queueOpen &&
             !phoneSessions.dialogVisible &&
             !overlays.contentMenuOpen &&
-            (overlays.importOrigin == null || page == overlays.importOrigin?.first),
+            page == overlays.importOrigin?.first,
     )
     RestoreFocusAfterDialog(
         open = radioMenuOpen,

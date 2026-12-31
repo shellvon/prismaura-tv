@@ -123,6 +123,7 @@ export var sheetsState = {
   sheetSourceDetailId: null as string | null,
   sheetSourceDetailSignature: "",
   sheetImportSourceId: "",
+  savedImportDraft: null as {sourceId: string; url: string; name: string} | null,
   sheetImportSourceSignature: "",
   sheetSubscriptionsSignature: "",
   sheetSubBaselineRevision: 0,
