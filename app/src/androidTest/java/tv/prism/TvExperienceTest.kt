@@ -456,6 +456,8 @@ class TvExperienceTest {
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             }
             suspend fun closeView() {
+                // The fixture has no audio source. Stop its delayed skip before checking return focus.
+                instrumentation.runOnMainSync { activity.cancelPendingAutoSkipImpl() }
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 label("视图", focused = true)
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
