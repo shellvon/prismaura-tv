@@ -685,35 +685,29 @@ class PreReleaseAuditPlaybackTest {
             assertEquals("ACTION_CANCEL after horizontal scrub must not commit seek", 0, seekTargets.size)
             assertEquals(30_000L, posState.longValue)
 
+            suspend fun tapControl(label: String) {
+                val node = waitNode { it.contentDescription?.toString() == label || it.text?.toString() == label }
+                val rect = android.graphics.Rect().also(node::getBoundsInScreen)
+                val time = android.os.SystemClock.uptimeMillis()
+                injectTouch(time, time, android.view.MotionEvent.ACTION_DOWN, rect.exactCenterX(), rect.exactCenterY())
+                injectTouch(time, time + 20L, android.view.MotionEvent.ACTION_UP, rect.exactCenterX(), rect.exactCenterY())
+            }
+
             // Review #02: Enter Poster gallery while paused with queueSize = 1, tap 下一首 -> must stay paused!
-            val galleryBtn = waitNode { it.contentDescription?.toString() == "画框" }
-            val galRect = android.graphics.Rect().also(galleryBtn::getBoundsInScreen)
-            val tGal = android.os.SystemClock.uptimeMillis()
-            injectTouch(tGal, tGal, android.view.MotionEvent.ACTION_DOWN, galRect.exactCenterX(), galRect.exactCenterY())
-            injectTouch(tGal, tGal + 20L, android.view.MotionEvent.ACTION_UP, galRect.exactCenterX(), galRect.exactCenterY())
+            tapControl("视图")
+            tapControl("氛围画框")
             waitNode { it.text?.toString()?.contains("已暂停") == true || it.contentDescription?.toString()?.contains("已暂停") == true }
-            val nextBtn = waitNode { it.contentDescription?.toString() == "下一首" }
-            val nextRect = android.graphics.Rect().also(nextBtn::getBoundsInScreen)
-            val tNext = android.os.SystemClock.uptimeMillis()
-            injectTouch(tNext, tNext, android.view.MotionEvent.ACTION_DOWN, nextRect.exactCenterX(), nextRect.exactCenterY())
-            injectTouch(tNext, tNext + 20L, android.view.MotionEvent.ACTION_UP, nextRect.exactCenterX(), nextRect.exactCenterY())
+            tapControl("下一首")
             waitNode { it.text?.toString() == "当前队列仅有一首曲目" }
             assertEquals("Single-track paused gallery tap on 下一首 must not call onNext", 0, nextCalls.get())
             assertTrue("Single-track paused gallery tap on 下一首 must stay paused", !isPlayingState.value)
 
             // Exit gallery -> enter Immersion while paused -> verify song title "远方的山谷" stays visible (Review #05)!
-            val backFromGal = waitNode { it.contentDescription?.toString() == "返回" }
-            val backGalRect = android.graphics.Rect().also(backFromGal::getBoundsInScreen)
-            val tBack = android.os.SystemClock.uptimeMillis()
-            injectTouch(tBack, tBack, android.view.MotionEvent.ACTION_DOWN, backGalRect.exactCenterX(), backGalRect.exactCenterY())
-            injectTouch(tBack, tBack + 20L, android.view.MotionEvent.ACTION_UP, backGalRect.exactCenterX(), backGalRect.exactCenterY())
+            tapControl("返回")
             delay(320)
 
-            val immBtn = waitNode { it.contentDescription?.toString() == "沉浸" }
-            val immRect = android.graphics.Rect().also(immBtn::getBoundsInScreen)
-            val tImm = android.os.SystemClock.uptimeMillis()
-            injectTouch(tImm, tImm, android.view.MotionEvent.ACTION_DOWN, immRect.exactCenterX(), immRect.exactCenterY())
-            injectTouch(tImm, tImm + 20L, android.view.MotionEvent.ACTION_UP, immRect.exactCenterX(), immRect.exactCenterY())
+            tapControl("视图")
+            tapControl("沉浸歌词")
             waitNode { it.text?.toString()?.contains("已暂停") == true || it.contentDescription?.toString()?.contains("已暂停") == true }
             val immTitleNode = waitNode { it.text?.toString()?.startsWith("远方") == true }
             val immTitleRect = android.graphics.Rect().also(immTitleNode::getBoundsInScreen)
