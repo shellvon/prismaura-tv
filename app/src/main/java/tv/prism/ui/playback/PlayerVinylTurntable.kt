@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import tv.prism.library.Song
+import tv.prism.playback.effectivePlaybackArtwork
+import tv.prism.playback.fallbackPlaybackArtwork
 import tv.prism.ui.widgets.CoverArt
 import tv.prism.ui.widgets.LocalPrismColors
 import tv.prism.ui.widgets.NowPlayingBars
@@ -231,7 +233,14 @@ internal fun VinylTurntableStage(
                                 .border(1.5.dp, c.accent.copy(alpha = .42f), CircleShape)
                                 .padding(2.dp),
                         ) {
-                            CoverArt(song, Modifier.fillMaxSize(), radius = labelDiameter / 2, sampleSize = 720)
+                            CoverArt(
+                                song = song,
+                                modifier = Modifier.fillMaxSize(),
+                                radius = labelDiameter / 2,
+                                sampleSize = 720,
+                                artwork = effectivePlaybackArtwork(song),
+                                fallbackArtwork = fallbackPlaybackArtwork(song),
+                            )
                         }
                     }
 
