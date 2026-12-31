@@ -162,9 +162,8 @@ internal fun Modifier.prismPlayerKeyHandling(
     onFullVisualPrevious: () -> Unit,
     onFullVisualNext: () -> Unit,
     draggingRail: Boolean,
-    seekControlsFocused: Boolean,
-    progressFocused: Boolean,
-    canSeek: Boolean,
+    seekControlsFocused: () -> Boolean,
+    supportsSeek: Boolean,
     explainUnavailable: Boolean,
     onBumpSeekNotice: () -> Unit,
     stepPreview: (Key) -> Unit,
@@ -172,8 +171,7 @@ internal fun Modifier.prismPlayerKeyHandling(
     onSeekKeyChange: (Key?) -> Unit,
     preview: MutableState<Long?>,
     commitSeek: (Long) -> Unit,
-    songControl: FocusRequester?,
-    playFocused: Boolean,
+    songControlFocused: () -> Boolean,
     confirmKey: () -> Key?,
     onConfirmKeyChange: (Key?) -> Unit,
     onPlay: () -> Unit,
@@ -245,9 +243,9 @@ internal fun Modifier.prismPlayerKeyHandling(
         }
         return@onPreviewKeyEvent true
     }
-    if (!draggingRail && seekControlsFocused && (if (fullVisual) l2Bar() else progressFocused) &&
-        (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)) {
-        if (!canSeek) {
+    if ((event.key == Key.DirectionLeft || event.key == Key.DirectionRight) &&
+        !draggingRail && seekControlsFocused()) {
+        if (!supportsSeek) {
             if (explainUnavailable && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
                 onBumpSeekNotice()
                 if (fullVisual) onBumpL2Tick() else onBumpInteraction()
@@ -264,8 +262,7 @@ internal fun Modifier.prismPlayerKeyHandling(
         }
         return@onPreviewKeyEvent true
     }
-    if (songControl != null && (progressFocused || playFocused) &&
-        event.key in PrismConfirmKeys) {
+    if (event.key in PrismConfirmKeys && songControlFocused()) {
         if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
             onBumpInteraction()
             onConfirmKeyChange(event.key)

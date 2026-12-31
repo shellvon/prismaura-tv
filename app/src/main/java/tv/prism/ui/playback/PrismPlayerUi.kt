@@ -217,12 +217,12 @@ internal fun PrismPlayer(
         }
     }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val seekControlsFocused = visible && !popupOpen && !menuOpen && !mvOpen &&
+    // A second D-pad event can arrive after focus moves but before recomposition.
+    fun seekControlsFocused() = visible && !popupOpen && !menuOpen && !mvOpen &&
         windowFocused &&
         (if (fullVisual) l2Bar else controlsVisible && progressFocused)
-    val supportsSeek = streamSeekable && duration > 0
-    val canSeek = seekControlsFocused && supportsSeek && phase != PlaybackPhase.Failed && phase != PlaybackPhase.Finished
-    val explainUnavailable = seekControlsFocused && !supportsSeek && phase == PlaybackPhase.Ready
+    val supportsSeek = streamSeekable && duration > 0 && !phase.holdControls
+    val canSeek = seekControlsFocused() && supportsSeek
     var seekNotice by remember(song?.key, visualMode) { mutableIntStateOf(0) }
     LaunchedEffect(seekNotice) {
         if (seekNotice > 0) {
@@ -230,7 +230,7 @@ internal fun PrismPlayer(
             seekNotice = 0
         }
     }
-    var seekKey by remember(song?.key, visualMode, canSeek) { mutableStateOf<Key?>(null) }
+    var seekKey by remember(song?.key, visualMode, supportsSeek) { mutableStateOf<Key?>(null) }
     var repeatingSeek by remember(seekKey, song?.key, visualMode, canSeek) { mutableStateOf(false) }
     var draggingRail by remember(song?.key, visualMode, supportsSeek) { mutableStateOf(false) }
     val seekHint = when {
@@ -241,7 +241,10 @@ internal fun PrismPlayer(
     }
     val preview = remember(song?.key, visualMode) { mutableStateOf<Long?>(null) }
     LaunchedEffect(canSeek) {
-        if (!canSeek && !draggingRail) preview.value = null
+        if (!canSeek) {
+            seekKey = null
+            if (!draggingRail) preview.value = null
+        }
     }
 
     val parkFocus = remember { FocusRequester() }
@@ -493,13 +496,14 @@ internal fun PrismPlayer(
     }
 
     val chromeEnabled = visible && controlsVisible && !fullVisual && !menuOpen && !mvOpen && !popupOpen
-    val songControl = when {
+    fun currentSongControl() = when {
         !chromeEnabled -> null
         progressFocused -> railFocus
         playFocused -> playFocus
         else -> null
     }
-    var confirmKey by remember(song?.key, songControl) { mutableStateOf<Key?>(null) }
+    val songControl = currentSongControl()
+    var confirmKey by remember(song?.key, chromeEnabled) { mutableStateOf<Key?>(null) }
     LaunchedEffect(confirmKey, song?.key, songControl) {
         if (confirmKey == null || song == null || songControl == null) return@LaunchedEffect
         delay(ViewConfiguration.getLongPressTimeout().toLong())
@@ -615,18 +619,16 @@ internal fun PrismPlayer(
                 onFullVisualPrevious = fullVisualPrevious,
                 onFullVisualNext = fullVisualNext,
                 draggingRail = draggingRail,
-                seekControlsFocused = seekControlsFocused,
-                progressFocused = progressFocused,
-                canSeek = canSeek,
-                explainUnavailable = explainUnavailable,
+                seekControlsFocused = ::seekControlsFocused,
+                supportsSeek = supportsSeek,
+                explainUnavailable = phase == PlaybackPhase.Ready,
                 onBumpSeekNotice = { if (duration >= 0 || seekNotice == 0) seekNotice++ },
                 stepPreview = ::stepPreview,
                 seekKey = { seekKey },
                 onSeekKeyChange = { seekKey = it },
                 preview = preview,
                 commitSeek = commitSeek,
-                songControl = songControl,
-                playFocused = playFocused,
+                songControlFocused = { currentSongControl() != null },
                 confirmKey = { confirmKey },
                 onConfirmKeyChange = { confirmKey = it },
                 onPlay = onPlay,
@@ -673,7 +675,7 @@ internal fun PrismPlayer(
         val liveFocusHint = derivePlayerFocusHint(
             slot = focusedSlot,
             inTouchMode = inTouchMode,
-            supportsSeek = supportsSeek && phase != PlaybackPhase.Failed && phase != PlaybackPhase.Finished,
+            supportsSeek = supportsSeek,
             playAction = playAction,
             favorite = favorite,
             playMode = playMode,
@@ -857,8 +859,14 @@ internal fun PrismPlayer(
             draggingRail = draggingRail,
             onDraggingRailChange = { draggingRail = it },
             progressFocused = progressFocused,
-            onProgressFocusedChange = { progressFocused = it },
-            onPlayFocusedChange = { playFocused = it },
+            onProgressFocusedChange = {
+                progressFocused = it
+                if (!it) confirmKey = null
+            },
+            onPlayFocusedChange = {
+                playFocused = it
+                if (!it) confirmKey = null
+            },
             playing = playing && !fullVisualSettled,
             phase = phase,
             playMode = playMode,
