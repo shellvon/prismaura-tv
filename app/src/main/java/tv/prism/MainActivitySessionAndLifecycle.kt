@@ -40,6 +40,7 @@ import androidx.media3.session.SessionToken
 import androidx.tv.material3.MaterialTheme
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -327,15 +328,22 @@ internal fun MainActivity.bootstrapOnCreate(savedInstanceState: Bundle?) {
             bundle.library?.let { loadedLibrary ->
                 library = loadedLibrary
                 // 必须在 library 初始化后再订阅其 StateFlow，避免启动时 UninitializedPropertyAccessException
+                // 同时监听 attempt.item?.mediaId，确保换源或重载后新 MediaItem 仍保留正确的收藏状态
                 lifecycleScope.launch {
                     combine(
-                        snapshotFlow { controller to queue.getOrNull(queueIndex)?.key },
+                        snapshotFlow {
+                            Triple(
+                                controller,
+                                queue.getOrNull(queueIndex)?.key,
+                                ActiveQueue.attempt.item?.mediaId,
+                            )
+                        },
                         loadedLibrary.state,
-                    ) { (ctrl, songKey), libState ->
+                    ) { (ctrl, songKey, mediaId), libState ->
                         val fav = songKey != null && libState.favorites.any { it.key == songKey }
-                        Triple(ctrl, songKey, fav)
-                    }.distinctUntilChanged().collect { (ctrl, _, fav) ->
-                        syncSessionFavoriteState(fav, ctrl)
+                        Triple(ctrl, mediaId, fav)
+                    }.distinctUntilChanged().collect { (ctrl, mediaId, fav) ->
+                        if (!mediaId.isNullOrBlank()) syncSessionFavoriteState(fav, mediaId, ctrl)
                     }
                 }
                 val saved = bundle.savedResume
@@ -536,13 +544,17 @@ internal fun MainActivity.syncSessionQueueState(
 
 internal fun MainActivity.syncSessionFavoriteState(
     favorite: Boolean,
+    mediaId: String,
     target: MediaController? = controller,
 ) {
     val c = target ?: return
-    if (!c.isConnected) return
+    if (!c.isConnected || mediaId.isBlank()) return
     c.sendCustomCommand(
         playbackFavoriteStateCommand,
-        Bundle().apply { putBoolean("favorite", favorite) },
+        Bundle().apply {
+            putString("mediaId", mediaId)
+            putBoolean("favorite", favorite)
+        },
     )
 }
 
@@ -596,13 +608,28 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
                         }
                         playbackToggleFavoriteCommand.customAction -> {
                             val currentSong = queue.getOrNull(queueIndex)
-                            if (currentSong != null) {
-                                val desired = args.getBoolean("favorite", true)
-                                val alreadyFav = library.state.value.favorites.any { it.key == currentSong.key }
-                                if (desired != alreadyFav) {
-                                    toggleFavorite(currentSong)
-                                }
+                            val requestedMediaId = args.getString("mediaId").orEmpty()
+                            val activeMediaId = ActiveQueue.attempt.item?.mediaId.orEmpty()
+                            if (currentSong == null || (requestedMediaId.isNotEmpty() && requestedMediaId != activeMediaId)) {
+                                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
                             }
+                            val desired = args.getBoolean("favorite", true)
+                            val alreadyFav = library.state.value.favorites.any { it.key == currentSong.key }
+                            if (desired == alreadyFav) {
+                                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                            }
+                            val resultFuture = SettableFuture.create<SessionResult>()
+                            toggleFavorite(
+                                currentSong,
+                                onSuccess = {
+                                    resultFuture.set(SessionResult(SessionResult.RESULT_SUCCESS))
+                                },
+                                onFailure = { msg ->
+                                    status = msg
+                                    resultFuture.set(SessionResult(SessionResult.RESULT_ERROR_UNKNOWN))
+                                },
+                            )
+                            return resultFuture
                         }
                     }
                 }

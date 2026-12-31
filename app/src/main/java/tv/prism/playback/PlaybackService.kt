@@ -64,7 +64,10 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.FutureCallback
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import com.google.common.util.concurrent.SettableFuture
 
 internal const val ACTION_OPEN_PLAYER = "tv.prism.action.OPEN_PLAYER"
 internal const val EXTRA_OPEN_PLAYER = "tv.prism.extra.OPEN_PLAYER"
@@ -917,24 +920,17 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true).build()
         currentPlayerRef = player
 
-        fun applyFavoriteState(favorite: Boolean, notifyApp: Boolean) {
+        fun applyFavoriteMetadata(mediaId: String?, favorite: Boolean) {
+            val item = player.currentMediaItem ?: return
+            if (!mediaId.isNullOrEmpty() && item.mediaId != mediaId) return
             currentFavorite = favorite
-            val item = player.currentMediaItem
-            if (item != null) {
-                val updated = item.mediaMetadata.buildUpon()
-                    .setUserRating(HeartRating(favorite))
-                    .setOverallRating(HeartRating(favorite))
-                    .build()
-                val idx = player.currentMediaItemIndex
-                if (idx in 0 until player.mediaItemCount) {
-                    player.replaceMediaItem(idx, item.buildUpon().setMediaMetadata(updated).build())
-                }
-            }
-            if (notifyApp) {
-                val payload = Bundle().apply { putBoolean("favorite", favorite) }
-                session?.connectedControllers
-                    ?.filter { it.uid == applicationInfo.uid }
-                    ?.forEach { session?.sendCustomCommand(it, playbackToggleFavoriteCommand, payload) }
+            val updated = item.mediaMetadata.buildUpon()
+                .setUserRating(HeartRating(favorite))
+                .setOverallRating(HeartRating(favorite))
+                .build()
+            val idx = player.currentMediaItemIndex
+            if (idx in 0 until player.mediaItemCount) {
+                player.replaceMediaItem(idx, item.buildUpon().setMediaMetadata(updated).build())
             }
         }
         player.addListener(object : Player.Listener {
@@ -1075,7 +1071,8 @@ class PlaybackService : MediaSessionService() {
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 if (controller.uid == applicationInfo.uid && customCommand.customAction == playbackFavoriteStateCommand.customAction) {
-                    applyFavoriteState(args.getBoolean("favorite", false), notifyApp = false)
+                    val mediaId = args.getString("mediaId").orEmpty()
+                    applyFavoriteMetadata(mediaId.ifEmpty { null }, args.getBoolean("favorite", false))
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
@@ -1104,9 +1101,9 @@ class PlaybackService : MediaSessionService() {
                 controller: ControllerInfo,
                 rating: Rating,
             ): ListenableFuture<SessionResult> {
-                val heart = (rating as? HeartRating)?.isHeart ?: !currentFavorite
-                applyFavoriteState(heart, notifyApp = true)
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                val currentMediaId = player.currentMediaItem?.mediaId
+                    ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE))
+                return onSetRating(session, controller, currentMediaId, rating)
             }
 
             override fun onSetRating(
@@ -1114,7 +1111,46 @@ class PlaybackService : MediaSessionService() {
                 controller: ControllerInfo,
                 mediaId: String,
                 rating: Rating,
-            ): ListenableFuture<SessionResult> = onSetRating(session, controller, rating)
+            ): ListenableFuture<SessionResult> {
+                val heart = (rating as? HeartRating)?.isHeart
+                    ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+                val currentMediaId = player.currentMediaItem?.mediaId
+                    ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE))
+                if (mediaId.isNotEmpty() && mediaId != currentMediaId) {
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+                }
+                val liveSession = this@PlaybackService.session
+                    ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE))
+                val connected = liveSession.connectedControllers.toSet()
+                appQueueStates.keys.retainAll(connected)
+                val target = appQueueStates.entries.lastOrNull { it.value.first }?.key
+                    ?: connected.lastOrNull { it.uid == applicationInfo.uid }
+                    ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE))
+                val payload = Bundle().apply {
+                    putString("mediaId", currentMediaId)
+                    putBoolean("favorite", heart)
+                }
+                val resultFuture = SettableFuture.create<SessionResult>()
+                val appFuture = liveSession.sendCustomCommand(target, playbackToggleFavoriteCommand, payload)
+                Futures.addCallback(
+                    appFuture,
+                    object : FutureCallback<SessionResult> {
+                        override fun onSuccess(result: SessionResult?) {
+                            val code = result?.resultCode ?: SessionResult.RESULT_ERROR_UNKNOWN
+                            if (code == SessionResult.RESULT_SUCCESS) {
+                                mainHandler.post { applyFavoriteMetadata(currentMediaId, heart) }
+                            }
+                            resultFuture.set(result ?: SessionResult(SessionResult.RESULT_ERROR_UNKNOWN))
+                        }
+
+                        override fun onFailure(t: Throwable) {
+                            resultFuture.set(SessionResult(SessionResult.RESULT_ERROR_UNKNOWN))
+                        }
+                    },
+                    MoreExecutors.directExecutor(),
+                )
+                return resultFuture
+            }
         }
         val sessionIntent = Intent(this, MainActivity::class.java).apply {
             action = ACTION_OPEN_PLAYER
