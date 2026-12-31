@@ -27,6 +27,7 @@ internal enum class PlaybackPhase(
 internal val playbackAttemptCommand = SessionCommand("tv.prism.playback.ATTEMPT_EVENT", Bundle.EMPTY)
 internal val playbackQueueStateCommand = SessionCommand("tv.prism.playback.QUEUE_STATE", Bundle.EMPTY)
 internal val playbackSessionStepCommand = SessionCommand("tv.prism.playback.SESSION_STEP", Bundle.EMPTY)
+internal val playbackSessionPlayIntentCommand = SessionCommand("tv.prism.playback.SESSION_PLAY_INTENT", Bundle.EMPTY)
 internal val playbackLoudnessConfigCommand = SessionCommand("tv.prism.playback.LOUDNESS_CONFIG", Bundle.EMPTY)
 internal val playbackLoudnessStatusCommand = SessionCommand("tv.prism.playback.LOUDNESS_STATUS", Bundle.EMPTY)
 

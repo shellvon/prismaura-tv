@@ -70,6 +70,7 @@ import tv.prism.playback.LoudnessProcessingSnapshot
 import tv.prism.playback.playbackLoudnessConfigCommand
 import tv.prism.playback.playbackLoudnessStatusCommand
 import tv.prism.playback.playbackQueueStateCommand
+import tv.prism.playback.playbackSessionPlayIntentCommand
 import tv.prism.playback.playbackSessionStepCommand
 import tv.prism.sources.AppPlugins
 import tv.prism.sources.SourcePlatforms
@@ -568,6 +569,9 @@ internal fun MainActivity.connectImpl(retryPlayback: Boolean = false) {
                         playbackSessionStepCommand.customAction -> {
                             val direction = args.getInt("direction", 0)
                             if (direction != 0) step(if (direction > 0) 1 else -1)
+                        }
+                        playbackSessionPlayIntentCommand.customAction -> {
+                            updatePendingResolveIntent(args.getBoolean("wantPlay", true))
                         }
                     }
                 }

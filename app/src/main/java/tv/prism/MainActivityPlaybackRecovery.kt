@@ -768,7 +768,8 @@ internal fun MainActivity.canChoosePlaybackSource(song: Song, installed: List<Pl
 
 internal fun MainActivity.showPlaybackFailure(song: Song, detail: String) {
     suppressLaunchAutoSkip = false
-    controller?.pause()
+    // 确定失败后清掉切歌解析期保留的旧 MediaItem，避免外部播放键播回旧曲
+    resetStream(controller)
     playing = false
     playbackPhase = PlaybackPhase.Failed
     playbackDetail = detail

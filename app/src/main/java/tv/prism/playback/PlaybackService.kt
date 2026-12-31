@@ -574,6 +574,7 @@ private class PrismMediaSourceFactory(
 private class PrismSessionPlayer(
     private val rawPlayer: ExoPlayer,
     private val onPlaylistReplaced: () -> Unit = {},
+    private val onExternalPlayIntent: (Boolean) -> Unit = {},
     private val onExternalStep: (Int) -> Boolean,
 ) : ForwardingPlayer(rawPlayer) {
     private val wrappedListeners = LinkedHashMap<Player.Listener, Player.Listener>()
@@ -756,13 +757,24 @@ private class PrismSessionPlayer(
         if (!appQueueActive) super.isCommandAvailable(command) else availableCommands.contains(command)
 
     override fun play() {
-        // 切歌解析期间旧 MediaItem 仍留在播放器中以保持音频焦点，忽略播放指令以免旧歌重播
-        if (resolvingSwitch) return
+        // 切歌解析期间旧 MediaItem 仍留在播放器中以保持音频焦点，将播放意图转发回主界面而不重播旧曲
+        if (resolvingSwitch) {
+            onExternalPlayIntent(true)
+            return
+        }
         super.play()
     }
 
+    override fun pause() {
+        if (resolvingSwitch) onExternalPlayIntent(false)
+        super.pause()
+    }
+
     override fun setPlayWhenReady(playWhenReady: Boolean) {
-        if (playWhenReady && resolvingSwitch) return
+        if (resolvingSwitch) {
+            onExternalPlayIntent(playWhenReady)
+            if (playWhenReady) return
+        }
         super.setPlayWhenReady(playWhenReady)
     }
 
@@ -1001,6 +1013,17 @@ class PlaybackService : MediaSessionService() {
         sessionPlayer = PrismSessionPlayer(
             rawPlayer = player,
             onPlaylistReplaced = { sourceLoudnessStore.clear() },
+            onExternalPlayIntent = { wantPlay ->
+                val liveSession = session ?: return@PrismSessionPlayer
+                val connected = liveSession.connectedControllers.toSet()
+                appQueueStates.keys.retainAll(connected)
+                val target = appQueueStates.entries.lastOrNull { it.value.first }?.key ?: return@PrismSessionPlayer
+                liveSession.sendCustomCommand(
+                    target,
+                    playbackSessionPlayIntentCommand,
+                    Bundle().apply { putBoolean("wantPlay", wantPlay) },
+                )
+            },
         ) { direction ->
             val liveSession = session ?: return@PrismSessionPlayer false
             val connected = liveSession.connectedControllers.toSet()
